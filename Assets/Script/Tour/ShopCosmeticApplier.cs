@@ -3,17 +3,24 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using YARG.Accounts;
 using YARG.Core.Game;
+using YARG.Core.Logging;
+using YARG.Helpers;
 using YARG.Player;
+using YARG.Settings;
 using YARG.Settings.Customization;
+using YARG.Venue.Characters;
+using YARG.Venue.Instruments;
 
 namespace YARG.Tour
 {
     /// <summary>
     /// Applies purchased Gear Shop cosmetics directly to YARG's live <see cref="CustomContentManager"/>
-    /// (<see cref="HighwayPreset"/>, <see cref="ColorProfile"/>) and linked/active <see cref="YargProfile"/> rigs.
+    /// (<see cref="HighwayPreset"/>, <see cref="ColorProfile"/>), <see cref="InstrumentRegistry"/> (`.yarginst`),
+    /// and linked/active <see cref="YargProfile"/> rigs.
     /// </summary>
     public static class ShopCosmeticApplier
     {
@@ -48,7 +55,35 @@ namespace YARG.Tour
                 return true;
             }
 
+            if (IsInstrumentCategory(item.Category))
+            {
+                return ApplyInstrumentToAccount(accountId, item, out statusMessage);
+            }
+
             return false;
+        }
+
+        public static bool IsInstrumentCategory(string? category)
+        {
+            return string.Equals(category, "Guitar", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(category, "Bass", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(category, "Vocals", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool TryGetInstrumentRole(ShopItemDefinition item, out VenueCharacter.CharacterType role)
+        {
+            string raw = !string.IsNullOrWhiteSpace(item.InstrumentRole) ? item.InstrumentRole! : item.Category;
+            return Enum.TryParse(raw.Trim(), ignoreCase: true, out role);
+        }
+
+        public static string? GetInstalledInstrumentIdentifier(ShopItemDefinition item)
+        {
+            if (string.IsNullOrWhiteSpace(item.InstrumentPackage))
+            {
+                return null;
+            }
+
+            return Path.GetFileName(item.InstrumentPackage.Trim());
         }
 
         public static void ResetAccountCosmeticsToDefault(Guid accountId)
@@ -57,36 +92,165 @@ namespace YARG.Tour
             {
                 profile.HighwayPreset = HighwayPreset.Default.Id;
                 profile.ColorProfile = ColorProfile.Default.Id;
+                ProfileCustomization.SetInstrument(profile, VenueCharacter.CharacterType.Guitar, null);
+                ProfileCustomization.SetInstrument(profile, VenueCharacter.CharacterType.Bass, null);
+                ProfileCustomization.SetInstrument(profile, VenueCharacter.CharacterType.Vocals, null);
             });
+            InstrumentRegistry.UnsetGlobal(VenueCharacter.CharacterType.Guitar);
+            InstrumentRegistry.UnsetGlobal(VenueCharacter.CharacterType.Bass);
+            InstrumentRegistry.UnsetGlobal(VenueCharacter.CharacterType.Vocals);
+        }
+
+        private static bool ApplyInstrumentToAccount(Guid accountId, ShopItemDefinition item, out string statusMessage)
+        {
+            statusMessage = string.Empty;
+            if (string.IsNullOrWhiteSpace(item.InstrumentPackage) || !TryGetInstrumentRole(item, out var role))
+            {
+                statusMessage = $"Shop instrument '{item.Name}' is missing its .yarginst package metadata.";
+                return false;
+            }
+
+            string? fileName = GetInstalledInstrumentIdentifier(item);
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                statusMessage = $"Invalid .yarginst path for '{item.Name}'.";
+                return false;
+            }
+
+            string srcPath = Path.Combine(PathHelper.StreamingAssetsPath, item.InstrumentPackage.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(srcPath))
+            {
+                YargLogger.LogWarning($"Shop instrument package missing at '{srcPath}'.");
+                statusMessage = $"Instrument asset not found: {fileName}";
+                return false;
+            }
+
+            string destFolder = InstrumentRegistry.InstrumentFolder;
+            Directory.CreateDirectory(destFolder);
+            string destPath = Path.Combine(destFolder, fileName);
+
+            try
+            {
+                // Copy or refresh when file is missing or differs in size
+                if (!File.Exists(destPath) || new FileInfo(destPath).Length != new FileInfo(srcPath).Length)
+                {
+                    File.Copy(srcPath, destPath, overwrite: true);
+                }
+            }
+            catch (Exception ex)
+            {
+                YargLogger.LogException(ex, $"Failed to install shop instrument '{srcPath}' -> '{destPath}'");
+                statusMessage = $"Could not install 3D instrument '{item.Name}'.";
+                return false;
+            }
+
+            var customInfo = new CustomInstrumentInfo
+            {
+                Source = CustomInstrumentSource.LocalFile,
+                Identifier = fileName,
+            };
+
+            InstrumentRegistry.AssignGlobal(role, customInfo);
+            int updated = ApplyPresetToAccountProfiles(accountId, profile =>
+            {
+                ProfileCustomization.SetInstrument(profile, role, customInfo);
+            });
+
+            statusMessage = $"Equipped 3D {role} '{item.Name}' on stage & {updated} rig(s)";
+            return true;
         }
 
         private static HighwayPreset EnsureHighwayPreset(ShopItemDefinition item)
         {
             Guid presetId = item.GetDeterministicPresetGuid();
-            var existing = CustomContentManager.HighwayPresets.GetPresetById(presetId);
-            if (existing != null)
+            var pal = item.Highway ?? new ShopHighwayPalette();
+            bool hasCustomBg = !string.IsNullOrWhiteSpace(pal.BackgroundTexture);
+            bool hasCustomSide = !string.IsNullOrWhiteSpace(pal.SideTexture);
+
+            int base2Alpha = pal.Base2Alpha ?? (hasCustomBg ? 255 : 140);
+            int patternAlpha = pal.PatternAlpha ?? (hasCustomBg && !hasCustomSide ? 0 : 255);
+            int groove2Alpha = pal.Groove2Alpha ?? (hasCustomBg ? 255 : 140);
+            int groovePatternAlpha = pal.GroovePatternAlpha ?? (hasCustomBg && !hasCustomSide ? 0 : 255);
+
+            var preset = CustomContentManager.HighwayPresets.GetPresetById(presetId);
+            if (preset == null)
             {
-                return existing;
+                preset = new HighwayPreset($"[Shop] {item.Name}", defaultPreset: false)
+                {
+                    Id = presetId,
+                };
+                ApplyHighwayPaletteFields(preset, pal, base2Alpha, patternAlpha, groove2Alpha, groovePatternAlpha);
+                // AddPreset writes the preset JSON and populates preset.Path so GetExtraContentFolder() resolves!
+                CustomContentManager.HighwayPresets.AddPreset(preset);
+            }
+            else
+            {
+                ApplyHighwayPaletteFields(preset, pal, base2Alpha, patternAlpha, groove2Alpha, groovePatternAlpha);
             }
 
-            var pal = item.Highway ?? new ShopHighwayPalette();
-            var preset = new HighwayPreset($"[Shop] {item.Name}", defaultPreset: false)
+            if (hasCustomBg || hasCustomSide)
             {
-                Id = presetId,
-                StarPowerColor = ParseHex(pal.StarPower, Color.FromArgb(255, 255, 152, 0)),
-                BackgroundBaseColor1 = ParseHex(pal.Base1, Color.FromArgb(255, 15, 15, 15)),
-                BackgroundBaseColor2 = ParseHex(pal.Base2, Color.FromArgb(140, 75, 75, 75), alpha: 140),
-                BackgroundPatternColor = ParseHex(pal.Pattern, Color.FromArgb(255, 87, 87, 87)),
-                BackgroundGrooveBaseColor1 = ParseHex(pal.Groove1, Color.FromArgb(255, 0, 9, 51)),
-                BackgroundGrooveBaseColor2 = ParseHex(pal.Groove2, Color.FromArgb(140, 35, 51, 196), alpha: 140),
-                BackgroundGroovePatternColor = ParseHex(pal.GroovePattern, Color.FromArgb(255, 44, 73, 158)),
-                BaseWaviness = pal.BaseWaviness,
-                SideWaviness = pal.SideWaviness,
-            };
+                string? extraFolder = preset.GetExtraContentFolder();
+                if (!string.IsNullOrEmpty(extraFolder))
+                {
+                    Directory.CreateDirectory(extraFolder);
+                    if (hasCustomBg && TryCopyShopAsset(pal.BackgroundTexture!, Path.Combine(extraFolder, "background.png")))
+                    {
+                        preset.BackgroundImage = new FileInfo("background.png");
+                    }
 
-            CustomContentManager.HighwayPresets.AddPreset(preset);
-            CustomContentManager.HighwayPresets.SaveAll();
+                    if (hasCustomSide && TryCopyShopAsset(pal.SideTexture!, Path.Combine(extraFolder, "side.png")))
+                    {
+                        preset.SideImage = new FileInfo("side.png");
+                    }
+                }
+            }
+
+            CustomContentManager.HighwayPresets.SavePresetFile(preset);
             return preset;
+        }
+
+        private static void ApplyHighwayPaletteFields(
+            HighwayPreset preset,
+            ShopHighwayPalette pal,
+            int base2Alpha,
+            int patternAlpha,
+            int groove2Alpha,
+            int groovePatternAlpha)
+        {
+            preset.StarPowerColor = ParseHex(pal.StarPower, Color.FromArgb(255, 255, 152, 0));
+            preset.BackgroundBaseColor1 = ParseHex(pal.Base1, Color.FromArgb(255, 15, 15, 15));
+            preset.BackgroundBaseColor2 = ParseHex(pal.Base2, Color.FromArgb(base2Alpha, 75, 75, 75), alpha: base2Alpha);
+            preset.BackgroundPatternColor = ParseHex(pal.Pattern, Color.FromArgb(patternAlpha, 87, 87, 87), alpha: patternAlpha);
+            preset.BackgroundGrooveBaseColor1 = ParseHex(pal.Groove1, Color.FromArgb(255, 0, 9, 51));
+            preset.BackgroundGrooveBaseColor2 = ParseHex(pal.Groove2, Color.FromArgb(groove2Alpha, 35, 51, 196), alpha: groove2Alpha);
+            preset.BackgroundGroovePatternColor = ParseHex(pal.GroovePattern, Color.FromArgb(groovePatternAlpha, 44, 73, 158), alpha: groovePatternAlpha);
+            preset.BaseWaviness = pal.BaseWaviness;
+            preset.SideWaviness = pal.SideWaviness;
+        }
+
+        private static bool TryCopyShopAsset(string relativeStreamingPath, string destinationPath)
+        {
+            try
+            {
+                string srcPath = Path.Combine(PathHelper.StreamingAssetsPath, relativeStreamingPath.Replace('/', Path.DirectorySeparatorChar));
+                if (!File.Exists(srcPath))
+                {
+                    YargLogger.LogWarning($"Shop texture missing at '{srcPath}'.");
+                    return false;
+                }
+
+                if (!File.Exists(destinationPath) || new FileInfo(destinationPath).Length != new FileInfo(srcPath).Length)
+                {
+                    File.Copy(srcPath, destinationPath, overwrite: true);
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                YargLogger.LogException(ex, $"Failed to copy shop texture '{relativeStreamingPath}' -> '{destinationPath}'");
+                return false;
+            }
         }
 
         private static ColorProfile EnsureColorProfile(ShopItemDefinition item)

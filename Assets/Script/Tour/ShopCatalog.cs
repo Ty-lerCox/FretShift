@@ -112,6 +112,7 @@ namespace YARG.Tour
                     ColorHex = color,
                     SourceAchievementId = "shop",
                     Description = item.Description,
+                    IconPath = !string.IsNullOrWhiteSpace(item.BadgeIcon) ? item.BadgeIcon : item.PreviewImage,
                 };
             }
             return map;

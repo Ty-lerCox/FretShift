@@ -17,6 +17,15 @@ namespace YARG.Tour
         public string GroovePattern { get; set; } = "#2C499E";
         public float BaseWaviness { get; set; } = 0.01f;
         public float SideWaviness { get; set; } = 0.01f;
+
+        /// <summary>Optional relative path under StreamingAssets for a custom highway background.png texture.</summary>
+        public string? BackgroundTexture { get; set; }
+        /// <summary>Optional relative path under StreamingAssets for a custom highway side.png texture.</summary>
+        public string? SideTexture { get; set; }
+        public int? Base2Alpha { get; set; }
+        public int? PatternAlpha { get; set; }
+        public int? Groove2Alpha { get; set; }
+        public int? GroovePatternAlpha { get; set; }
     }
 
     public sealed class ShopGemPalette
@@ -35,7 +44,7 @@ namespace YARG.Tour
         public string Id { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
-        /// <summary>"Highway", "ColorProfile", or "Badge".</summary>
+        /// <summary>"Highway", "ColorProfile", "Badge", "Guitar", "Bass", or "Vocals".</summary>
         public string Category { get; set; } = "Highway";
         public long Price { get; set; }
         public int RequiredEra { get; set; } = 1;
@@ -43,6 +52,10 @@ namespace YARG.Tour
 
         public string? BadgeTag { get; set; }
         public string? BadgeColor { get; set; }
+        public string? BadgeIcon { get; set; }
+        public string? PreviewImage { get; set; }
+        public string? InstrumentPackage { get; set; }
+        public string? InstrumentRole { get; set; }
         public ShopHighwayPalette? Highway { get; set; }
         public ShopGemPalette? Gems { get; set; }
 

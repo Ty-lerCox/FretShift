@@ -57,6 +57,8 @@ namespace YARG.Accounts.UI
 
         // Left Column elements
         private TextMeshProUGUI _badgeCountTxt = null!;
+        private TextMeshProUGUI _nameplateRingTxt = null!;
+        private RawImage _nameplatePinImg = null!;
         private TextMeshProUGUI _nameplateNameTxt = null!;
         private BadgePill _nameplateBadgePill = null!;
         private TextMeshProUGUI _nameplateSubTxt = null!;
@@ -262,8 +264,18 @@ namespace YARG.Accounts.UI
             var ring = MaterialLayout.CreatePanel(nameplate, "RingBadge", MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.16f), radius: 18, borderColor: MaterialTokens.EmeraldMint, borderThickness: 2);
             MaterialLayout.SetLayout(ring, width: 36f, height: 36f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(ring, align: TextAnchor.MiddleCenter);
-            var ringTxt = MaterialLayout.CreateText(ring, "FS", 13f, MaterialTokens.EmeraldMint, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(ringTxt, height: 18f, flexW: 0f, flexH: 0f);
+            _nameplateRingTxt = MaterialLayout.CreateText(ring, "FS", 13f, MaterialTokens.EmeraldMint, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(_nameplateRingTxt, height: 18f, flexW: 0f, flexH: 0f);
+
+            var pinGo = MaterialLayout.CreateChild(ring, "BadgePinOverlay");
+            pinGo.anchorMin = Vector2.zero;
+            pinGo.anchorMax = Vector2.one;
+            pinGo.offsetMin = new Vector2(2f, 2f);
+            pinGo.offsetMax = new Vector2(-2f, -2f);
+            MaterialLayout.SetLayout(pinGo, ignoreLayout: true);
+            _nameplatePinImg = pinGo.gameObject.AddComponent<RawImage>();
+            _nameplatePinImg.raycastTarget = false;
+            _nameplatePinImg.gameObject.SetActive(false);
 
             var npCol = MaterialLayout.CreateChild(nameplate, "NpText");
             MaterialLayout.SetLayout(npCol, flexW: 1f, flexH: 0f);
@@ -459,10 +471,25 @@ namespace YARG.Accounts.UI
                 _nameplateBadgePill.SetVisible(true);
                 Color bCol = MaterialTokens.Hex(equippedBadge.ColorHex);
                 _nameplateBadgePill.Bind(new BadgePillProps(equippedBadge.Tag, MaterialTokens.WithAlpha(bCol, 0.20f), bCol));
+
+                var pinTex = YARG.Tour.UI.ShopArtCache.GetTexture(equippedBadge.IconPath);
+                if (pinTex != null)
+                {
+                    _nameplatePinImg.texture = pinTex;
+                    _nameplatePinImg.gameObject.SetActive(true);
+                    _nameplateRingTxt.gameObject.SetActive(false);
+                }
+                else
+                {
+                    _nameplatePinImg.gameObject.SetActive(false);
+                    _nameplateRingTxt.gameObject.SetActive(true);
+                }
             }
             else
             {
                 _nameplateBadgePill.SetVisible(false);
+                _nameplatePinImg.gameObject.SetActive(false);
+                _nameplateRingTxt.gameObject.SetActive(true);
             }
 
             // Skip rebuilding 41 achievement cards + 6 badge tiles + ledger rows on warm re-open when unchanged (SPA <15ms!)
