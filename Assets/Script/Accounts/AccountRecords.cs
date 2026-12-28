@@ -26,6 +26,12 @@ namespace YARG.Accounts
 
         public int ForgeTokens { get; set; }
 
+        public string EquippedForgedHighwayId { get; set; } = string.Empty;
+
+        public string EquippedForgedBadgeId { get; set; } = string.Empty;
+
+        public string EquippedForgedPerkId { get; set; } = string.Empty;
+
         public DateTime CreatedAt { get; set; }
 
         public DateTime LastPlayedAt { get; set; }

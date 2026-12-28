@@ -34,6 +34,7 @@ namespace YARG.Accounts
             _db.CreateTable<BandGigCompletionRecord>();
             _db.CreateTable<BandCompletedTourRecord>();
             _db.CreateTable<AccountMetaRecord>();
+            _db.CreateTable<ForgedItemRecord>();
 
             EnsureAdditiveMigrations();
 
@@ -58,6 +59,9 @@ namespace YARG.Accounts
             _db.Execute(
                 @"CREATE UNIQUE INDEX IF NOT EXISTS UX_BandCompletedTours_Band_Tour
                   ON BandCompletedTours(BandId, TourId)");
+            _db.Execute(
+                @"CREATE INDEX IF NOT EXISTS IX_ForgedItems_Account
+                  ON ForgedItems(AccountId, ForgedAt)");
         }
 
         public List<PlayerAccountRecord> GetAllAccounts()
@@ -491,27 +495,54 @@ namespace YARG.Accounts
             }
 
             string normalized = (badgeId ?? string.Empty).Trim();
+            if (ForgedItemRecord.TryParseEquippedBadgeKey(normalized, out Guid forgedBadgeId))
+            {
+                return SetForgedItemEquipped(accountId, forgedBadgeId, equipped: true);
+            }
+
             lock (_lock)
             {
-                var account = _db.Find<PlayerAccountRecord>(accountId);
-                if (account == null)
+                bool ok = false;
+                _db.RunInTransaction(() =>
                 {
-                    return false;
-                }
-
-                if (normalized.Length > 0)
-                {
-                    var owned = _db.Table<AccountUnlockRecord>()
-                        .FirstOrDefault(u => u.AccountId == accountId && u.Category == "Badge" && u.ItemId == normalized);
-                    if (owned == null)
+                    var account = _db.Find<PlayerAccountRecord>(accountId);
+                    if (account == null)
                     {
-                        return false;
+                        return;
                     }
-                }
 
-                account.EquippedBadgeId = normalized;
-                _db.Update(account);
-                return true;
+                    if (normalized.Length > 0)
+                    {
+                        var owned = _db.Table<AccountUnlockRecord>()
+                            .FirstOrDefault(u => u.AccountId == accountId && u.Category == "Badge" && u.ItemId == normalized);
+                        if (owned == null)
+                        {
+                            return;
+                        }
+                    }
+
+                    // If switching away from an equipped 1-of-1 Forged Badge, unequip that forged badge cleanly
+                    var forgedBadges = _db.Table<ForgedItemRecord>()
+                        .Where(f => f.AccountId == accountId && f.IsEquipped && f.ItemType == ForgedItemTypes.Badge)
+                        .ToList();
+                    foreach (var fb in forgedBadges)
+                    {
+                        fb.IsEquipped = false;
+                        _db.Update(fb);
+                        if (string.Equals(account.EquippedForgedPerkId, fb.Id.ToString("D"), StringComparison.OrdinalIgnoreCase))
+                        {
+                            var nextEquipped = _db.Table<ForgedItemRecord>()
+                                .FirstOrDefault(f => f.AccountId == accountId && f.IsEquipped && f.Id != fb.Id);
+                            account.EquippedForgedPerkId = nextEquipped != null ? nextEquipped.Id.ToString("D") : string.Empty;
+                        }
+                    }
+
+                    account.EquippedForgedBadgeId = string.Empty;
+                    account.EquippedBadgeId = normalized;
+                    _db.Update(account);
+                    ok = true;
+                });
+                return ok;
             }
         }
 
@@ -539,11 +570,34 @@ namespace YARG.Accounts
                 _db.Execute("UPDATE PlayerAccounts SET ForgeTokens = 0 WHERE ForgeTokens IS NULL");
             }
 
+            // Milestone 6: Strictly additive Forged Gear equip slots on PlayerAccounts
+            EnsureAdditiveTextColumn("PlayerAccounts", columns, "EquippedForgedHighwayId");
+            EnsureAdditiveTextColumn("PlayerAccounts", columns, "EquippedForgedBadgeId");
+            EnsureAdditiveTextColumn("PlayerAccounts", columns, "EquippedForgedPerkId");
+
             // Strictly additive Active Tour Commitment columns on Bands
             var bandColumns = _db.GetTableInfo("Bands");
             EnsureAdditiveTextColumn("Bands", bandColumns, "ActiveTourId");
             EnsureAdditiveTextColumn("Bands", bandColumns, "ActiveTourName");
             EnsureAdditiveTextColumn("Bands", bandColumns, "ActiveTourSnapshotJson");
+
+            // Ensure ForgedItems text columns have non-null defaults if upgraded across schema tweaks
+            var forgedColumns = _db.GetTableInfo("ForgedItems");
+            if (forgedColumns.Count > 0)
+            {
+                EnsureAdditiveTextColumn("ForgedItems", forgedColumns, "ItemType");
+                EnsureAdditiveTextColumn("ForgedItems", forgedColumns, "Title");
+                EnsureAdditiveTextColumn("ForgedItems", forgedColumns, "LoreInscription");
+                EnsureAdditiveTextColumn("ForgedItems", forgedColumns, "RarityTier");
+                EnsureAdditiveTextColumn("ForgedItems", forgedColumns, "SeedJson");
+                EnsureAdditiveTextColumn("ForgedItems", forgedColumns, "AssetRelativePath");
+                EnsureAdditiveTextColumn("ForgedItems", forgedColumns, "PrimaryColorHex");
+                EnsureAdditiveTextColumn("ForgedItems", forgedColumns, "AccentColorHex");
+                EnsureAdditiveTextColumn("ForgedItems", forgedColumns, "Perk1Kind");
+                EnsureAdditiveTextColumn("ForgedItems", forgedColumns, "Perk1Filter");
+                EnsureAdditiveTextColumn("ForgedItems", forgedColumns, "Perk2Kind");
+                EnsureAdditiveTextColumn("ForgedItems", forgedColumns, "Perk2Filter");
+            }
         }
 
         private void EnsureAdditiveTextColumn(string tableName, List<SQLiteConnection.ColumnInfo> existingCols, string colName)
@@ -593,6 +647,397 @@ namespace YARG.Accounts
                 });
                 newTokenBalance = updated;
                 return ok;
+            }
+        }
+
+        // ---- Milestone 6: 1-of-1 AI-Forged Signature Gear CRUD & AtomicEquip ----
+
+        public string? GetMeta(string key)
+        {
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                return null;
+            }
+
+            lock (_lock)
+            {
+                var rec = _db.Find<AccountMetaRecord>(key.Trim());
+                return rec?.Value;
+            }
+        }
+
+        public void SetMeta(string key, string? value)
+        {
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                return;
+            }
+
+            lock (_lock)
+            {
+                _db.InsertOrReplace(new AccountMetaRecord
+                {
+                    Key = key.Trim(),
+                    Value = value ?? string.Empty,
+                });
+            }
+        }
+
+        public List<AccountSongCompletionRecord> GetRecentAccountSongCompletions(Guid accountId, int limit = 10)
+        {
+            if (accountId == Guid.Empty)
+            {
+                return new List<AccountSongCompletionRecord>();
+            }
+
+            lock (_lock)
+            {
+                return _db.Table<AccountSongCompletionRecord>()
+                    .Where(c => c.AccountId == accountId)
+                    .OrderByDescending(c => c.Id)
+                    .Take(Math.Max(1, limit))
+                    .ToList();
+            }
+        }
+
+        public bool TryCommitForgedItem(
+            Guid accountId,
+            ForgedItemRecord item,
+            int tokenCost,
+            bool autoEquip,
+            out int remainingTokens,
+            out string error)
+        {
+            remainingTokens = 0;
+            error = string.Empty;
+            if (accountId == Guid.Empty || item == null)
+            {
+                error = "Invalid account or forged item.";
+                return false;
+            }
+
+            int cost = Math.Max(0, tokenCost);
+            lock (_lock)
+            {
+                bool succeeded = false;
+                int finalTokens = 0;
+                string failMsg = string.Empty;
+
+                _db.RunInTransaction(() =>
+                {
+                    var account = _db.Find<PlayerAccountRecord>(accountId);
+                    if (account == null)
+                    {
+                        failMsg = "Player Account was not found.";
+                        return;
+                    }
+
+                    if (cost > 0 && account.ForgeTokens < cost)
+                    {
+                        finalTokens = account.ForgeTokens;
+                        failMsg = $"Need {cost} AI Forge Token (Balance: {account.ForgeTokens} FT).";
+                        return;
+                    }
+
+                    if (item.Id == Guid.Empty)
+                    {
+                        item.Id = Guid.NewGuid();
+                    }
+
+                    item.AccountId = accountId;
+                    item.ItemType = ForgedItemTypes.Normalize(item.ItemType);
+                    item.RarityTier = ForgedRarityTiers.Normalize(item.RarityTier);
+                    if (item.ForgedAt == default)
+                    {
+                        item.ForgedAt = DateTime.UtcNow;
+                    }
+
+                    account.ForgeTokens -= cost;
+                    account.LastPlayedAt = DateTime.UtcNow;
+
+                    if (autoEquip)
+                    {
+                        ApplyForgedEquipInTransaction(account, item, equip: true, insertNewItem: true);
+                    }
+                    else
+                    {
+                        item.IsEquipped = false;
+                        _db.Insert(item);
+                        _db.Update(account);
+                    }
+
+                    finalTokens = account.ForgeTokens;
+                    succeeded = true;
+                });
+
+                remainingTokens = finalTokens;
+                error = failMsg;
+                return succeeded;
+            }
+        }
+
+        public List<ForgedItemRecord> GetForgedItems(Guid accountId)
+        {
+            if (accountId == Guid.Empty)
+            {
+                return new List<ForgedItemRecord>();
+            }
+
+            lock (_lock)
+            {
+                return _db.Table<ForgedItemRecord>()
+                    .Where(f => f.AccountId == accountId)
+                    .ToList()
+                    .OrderByDescending(f => f.ForgedAt)
+                    .ThenByDescending(f => f.IsEquipped)
+                    .ToList();
+            }
+        }
+
+        public ForgedItemRecord? GetForgedItem(Guid forgedItemId)
+        {
+            if (forgedItemId == Guid.Empty)
+            {
+                return null;
+            }
+
+            lock (_lock)
+            {
+                return _db.Find<ForgedItemRecord>(forgedItemId);
+            }
+        }
+
+        public List<ForgedItemRecord> GetEquippedForgedItems(Guid accountId)
+        {
+            if (accountId == Guid.Empty)
+            {
+                return new List<ForgedItemRecord>();
+            }
+
+            lock (_lock)
+            {
+                return _db.Table<ForgedItemRecord>()
+                    .Where(f => f.AccountId == accountId && f.IsEquipped)
+                    .ToList();
+            }
+        }
+
+        public List<ForgedItemRecord> GetEquippedForgedItemsForAccounts(IEnumerable<Guid> accountIds)
+        {
+            var result = new List<ForgedItemRecord>();
+            if (accountIds == null)
+            {
+                return result;
+            }
+
+            var idSet = new HashSet<Guid>(accountIds.Where(id => id != Guid.Empty));
+            if (idSet.Count == 0)
+            {
+                return result;
+            }
+
+            lock (_lock)
+            {
+                var allEquipped = _db.Table<ForgedItemRecord>()
+                    .Where(f => f.IsEquipped)
+                    .ToList();
+                foreach (var item in allEquipped)
+                {
+                    if (idSet.Contains(item.AccountId))
+                    {
+                        result.Add(item);
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        public bool SetForgedItemEquipped(Guid accountId, Guid forgedItemId, bool equipped)
+        {
+            if (accountId == Guid.Empty || forgedItemId == Guid.Empty)
+            {
+                return false;
+            }
+
+            lock (_lock)
+            {
+                bool ok = false;
+                _db.RunInTransaction(() =>
+                {
+                    var account = _db.Find<PlayerAccountRecord>(accountId);
+                    var target = _db.Find<ForgedItemRecord>(forgedItemId);
+                    if (account == null || target == null || target.AccountId != accountId)
+                    {
+                        return;
+                    }
+
+                    ApplyForgedEquipInTransaction(account, target, equipped, insertNewItem: false);
+                    ok = true;
+                });
+                return ok;
+            }
+        }
+
+        public int UnequipAllForgedItems(Guid accountId)
+        {
+            if (accountId == Guid.Empty)
+            {
+                return 0;
+            }
+
+            lock (_lock)
+            {
+                int count = 0;
+                _db.RunInTransaction(() =>
+                {
+                    var account = _db.Find<PlayerAccountRecord>(accountId);
+                    if (account == null)
+                    {
+                        return;
+                    }
+
+                    var equippedList = _db.Table<ForgedItemRecord>()
+                        .Where(f => f.AccountId == accountId && f.IsEquipped)
+                        .ToList();
+                    foreach (var item in equippedList)
+                    {
+                        item.IsEquipped = false;
+                        _db.Update(item);
+                        count++;
+                    }
+
+                    if (ForgedItemRecord.TryParseEquippedBadgeKey(account.EquippedBadgeId, out _))
+                    {
+                        account.EquippedBadgeId = string.Empty;
+                    }
+
+                    account.EquippedForgedHighwayId = string.Empty;
+                    account.EquippedForgedBadgeId = string.Empty;
+                    account.EquippedForgedPerkId = string.Empty;
+                    _db.Update(account);
+                });
+                return count;
+            }
+        }
+
+        public AccountBadgeInfo? GetForgedBadgeInfo(string? badgeId)
+        {
+            if (!ForgedItemRecord.TryParseEquippedBadgeKey(badgeId, out Guid forgedId))
+            {
+                return null;
+            }
+
+            var item = GetForgedItem(forgedId);
+            if (item == null || !string.Equals(item.ItemType, ForgedItemTypes.Badge, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            return BuildBadgeInfoFromForgedItem(item);
+        }
+
+        public static AccountBadgeInfo BuildBadgeInfoFromForgedItem(ForgedItemRecord item)
+        {
+            return new AccountBadgeInfo
+            {
+                Id = ForgedItemRecord.ToEquippedBadgeKey(item.Id),
+                Name = item.Title,
+                Tag = item.GetEffectiveBadgeTag(),
+                ColorHex = !string.IsNullOrWhiteSpace(item.AccentColorHex) ? item.AccentColorHex : "#FACC15",
+                SourceAchievementId = $"forged:{item.RarityTier}",
+                Description = item.LoreInscription,
+                IconPath = !string.IsNullOrWhiteSpace(item.AssetRelativePath)
+                    ? "persistent:" + item.AssetRelativePath
+                    : null,
+            };
+        }
+
+        private void ApplyForgedEquipInTransaction(
+            PlayerAccountRecord account,
+            ForgedItemRecord target,
+            bool equip,
+            bool insertNewItem)
+        {
+            string cleanType = ForgedItemTypes.Normalize(target.ItemType);
+            target.ItemType = cleanType;
+            string idStr = target.Id.ToString("D");
+
+            if (equip)
+            {
+                // Unequip any other forged item occupying the same ItemType slot on this account
+                var sameSlot = _db.Table<ForgedItemRecord>()
+                    .Where(f => f.AccountId == account.Id && f.IsEquipped && f.ItemType == cleanType)
+                    .ToList();
+                foreach (var other in sameSlot)
+                {
+                    if (other.Id == target.Id) continue;
+                    other.IsEquipped = false;
+                    _db.Update(other);
+                }
+
+                target.IsEquipped = true;
+                if (insertNewItem)
+                {
+                    _db.Insert(target);
+                }
+                else
+                {
+                    _db.Update(target);
+                }
+
+                if (cleanType == ForgedItemTypes.Highway)
+                {
+                    account.EquippedForgedHighwayId = idStr;
+                }
+                else if (cleanType == ForgedItemTypes.Badge)
+                {
+                    account.EquippedForgedBadgeId = idStr;
+                    account.EquippedBadgeId = ForgedItemRecord.ToEquippedBadgeKey(target.Id);
+                }
+
+                account.EquippedForgedPerkId = idStr;
+                _db.Update(account);
+            }
+            else
+            {
+                target.IsEquipped = false;
+                if (insertNewItem)
+                {
+                    _db.Insert(target);
+                }
+                else
+                {
+                    _db.Update(target);
+                }
+
+                if (cleanType == ForgedItemTypes.Highway &&
+                    string.Equals(account.EquippedForgedHighwayId, idStr, StringComparison.OrdinalIgnoreCase))
+                {
+                    account.EquippedForgedHighwayId = string.Empty;
+                }
+                else if (cleanType == ForgedItemTypes.Badge)
+                {
+                    if (string.Equals(account.EquippedForgedBadgeId, idStr, StringComparison.OrdinalIgnoreCase))
+                    {
+                        account.EquippedForgedBadgeId = string.Empty;
+                    }
+
+                    string badgeKey = ForgedItemRecord.ToEquippedBadgeKey(target.Id);
+                    if (string.Equals(account.EquippedBadgeId, badgeKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        account.EquippedBadgeId = string.Empty;
+                    }
+                }
+
+                if (string.Equals(account.EquippedForgedPerkId, idStr, StringComparison.OrdinalIgnoreCase))
+                {
+                    var next = _db.Table<ForgedItemRecord>()
+                        .FirstOrDefault(f => f.AccountId == account.Id && f.IsEquipped && f.Id != target.Id);
+                    account.EquippedForgedPerkId = next != null ? next.Id.ToString("D") : string.Empty;
+                }
+
+                _db.Update(account);
             }
         }
 

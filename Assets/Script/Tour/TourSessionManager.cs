@@ -46,8 +46,17 @@ namespace YARG.Tour
 
         public static ActiveTourGigSession? ActiveSession { get; private set; }
         public static TourGigCompletionResult? LastCompletedResult { get; private set; }
+        public static ForgedGigProvenance? PendingForgePromptProvenance { get; private set; }
 
         public static bool HasActiveGig => ActiveSession != null;
+        public static bool HasPendingForgePrompt => PendingForgePromptProvenance != null;
+
+        public static ForgedGigProvenance? ConsumePendingForgePrompt()
+        {
+            var p = PendingForgePromptProvenance;
+            PendingForgePromptProvenance = null;
+            return p;
+        }
 
         /// <summary>True once at least one song of the active multi-song gig has completed (mid-setlist).</summary>
         public static bool HasStartedGigSetlist => ActiveSession != null && ActiveSession.Outcomes.Count > 0;
@@ -101,6 +110,7 @@ namespace YARG.Tour
             Setlist.Changed -= OnSetlistChanged;
             ActiveSession = null;
             LastCompletedResult = null;
+            PendingForgePromptProvenance = null;
         }
 
         private static void OnSetlistChanged()
@@ -139,15 +149,35 @@ namespace YARG.Tour
                 basePreset = RockMeterPreset.Normal;
             }
 
-            if (!HasRowdyCrowdModifier)
+            // HARD INVARIANT: Outside active Tour Mode (Quickplay, Practice, Replays, standalone Setlists),
+            // return basePreset 100% untouched — Forged Gear perks NEVER apply to Quickplay!
+            var session = ActiveSession;
+            if (session == null)
             {
                 return basePreset;
             }
 
-            var modified = (RockMeterPreset) basePreset.CopyWithNewName($"{basePreset.Name} (Rowdy Crowd)");
-            modified.MissDamageMultiplier = basePreset.MissDamageMultiplier * 1.5f;
-            modified.OverhitDamageMultiplier = basePreset.OverhitDamageMultiplier * 1.5f;
-            modified.VocalsMissDamageMultiplier = basePreset.VocalsMissDamageMultiplier * 1.5f;
+            bool hasRowdy = HasRowdyCrowdModifier;
+            var equipped = AccountContainer.GetEquippedForgedItemsForAccounts(session.ParticipatingAccounts);
+            var perkEval = ForgedPerkEvaluator.Evaluate(equipped, BuildLiveSessionPerkContext(session));
+
+            if (!hasRowdy && perkEval.CrowdDrainReductionFraction <= 0f)
+            {
+                return basePreset;
+            }
+
+            float rowdyMult = hasRowdy ? 1.5f : 1.0f;
+            float effectiveMult = perkEval.ApplyCrowdDamageMultiplier(rowdyMult);
+            string suffix = hasRowdy && perkEval.CrowdDrainReductionFraction > 0f
+                ? " (Rowdy Crowd + Signature Shield)"
+                : hasRowdy
+                    ? " (Rowdy Crowd)"
+                    : " (Signature Crowd Shield)";
+
+            var modified = (RockMeterPreset) basePreset.CopyWithNewName($"{basePreset.Name}{suffix}");
+            modified.MissDamageMultiplier = basePreset.MissDamageMultiplier * effectiveMult;
+            modified.OverhitDamageMultiplier = basePreset.OverhitDamageMultiplier * effectiveMult;
+            modified.VocalsMissDamageMultiplier = basePreset.VocalsMissDamageMultiplier * effectiveMult;
             return modified;
         }
 
@@ -503,13 +533,25 @@ namespace YARG.Tour
                 return progressMsg;
             }
 
-            // Final song of the Tour Gig finished — settle bonuses, Forge Tokens, and Era progression!
+            // Final song of the Tour Gig finished — settle bonuses, Tour-only perks, Forge Tokens, and Era progression!
+            var livePerkContext = BuildLiveSessionPerkContext(session);
             var result = AccountContainer.CompleteTourGig(
                 session.BandId,
                 session.Gig,
                 session.Outcomes,
                 session.ParticipatingAccounts,
-                aborted: false);
+                aborted: false,
+                explicitPerkContext: livePerkContext);
+
+            if (result != null && result.Passed)
+            {
+                var provenance = BuildSessionForgeProvenance(session, result, livePerkContext);
+                AccountContainer.SaveLatestForgeProvenance(session.BandId, session.ParticipatingAccounts, provenance);
+                if (result.EligibleForAiForge)
+                {
+                    PendingForgePromptProvenance = provenance;
+                }
+            }
 
             LastCompletedResult = result;
             ActiveSession = null;
@@ -534,8 +576,9 @@ namespace YARG.Tour
         {
             if (result.Passed)
             {
-                string tokenText = result.ForgeTokensAwarded > 0
-                    ? $", +{result.ForgeTokensAwarded} Forge Token"
+                int totalTokens = result.ForgeTokensAwarded + result.TourCompletionForgeTokens;
+                string tokenText = totalTokens > 0
+                    ? $", +{totalTokens} Forge Token (AI Forge Ready!)"
                     : string.Empty;
                 string eraText = result.EraUpgraded
                     ? $" | ERA {result.NewEra}: {result.NewTransportName}!"
@@ -648,6 +691,117 @@ namespace YARG.Tour
                 .ThenBy(a => a.CreatedAt)
                 .FirstOrDefault();
             return best?.Id ?? Guid.Empty;
+        }
+
+        private static ForgedPerkContext BuildLiveSessionPerkContext(ActiveTourGigSession session)
+        {
+            var genres = new List<string>(session.Songs.Count);
+            var years = new List<int>(session.Songs.Count);
+            foreach (var song in session.Songs)
+            {
+                string g = song.Genre.Original ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(g)) genres.Add(g);
+                if (song.YearAsNumber > 1900) years.Add(song.YearAsNumber);
+            }
+
+            bool anyRg = false;
+            bool anyPlastic = false;
+            foreach (var p in PlayerContainer.Players)
+            {
+                if (p.Profile.IsBot) continue;
+                if (p.Profile.GameMode == GameMode.ProGuitar)
+                {
+                    anyRg = true;
+                }
+                else
+                {
+                    anyPlastic = true;
+                }
+            }
+
+            string trackMode = anyRg && anyPlastic ? "Hybrid" : (anyRg ? "SessionPro" : "Arena");
+            return new ForgedPerkContext
+            {
+                IsTourMode = true,
+                IsWager = session.Gig.IsWager,
+                IsHeadliner = session.Gig.IsHeadliner,
+                HasRowdyCrowd = session.Gig.Modifiers != null && session.Gig.Modifiers.Contains(GigModifierKind.RowdyCrowd),
+                TrackMode = trackMode,
+                UsesRealGuitar = anyRg,
+                Genres = genres,
+                SongYears = years,
+                CampaignOrTourTags = $"{session.Gig.CampaignId} {session.Gig.CampaignName}",
+            };
+        }
+
+        private static ForgedGigProvenance BuildSessionForgeProvenance(
+            ActiveTourGigSession session,
+            TourGigCompletionResult result,
+            ForgedPerkContext perkContext)
+        {
+            string domInst = "Guitar";
+            foreach (var p in PlayerContainer.Players)
+            {
+                if (p.Profile.IsBot) continue;
+                if (p.Profile.GameMode == GameMode.ProGuitar)
+                {
+                    domInst = p.Profile.CurrentInstrument is Instrument.ProBass_17Fret or Instrument.ProBass_22Fret
+                        ? "Real Bass"
+                        : "Real Guitar";
+                    break;
+                }
+                domInst = p.Profile.CurrentInstrument switch
+                {
+                    Instrument.FiveFretBass or Instrument.SixFretBass => "Bass",
+                    Instrument.FourLaneDrums or Instrument.FiveLaneDrums or Instrument.ProDrums or Instrument.EliteDrums => "Drums",
+                    Instrument.Vocals or Instrument.Harmony or Instrument.PartyVocals => "Vocals",
+                    Instrument.Keys or Instrument.ProKeys or Instrument.SixLaneKeys => "Keys",
+                    _ => "Guitar",
+                };
+                break;
+            }
+
+            var songs = new List<ForgedSongProvenance>(session.Songs.Count);
+            bool allPerfectAccuracy = session.Outcomes.Count > 0;
+            for (int i = 0; i < session.Songs.Count; i++)
+            {
+                var s = session.Songs[i];
+                var outcome = i < session.Outcomes.Count ? session.Outcomes[i] : null;
+                float acc = outcome?.AverageHumanPercent ?? result.AveragePercent;
+                if (acc < 0.9999f) allPerfectAccuracy = false;
+
+                songs.Add(new ForgedSongProvenance
+                {
+                    Title = s.Name.Original ?? "Song",
+                    Artist = s.Artist.Original ?? string.Empty,
+                    Genre = s.Genre.Original ?? string.Empty,
+                    Year = s.YearAsNumber,
+                    Stars = outcome?.BandStars ?? (int) Math.Round(result.AverageStars),
+                    Accuracy = acc,
+                    IsFc = acc >= 0.9999f,
+                });
+            }
+
+            return new ForgedGigProvenance
+            {
+                BandName = result.BandName,
+                GigId = session.Gig.Id,
+                GigName = session.Gig.Name,
+                TourId = result.TourCompleted ? result.CompletedTourId : session.Gig.CampaignId,
+                TourName = result.TourCompleted ? result.CompletedTourName : session.Gig.CampaignName,
+                VenueId = session.Gig.VenueId,
+                VenueName = session.Gig.VenueName,
+                Era = Math.Max(1, session.Gig.RequiredEra),
+                TrackMode = string.IsNullOrWhiteSpace(perkContext.TrackMode) ? "Arena" : perkContext.TrackMode,
+                DominantInstrument = domInst,
+                IsHeadliner = session.Gig.IsHeadliner,
+                IsWager = session.Gig.IsWager,
+                IsTourBoss = result.TourCompleted || (session.Gig.IsHeadliner && session.Gig.RequiredEra >= 4),
+                AverageStars = result.AverageStars,
+                AverageAccuracy = result.AveragePercent,
+                IsFullCombo = allPerfectAccuracy,
+                Songs = songs,
+            };
         }
     }
 }

@@ -41,6 +41,7 @@ namespace YARG.Tour
 
             if (string.Equals(item.Category, "Highway", StringComparison.OrdinalIgnoreCase))
             {
+                UnequipForgedItemsOfType(accountId, ForgedItemTypes.Highway);
                 var preset = EnsureHighwayPreset(item);
                 int updated = ApplyPresetToAccountProfiles(accountId, profile => profile.HighwayPreset = preset.Id);
                 statusMessage = $"Equipped highway '{item.Name}' on {updated} rig(s)";
@@ -49,6 +50,7 @@ namespace YARG.Tour
 
             if (string.Equals(item.Category, "ColorProfile", StringComparison.OrdinalIgnoreCase))
             {
+                UnequipForgedItemsOfType(accountId, ForgedItemTypes.GuitarFinish);
                 var profilePreset = EnsureColorProfile(item);
                 int updated = ApplyPresetToAccountProfiles(accountId, profile => profile.ColorProfile = profilePreset.Id);
                 statusMessage = $"Equipped gem palette '{item.Name}' on {updated} rig(s)";
@@ -89,6 +91,7 @@ namespace YARG.Tour
 
         public static void ResetAccountCosmeticsToDefault(Guid accountId)
         {
+            AccountContainer.UnequipAllForgedItems(accountId);
             ApplyPresetToAccountProfiles(accountId, profile =>
             {
                 profile.HighwayPreset = HighwayPreset.Default.Id;
@@ -100,6 +103,256 @@ namespace YARG.Tour
             InstrumentRegistry.UnsetGlobal(VenueCharacter.CharacterType.Guitar);
             InstrumentRegistry.UnsetGlobal(VenueCharacter.CharacterType.Bass);
             InstrumentRegistry.UnsetGlobal(VenueCharacter.CharacterType.Vocals);
+        }
+
+        public static bool ApplyForgedItemToAccount(Guid accountId, ForgedItemRecord item, out string statusMessage)
+        {
+            statusMessage = string.Empty;
+            if (accountId == Guid.Empty || item == null)
+            {
+                return false;
+            }
+
+            if (!AccountContainer.SetForgedItemEquipped(accountId, item.Id, equipped: true))
+            {
+                statusMessage = "Could not equip 1-of-1 forged item.";
+                return false;
+            }
+
+            string cleanType = ForgedItemTypes.Normalize(item.ItemType);
+            if (cleanType == ForgedItemTypes.Badge)
+            {
+                statusMessage = $"Equipped 1-of-1 Badge [{item.GetEffectiveBadgeTag()}] + Tour Perks!";
+                return true;
+            }
+
+            if (cleanType == ForgedItemTypes.Highway)
+            {
+                var preset = EnsureForgedHighwayPreset(item);
+                int updated = ApplyPresetToAccountProfiles(accountId, profile => profile.HighwayPreset = preset.Id);
+                statusMessage = $"Equipped 1-of-1 Highway '{item.Title}' on {updated} rig(s) + Tour Perks!";
+                return true;
+            }
+
+            var cp = EnsureForgedColorProfile(item);
+            int cpUpdated = ApplyPresetToAccountProfiles(accountId, profile => profile.ColorProfile = cp.Id);
+            statusMessage = $"Equipped 1-of-1 Finish '{item.Title}' on {cpUpdated} rig(s) + Tour Perks!";
+            return true;
+        }
+
+        public static bool UnequipForgedItemFromAccount(Guid accountId, ForgedItemRecord item, out string statusMessage)
+        {
+            statusMessage = string.Empty;
+            if (accountId == Guid.Empty || item == null)
+            {
+                return false;
+            }
+
+            if (!AccountContainer.SetForgedItemEquipped(accountId, item.Id, equipped: false))
+            {
+                statusMessage = "Could not unequip forged item.";
+                return false;
+            }
+
+            string cleanType = ForgedItemTypes.Normalize(item.ItemType);
+            if (cleanType == ForgedItemTypes.Highway)
+            {
+                ApplyPresetToAccountProfiles(accountId, profile =>
+                {
+                    if (profile.HighwayPreset == item.Id)
+                    {
+                        profile.HighwayPreset = HighwayPreset.Default.Id;
+                    }
+                });
+            }
+            else if (cleanType == ForgedItemTypes.GuitarFinish)
+            {
+                ApplyPresetToAccountProfiles(accountId, profile =>
+                {
+                    if (profile.ColorProfile == item.Id)
+                    {
+                        profile.ColorProfile = ColorProfile.Default.Id;
+                    }
+                });
+            }
+
+            statusMessage = $"Unequipped '{item.Title}'.";
+            return true;
+        }
+
+        private static void UnequipForgedItemsOfType(Guid accountId, string forgedType)
+        {
+            var equipped = AccountContainer.GetEquippedForgedItems(accountId);
+            foreach (var f in equipped)
+            {
+                if (string.Equals(ForgedItemTypes.Normalize(f.ItemType), forgedType, StringComparison.OrdinalIgnoreCase))
+                {
+                    AccountContainer.SetForgedItemEquipped(accountId, f.Id, equipped: false);
+                }
+            }
+        }
+
+        private static HighwayPreset EnsureForgedHighwayPreset(ForgedItemRecord item)
+        {
+            Guid presetId = item.Id;
+            bool hasForgedTex = !string.IsNullOrWhiteSpace(item.AssetRelativePath);
+            string srcPath = hasForgedTex
+                ? Path.Combine(PathHelper.PersistentDataPath, item.AssetRelativePath.Replace('/', Path.DirectorySeparatorChar))
+                : string.Empty;
+            bool texExists = !string.IsNullOrEmpty(srcPath) && File.Exists(srcPath);
+
+            var pal = new ShopHighwayPalette
+            {
+                StarPower = item.AccentColorHex,
+                Base1 = "#090E1A",
+                Base2 = item.PrimaryColorHex,
+                Pattern = item.AccentColorHex,
+                Groove1 = "#060A14",
+                Groove2 = item.PrimaryColorHex,
+                GroovePattern = item.AccentColorHex,
+                BaseWaviness = 0.01f,
+                SideWaviness = 0.01f,
+            };
+
+            int base2Alpha = texExists ? 255 : 150;
+            int patternAlpha = texExists ? 0 : 210;
+
+            var preset = CustomContentManager.HighwayPresets.GetPresetById(presetId);
+            if (preset == null)
+            {
+                preset = new HighwayPreset($"[1-of-1] {item.Title}", defaultPreset: false)
+                {
+                    Id = presetId,
+                };
+                ApplyHighwayPaletteFields(preset, pal, base2Alpha, patternAlpha, base2Alpha, patternAlpha);
+                CustomContentManager.HighwayPresets.AddPreset(preset);
+            }
+            else
+            {
+                ApplyHighwayPaletteFields(preset, pal, base2Alpha, patternAlpha, base2Alpha, patternAlpha);
+            }
+
+            if (texExists)
+            {
+                string? extraFolder = preset.GetExtraContentFolder();
+                if (!string.IsNullOrEmpty(extraFolder))
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(extraFolder);
+                        string dstBg = Path.Combine(extraFolder, "background.png");
+                        File.Copy(srcPath, dstBg, overwrite: true);
+                        preset.BackgroundImage = new FileInfo("background.png");
+                    }
+                    catch (Exception ex)
+                    {
+                        YargLogger.LogException(ex, $"Failed to stage forged highway texture '{srcPath}'");
+                    }
+                }
+            }
+
+            CustomContentManager.HighwayPresets.SavePresetFile(preset);
+            return preset;
+        }
+
+        private static ColorProfile EnsureForgedColorProfile(ForgedItemRecord item)
+        {
+            Guid presetId = item.Id;
+            var existing = CustomContentManager.ColorProfiles.GetPresetById(presetId);
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            var syntheticItem = new ShopItemDefinition
+            {
+                Id = item.Id.ToString("N"),
+                Name = item.Title,
+                Category = "ColorProfile",
+                Gems = new ShopGemPalette
+                {
+                    Green = "#22C55E",
+                    Red = "#EF4444",
+                    Yellow = item.AccentColorHex,
+                    Blue = item.PrimaryColorHex,
+                    Orange = "#F97316",
+                    Open = item.PrimaryColorHex,
+                    StarPower = item.AccentColorHex,
+                },
+            };
+
+            var gems = syntheticItem.Gems!;
+            var g = ParseHex(gems.Green, Color.FromArgb(255, 34, 197, 94));
+            var r = ParseHex(gems.Red, Color.FromArgb(255, 239, 68, 68));
+            var y = ParseHex(gems.Yellow, Color.FromArgb(255, 250, 204, 21));
+            var b = ParseHex(gems.Blue, Color.FromArgb(255, 59, 130, 246));
+            var o = ParseHex(gems.Orange, Color.FromArgb(255, 249, 115, 22));
+            var open = ParseHex(gems.Open, Color.FromArgb(255, 168, 85, 247));
+            var sp = ParseHex(gems.StarPower, Color.FromArgb(255, 56, 189, 248));
+
+            var cp = new ColorProfile($"[1-of-1] {item.Title}", defaultPreset: false)
+            {
+                Id = presetId,
+            };
+
+            cp.FiveFretGuitar.GreenFret = g;
+            cp.FiveFretGuitar.GreenFretInner = g;
+            cp.FiveFretGuitar.GreenParticles = g;
+            cp.FiveFretGuitar.GreenNote = g;
+            cp.FiveFretGuitar.GreenNoteStarPower = sp;
+
+            cp.FiveFretGuitar.RedFret = r;
+            cp.FiveFretGuitar.RedFretInner = r;
+            cp.FiveFretGuitar.RedParticles = r;
+            cp.FiveFretGuitar.RedNote = r;
+            cp.FiveFretGuitar.RedNoteStarPower = sp;
+
+            cp.FiveFretGuitar.YellowFret = y;
+            cp.FiveFretGuitar.YellowFretInner = y;
+            cp.FiveFretGuitar.YellowParticles = y;
+            cp.FiveFretGuitar.YellowNote = y;
+            cp.FiveFretGuitar.YellowNoteStarPower = sp;
+
+            cp.FiveFretGuitar.BlueFret = b;
+            cp.FiveFretGuitar.BlueFretInner = b;
+            cp.FiveFretGuitar.BlueParticles = b;
+            cp.FiveFretGuitar.BlueNote = b;
+            cp.FiveFretGuitar.BlueNoteStarPower = sp;
+
+            cp.FiveFretGuitar.OrangeFret = o;
+            cp.FiveFretGuitar.OrangeFretInner = o;
+            cp.FiveFretGuitar.OrangeParticles = o;
+            cp.FiveFretGuitar.OrangeNote = o;
+            cp.FiveFretGuitar.OrangeNoteStarPower = sp;
+
+            cp.FiveFretGuitar.OpenFret = open;
+            cp.FiveFretGuitar.OpenFretInner = open;
+            cp.FiveFretGuitar.OpenParticles = open;
+            cp.FiveFretGuitar.OpenNote = open;
+            cp.FiveFretGuitar.OpenNoteStarPower = sp;
+
+            cp.FourLaneDrums.RedDrum = r;
+            cp.FourLaneDrums.YellowDrum = y;
+            cp.FourLaneDrums.BlueDrum = b;
+            cp.FourLaneDrums.GreenDrum = g;
+            cp.FourLaneDrums.KickNote = o;
+            cp.FourLaneDrums.RedCymbal = r;
+            cp.FourLaneDrums.YellowCymbal = y;
+            cp.FourLaneDrums.BlueCymbal = b;
+            cp.FourLaneDrums.GreenCymbal = g;
+            cp.FourLaneDrums.RedDrumStarpower = sp;
+            cp.FourLaneDrums.YellowDrumStarpower = sp;
+            cp.FourLaneDrums.BlueDrumStarpower = sp;
+            cp.FourLaneDrums.GreenDrumStarpower = sp;
+            cp.FourLaneDrums.RedCymbalStarpower = sp;
+            cp.FourLaneDrums.YellowCymbalStarpower = sp;
+            cp.FourLaneDrums.BlueCymbalStarpower = sp;
+            cp.FourLaneDrums.GreenCymbalStarpower = sp;
+            cp.FourLaneDrums.KickStarpower = sp;
+
+            CustomContentManager.ColorProfiles.AddPreset(cp);
+            CustomContentManager.ColorProfiles.SaveAll();
+            return cp;
         }
 
         private static bool ApplyInstrumentToAccount(Guid accountId, ShopItemDefinition item, out string statusMessage)

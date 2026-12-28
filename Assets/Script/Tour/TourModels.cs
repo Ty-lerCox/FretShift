@@ -243,7 +243,10 @@ namespace YARG.Tour
         public float AveragePercent { get; set; }
         public long BonusCashAwardedPerAccount { get; set; }
         public long BonusFansAwarded { get; set; }
+        public long ForgePerkCashBonus { get; set; }
+        public long ForgePerkFansBonus { get; set; }
         public int ForgeTokensAwarded { get; set; }
+        public bool EligibleForAiForge { get; set; }
         public bool EraUpgraded { get; set; }
         public int NewEra { get; set; }
         public string NewEraName { get; set; } = string.Empty;
