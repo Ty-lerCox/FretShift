@@ -63,6 +63,9 @@ namespace YARG.Accounts.UI
         private BadgePill _nameplateBadgePill = null!;
         private TextMeshProUGUI _nameplateSubTxt = null!;
         private RectTransform _badgeGridHost = null!;
+        private TextMeshProUGUI _vocalPresetTxt = null!;
+        private TextMeshProUGUI _vocalMinNoteTxt = null!;
+        private TextMeshProUGUI _vocalMaxNoteTxt = null!;
         private RectTransform _recentLedgerHost = null!;
 
         // Right Column: Achievements Grid OR Full Ledger Drawer
@@ -238,7 +241,7 @@ namespace YARG.Accounts.UI
         {
             var left = MaterialLayout.CreateChild(parent, "LeftColumn");
             MaterialLayout.SetLayout(left, width: 436f, flexW: 0f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddVLayout(left, spacing: 12f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(left, spacing: 10f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
             // Top Card: Equipped Badge + Nameplate + 6-Slot Badge Selector Grid
             var badgeCard = new StageSurfaceCard(MaterialTokens.BgTonal, radius: 16, padding: new RectOffset(16, 16, 13, 14), spacing: 9f);
@@ -298,6 +301,9 @@ namespace YARG.Accounts.UI
             MaterialLayout.SetLayout(_badgeGridHost, flexW: 1f, flexH: 0f);
             MaterialLayout.AddVLayout(_badgeGridHost, spacing: 7f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
+            // Middle Card: My Vocal Range (Named Presets + Direct -/+ Semitone Tuning)
+            MountVocalRangeCard(left);
+
             // Bottom Card: Recent Wallet Ledger (flexH = 1)
             var ledgerCard = new StageSurfaceCard(MaterialTokens.BgTonal, radius: 16, padding: new RectOffset(16, 16, 13, 13), spacing: 8f);
             ledgerCard.Mount(left);
@@ -318,6 +324,81 @@ namespace YARG.Accounts.UI
             _recentLedgerHost = MaterialLayout.CreateChild(ledgerCard.Root, "RecentLedgerRows");
             MaterialLayout.SetLayout(_recentLedgerHost, flexW: 1f, flexH: 1f, minH: 0f);
             MaterialLayout.AddVLayout(_recentLedgerHost, spacing: 7f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+        }
+
+        private void MountVocalRangeCard(RectTransform parent)
+        {
+            var vocalCard = new StageSurfaceCard(MaterialTokens.BgTonal, radius: 16, padding: new RectOffset(16, 16, 11, 11), spacing: 7f);
+            vocalCard.Mount(parent);
+            MaterialLayout.SetLayout(vocalCard.Root, flexW: 1f, flexH: 0f);
+
+            var vHead = MaterialLayout.CreateChild(vocalCard.Root, "VocalHead");
+            MaterialLayout.SetLayout(vHead, height: 22f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(vHead, spacing: 8f, align: TextAnchor.MiddleLeft);
+
+            var vTitle = MaterialLayout.CreateText(vHead, "MY VOCAL RANGE", 13f, MaterialTokens.Sky, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            vTitle.characterSpacing = 1.4f;
+            MaterialLayout.SetLayout(vTitle, height: 18f, flexW: 1f, flexH: 0f);
+
+            var presetBtn = MaterialLayout.CreatePanel(
+                vHead,
+                "VocalPresetBtn",
+                MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.16f),
+                radius: 8,
+                borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.38f),
+                borderThickness: 1,
+                raycastTarget: true);
+            MaterialLayout.SetLayout(presetBtn, height: 22f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(presetBtn, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
+            _vocalPresetTxt = MaterialLayout.CreateText(presetBtn, "BARITENOR C3–D4 ▾", 12f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            MaterialLayout.SetLayout(_vocalPresetTxt, height: 18f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(presetBtn, () => CycleVocalPreset(1));
+
+            var tuneRow = MaterialLayout.CreatePanel(vocalCard.Root, "VocalTuneRow", MaterialTokens.BgCanvas, radius: 10);
+            MaterialLayout.SetLayout(tuneRow, height: 42f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(tuneRow, spacing: 8f, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter, expandWidth: false, expandHeight: false);
+
+            var lowLbl = MaterialLayout.CreateText(tuneRow, "LOW", 11.5f, MaterialTokens.TextMuted, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            MaterialLayout.SetLayout(lowLbl, height: 16f, flexW: 0f, flexH: 0f);
+
+            MountMiniNoteStepper(tuneRow, "Min", () => StepVocalMin(-1), () => StepVocalMin(1), out _vocalMinNoteTxt);
+
+            MaterialLayout.CreateSpacer(tuneRow, flexW: true);
+
+            var dashTxt = MaterialLayout.CreateText(tuneRow, "—", 15f, MaterialTokens.TextMuted, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(dashTxt, height: 20f, flexW: 0f, flexH: 0f);
+
+            MaterialLayout.CreateSpacer(tuneRow, flexW: true);
+
+            var highLbl = MaterialLayout.CreateText(tuneRow, "HIGH", 11.5f, MaterialTokens.TextMuted, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            MaterialLayout.SetLayout(highLbl, height: 16f, flexW: 0f, flexH: 0f);
+
+            MountMiniNoteStepper(tuneRow, "Max", () => StepVocalMax(-1), () => StepVocalMax(1), out _vocalMaxNoteTxt);
+        }
+
+        private static void MountMiniNoteStepper(
+            RectTransform parent,
+            string id,
+            Action onMinus,
+            Action onPlus,
+            out TextMeshProUGUI valueTxt)
+        {
+            var minus = MaterialLayout.CreatePanel(parent, $"Vocal{id}Minus", MaterialTokens.BgElevated, radius: 7, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.35f), borderThickness: 1, raycastTarget: true);
+            MaterialLayout.SetLayout(minus, width: 28f, height: 28f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(minus, align: TextAnchor.MiddleCenter);
+            var mTxt = MaterialLayout.CreateText(minus, "-", 18f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(mTxt, height: 20f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(minus, onMinus);
+
+            valueTxt = MaterialLayout.CreateText(parent, "C3", 16.5f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            MaterialLayout.SetLayout(valueTxt, width: 42f, height: 24f, flexW: 0f, flexH: 0f);
+
+            var plus = MaterialLayout.CreatePanel(parent, $"Vocal{id}Plus", MaterialTokens.BgElevated, radius: 7, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.35f), borderThickness: 1, raycastTarget: true);
+            MaterialLayout.SetLayout(plus, width: 28f, height: 28f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(plus, align: TextAnchor.MiddleCenter);
+            var pTxt = MaterialLayout.CreateText(plus, "+", 18f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(pTxt, height: 20f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(plus, onPlus);
         }
 
         private void MountRightPane(RectTransform parent)
@@ -463,7 +544,12 @@ namespace YARG.Accounts.UI
                 RightHintText = $"{allProgress.Count} ACHIEVEMENTS {dot} NO PAYWALL",
             });
 
-            // 3. Left Column: Nameplate, Badge Grid & Recent Ledger
+            // 3. Left Column: Nameplate, Vocal Range, Badge Grid & Recent Ledger
+            var (vMin, vMax) = AccountContainer.GetVocalRange(account.Id);
+            _vocalPresetTxt.text = $"{VocalAutoFitCalculator.FormatShortPresetOrCustom(vMin, vMax).ToUpperInvariant()} ▾";
+            _vocalMinNoteTxt.text = VocalAutoFitCalculator.FormatMidiNote(vMin);
+            _vocalMaxNoteTxt.text = VocalAutoFitCalculator.FormatMidiNote(vMax);
+
             _badgeCountTxt.text = $"{_ownedBadges.Count} / {allBadges.Count} OWNED";
             _nameplateNameTxt.text = account.DisplayName;
             if (equippedBadge != null)
@@ -592,7 +678,7 @@ namespace YARG.Accounts.UI
         private void BindRecentLedger(PlayerAccountRecord account)
         {
             _recentLedgerHost.DestroyChildren();
-            var entries = AccountContainer.GetRecentLedger(account.Id, limit: 4);
+            var entries = AccountContainer.GetRecentLedger(account.Id, limit: 3);
 
             if (entries.Count == 0)
             {
@@ -985,6 +1071,46 @@ namespace YARG.Accounts.UI
             if (MenuManager.Instance != null)
             {
                 MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.GearShop);
+            }
+        }
+
+        private void CycleVocalPreset(int delta)
+        {
+            var account = CouchSessionService.GetActiveAccount();
+            if (account == null) return;
+
+            var (curMin, curMax) = AccountContainer.GetVocalRange(account.Id);
+            var next = VocalAutoFitCalculator.CyclePreset(curMin, curMax, delta);
+            AccountContainer.SetVocalRange(account.Id, next.MinMidi, next.MaxMidi);
+            ToastManager.ToastSuccess($"Vocal Range: {next.DisplayLabel}");
+            RefreshScreen();
+        }
+
+        private void StepVocalMin(int delta)
+        {
+            var account = CouchSessionService.GetActiveAccount();
+            if (account == null) return;
+
+            var (curMin, curMax) = AccountContainer.GetVocalRange(account.Id);
+            int nextMin = VocalAutoFitCalculator.StepMinMidi(curMin, curMax, delta);
+            if (nextMin != curMin)
+            {
+                AccountContainer.SetVocalRange(account.Id, nextMin, curMax);
+                RefreshScreen();
+            }
+        }
+
+        private void StepVocalMax(int delta)
+        {
+            var account = CouchSessionService.GetActiveAccount();
+            if (account == null) return;
+
+            var (curMin, curMax) = AccountContainer.GetVocalRange(account.Id);
+            int nextMax = VocalAutoFitCalculator.StepMaxMidi(curMin, curMax, delta);
+            if (nextMax != curMax)
+            {
+                AccountContainer.SetVocalRange(account.Id, curMin, nextMax);
+                RefreshScreen();
             }
         }
     }

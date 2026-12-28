@@ -26,6 +26,10 @@ namespace YARG.Accounts
 
         public int ForgeTokens { get; set; }
 
+        public int VocalRangeMinMidi { get; set; } = VocalAutoFitCalculator.DEFAULT_MIN_MIDI;
+
+        public int VocalRangeMaxMidi { get; set; } = VocalAutoFitCalculator.DEFAULT_MAX_MIDI;
+
         public DateTime CreatedAt { get; set; }
 
         public DateTime LastPlayedAt { get; set; }

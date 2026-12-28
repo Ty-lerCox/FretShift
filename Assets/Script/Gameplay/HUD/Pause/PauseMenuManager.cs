@@ -155,6 +155,42 @@ namespace YARG.Gameplay.HUD
             GameManager.Resume();
         }
 
+        public void ResumeWithSyncedTranspose(int activeSemitones)
+        {
+            var song = GameManager != null ? GameManager.Song : GlobalVariables.State.CurrentSong;
+            if (song != null)
+            {
+                SongTransposeContainer.SetTransposeSemitones(
+                    song.Hash.ToString(),
+                    activeSemitones,
+                    song.RealGuitarDefaultTranspose);
+            }
+
+            PopAllMenusWithResume();
+        }
+
+        public void ApplyTransposeAndRestart(int newSemitones)
+        {
+            var song = GameManager != null ? GameManager.Song : GlobalVariables.State.CurrentSong;
+            if (song != null)
+            {
+                SongTransposeContainer.SetTransposeSemitones(
+                    song.Hash.ToString(),
+                    newSemitones,
+                    song.RealGuitarDefaultTranspose);
+            }
+
+            PopAllMenus();
+            Time.timeScale = 1f;
+
+            // Always reload SceneIndex.Gameplay (even in Practice Mode) so audio stems and vocal chart
+            // rebuild with the new transpose while preserving any Active Tour Gig / Promoter Wager session!
+            YARG.Tour.TourSessionManager.ExecutePreservingActiveGigRestart(() =>
+            {
+                GlobalVariables.Instance.LoadScene(SceneIndex.Gameplay);
+            });
+        }
+
         public void PopAllMenus()
         {
             if (this == null)
@@ -194,7 +230,10 @@ namespace YARG.Gameplay.HUD
                 return;
             }
 
-            GlobalVariables.Instance.LoadScene(SceneIndex.Gameplay);
+            YARG.Tour.TourSessionManager.ExecutePreservingActiveGigRestart(() =>
+            {
+                GlobalVariables.Instance.LoadScene(SceneIndex.Gameplay);
+            });
         }
 
         public void Skip()

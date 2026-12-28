@@ -46,6 +46,7 @@ namespace YARG.Tour
 
         public static ActiveTourGigSession? ActiveSession { get; private set; }
         public static TourGigCompletionResult? LastCompletedResult { get; private set; }
+        public static TourGigRestartScope RestartScope { get; } = new();
 
         public static bool HasActiveGig => ActiveSession != null;
 
@@ -103,14 +104,18 @@ namespace YARG.Tour
             LastCompletedResult = null;
         }
 
+        public static void ExecutePreservingActiveGigRestart(Action restartAction)
+        {
+            RestartScope.ExecutePreservingGig(restartAction);
+        }
+
         private static void OnSetlistChanged()
         {
-            if (Setlist.IsPlaying || ActiveSession == null)
+            var session = ActiveSession;
+            if (session == null || !RestartScope.ShouldTerminateGigOnSetlistChange(Setlist.IsPlaying, hasActiveGig: true))
             {
                 return;
             }
-
-            var session = ActiveSession;
             if (session.Outcomes.Count == 0)
             {
                 // Player backed out of Difficulty Select before starting song #1 — cancel cleanly & refund wager buy-in

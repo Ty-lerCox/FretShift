@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Cysharp.Threading.Tasks;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -35,6 +36,8 @@ namespace YARG.Menu.DifficultySelect
         private static readonly float[] SPEED_STEPS = { 1.0f, 0.90f, 0.80f, 0.75f, 1.10f };
 
         private static float _songSpeed = 1f;
+        private static readonly Dictionary<string, SongVocalPitchProfile> _vocalProfileCache = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> _vocalProfileLoading = new(StringComparer.OrdinalIgnoreCase);
 
         // Legacy serialized fields preserved intact so scene prefab bindings never break
         [SerializeField] private TextMeshProUGUI? _subHeader;
@@ -59,6 +62,7 @@ namespace YARG.Menu.DifficultySelect
         // 4-Card Transpose / Vocal / Smart Capo / Speed Strip
         private TextMeshProUGUI _keyShiftVal = null!;
         private TextMeshProUGUI _keyShiftSub = null!;
+        private TextMeshProUGUI _vocalKicker = null!;
         private TextMeshProUGUI _vocalVal = null!;
         private TextMeshProUGUI _vocalSub = null!;
         private TextMeshProUGUI _capoVal = null!;
@@ -79,6 +83,10 @@ namespace YARG.Menu.DifficultySelect
 
             var song = GlobalVariables.State.CurrentSong;
             _currentTranspose = song != null ? SongTransposeContainer.GetTransposeSemitones(song) : 0;
+            if (song != null)
+            {
+                EnsureVocalProfileLoadedAsync(song).Forget();
+            }
         }
 
         protected override void OnScreenClosed()
@@ -113,7 +121,7 @@ namespace YARG.Menu.DifficultySelect
             MaterialLayout.AddHLayout(strip, spacing: 12f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
 
             MountKeyShiftTile(strip, out _keyShiftVal, out _keyShiftSub);
-            MountInfoTile(strip, "VOCALIST RANGE", MaterialTokens.Sky, out _vocalVal, out _vocalSub, null);
+            MountVocalAutoFitTile(strip, out _vocalKicker, out _vocalVal, out _vocalSub, ApplyVocalAutoFit);
             MountInfoTile(strip, "SMART CAPO SUBTRACTION", MaterialTokens.EmeraldMint, out _capoVal, out _capoSub, null);
             MountInfoTile(strip, "SONG SPEED [BLUE]", MaterialTokens.TextSecondary, out _speedVal, out _speedSub, CycleSongSpeed);
 
@@ -168,6 +176,37 @@ namespace YARG.Menu.DifficultySelect
 
             subTxt = MaterialLayout.CreateText(tile, string.Empty, 12.5f, MaterialTokens.TextSecondary, FontWeight.Regular);
             MaterialLayout.SetLayout(subTxt, height: 17f, flexW: 1f, flexH: 0f);
+        }
+
+        private static void MountVocalAutoFitTile(
+            RectTransform parent,
+            out TextMeshProUGUI kickerTxt,
+            out TextMeshProUGUI valTxt,
+            out TextMeshProUGUI subTxt,
+            Action onClick)
+        {
+            var tile = MaterialLayout.CreatePanel(
+                parent,
+                "Tile_VocalistAutoFit",
+                MaterialTokens.BgTonal,
+                radius: 14,
+                borderColor: MaterialTokens.WithAlpha(MaterialTokens.Sky, 0.42f),
+                borderThickness: 1,
+                raycastTarget: true);
+            MaterialLayout.SetLayout(tile, width: 100f, flexW: 1f, flexH: 1f);
+            MaterialLayout.AddVLayout(tile, spacing: 3f, padding: new RectOffset(16, 16, 11, 10), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+
+            kickerTxt = MaterialLayout.CreateText(tile, "VOCALIST RANGE · 1-CLICK AUTO-FIT", 11.5f, MaterialTokens.Sky, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            kickerTxt.characterSpacing = 1.2f;
+            MaterialLayout.SetLayout(kickerTxt, height: 16f, flexW: 1f, flexH: 0f);
+
+            valTxt = MaterialLayout.CreateText(tile, string.Empty, 21f, MaterialTokens.Sky, FontWeight.Heavy, uppercase: true);
+            MaterialLayout.SetLayout(valTxt, height: MaterialLayout.SafeLineHeight(21f), flexW: 1f, flexH: 0f);
+
+            subTxt = MaterialLayout.CreateText(tile, string.Empty, 12.5f, MaterialTokens.TextSecondary, FontWeight.Regular);
+            MaterialLayout.SetLayout(subTxt, height: 18f, flexW: 1f, flexH: 0f);
+
+            MaterialLayout.MakeInteractive(tile, onClick);
         }
 
         private static void MountInfoTile(
@@ -265,14 +304,7 @@ namespace YARG.Menu.DifficultySelect
             _keyShiftSub.text = "FretShift Runtime DSP · Drums unshifted";
 
             bool hasVocals = song != null && (song.HasInstrument(Instrument.Vocals) || song.HasInstrument(Instrument.Harmony));
-            _vocalVal.text = !hasVocals
-                ? "INSTRUMENTAL"
-                : _currentTranspose == 0
-                    ? "ORIGINAL PITCH"
-                    : $"SHIFTED {_currentTranspose:+#;-#;0} ST";
-            _vocalSub.text = !hasVocals
-                ? "No vocal chart on this track"
-                : $"Pitch highway synced to {_currentTranspose:+#;-#;0} st";
+            BindVocalAutoFitTile(song, hasVocals, dot);
 
             var link = song?.TryLoadRealGuitarLink();
             if (link != null)
@@ -573,6 +605,203 @@ namespace YARG.Menu.DifficultySelect
             }
 
             RefreshScreen();
+        }
+
+        private (PlayerAccountRecord? Account, int MinMidi, int MaxMidi) ResolveLobbyVocalistRange()
+        {
+            // 1. Prefer an active seated human Vocals / PartyVocals player
+            var seatedSinger = _humanPlayers.FirstOrDefault(p =>
+                !_sittingOutProfileIds.Contains(p.Profile.Id) &&
+                (p.Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals ||
+                 p.Profile.CurrentInstrument is Instrument.Vocals or Instrument.Harmony));
+            if (seatedSinger != null)
+            {
+                var singerAcc = AccountContainer.GetActiveAccount(seatedSinger.Profile.Id);
+                if (singerAcc != null)
+                {
+                    var (min, max) = AccountContainer.GetVocalRange(singerAcc.Id);
+                    return (singerAcc, min, max);
+                }
+            }
+
+            // 2. Fall back to primary seated human player or active CouchSession account
+            foreach (var p in _humanPlayers)
+            {
+                var acc = AccountContainer.GetActiveAccount(p.Profile.Id);
+                if (acc != null)
+                {
+                    var (min, max) = AccountContainer.GetVocalRange(acc.Id);
+                    return (acc, min, max);
+                }
+            }
+
+            var couchAcc = CouchSessionService.GetActiveAccount();
+            if (couchAcc != null)
+            {
+                var (min, max) = AccountContainer.GetVocalRange(couchAcc.Id);
+                return (couchAcc, min, max);
+            }
+
+            return (null, VocalAutoFitCalculator.DEFAULT_MIN_MIDI, VocalAutoFitCalculator.DEFAULT_MAX_MIDI);
+        }
+
+        private async UniTaskVoid EnsureVocalProfileLoadedAsync(SongEntry song)
+        {
+            bool hasVocals = song.HasInstrument(Instrument.Vocals) || song.HasInstrument(Instrument.Harmony);
+            if (!hasVocals)
+            {
+                return;
+            }
+
+            string hashKey = song.Hash.ToString();
+            if (_vocalProfileCache.ContainsKey(hashKey) || !_vocalProfileLoading.Add(hashKey))
+            {
+                return;
+            }
+
+            try
+            {
+                var profile = await UniTask.RunOnThreadPool(() =>
+                {
+                    try
+                    {
+                        var chart = song.LoadChart();
+                        return VocalAutoFitCalculator.ExtractPitchProfile(chart);
+                    }
+                    catch
+                    {
+                        return SongVocalPitchProfile.Empty;
+                    }
+                });
+
+                _vocalProfileCache[hashKey] = profile;
+            }
+            finally
+            {
+                _vocalProfileLoading.Remove(hashKey);
+            }
+
+            if (this != null && isActiveAndEnabled && GlobalVariables.State.CurrentSong == song)
+            {
+                RefreshScreen();
+            }
+        }
+
+        private void BindVocalAutoFitTile(SongEntry? song, bool hasVocals, string dot)
+        {
+            if (song == null || !hasVocals)
+            {
+                _vocalKicker.text = "VOCALIST RANGE";
+                _vocalVal.text = "INSTRUMENTAL";
+                _vocalVal.color = MaterialTokens.TextSecondary;
+                _vocalSub.text = "No vocal chart on this track";
+                return;
+            }
+
+            var (singerAcc, minMidi, maxMidi) = ResolveLobbyVocalistRange();
+            string rangeStr = VocalAutoFitCalculator.FormatRange(minMidi, maxMidi);
+            string hashKey = song.Hash.ToString();
+
+            if (!_vocalProfileCache.TryGetValue(hashKey, out var profile))
+            {
+                EnsureVocalProfileLoadedAsync(song).Forget();
+                _vocalKicker.text = $"VOCALIST RANGE {dot} {rangeStr}";
+                _vocalVal.text = _currentTranspose == 0 ? $"SCANNING ({rangeStr})..." : $"SHIFTED {_currentTranspose:+#;-#;0} ST";
+                _vocalVal.color = MaterialTokens.Sky;
+                _vocalSub.text = "Analyzing vocal melody pitches...";
+                return;
+            }
+
+            if (!profile.HasPitchedVocals)
+            {
+                _vocalKicker.text = "VOCALIST RANGE";
+                _vocalVal.text = "TALKIES ONLY";
+                _vocalVal.color = MaterialTokens.Sky;
+                _vocalSub.text = "Unpitched / rap vocal chart (any key fits)";
+                return;
+            }
+
+            var fit = VocalAutoFitCalculator.Evaluate(profile, minMidi, maxMidi, _currentTranspose);
+            string octHint = fit.RecommendedOctaveOffset != 0
+                ? $" ({fit.RecommendedOctaveOffset:+#;-#;0} oct)"
+                : string.Empty;
+
+            if (_currentTranspose == fit.BestSemitones)
+            {
+                _vocalKicker.text = singerAcc != null
+                    ? $"AUTO-FIT OPTIMAL {dot} {singerAcc.DisplayName.ToUpperInvariant()}"
+                    : $"AUTO-FIT OPTIMAL {dot} {rangeStr}";
+                _vocalVal.text = _currentTranspose == 0
+                    ? $"{fit.CurrentFitPercent}% IN RANGE ({rangeStr})"
+                    : $"{fit.CurrentFitPercent}% FIT ({_currentTranspose:+#;-#;0} ST)";
+                _vocalVal.color = MaterialTokens.EmeraldBright;
+                string songSpan = VocalAutoFitCalculator.FormatRange(
+                    Math.Clamp(fit.SongMinMidi + _currentTranspose, 0, 127),
+                    Math.Clamp(fit.SongMaxMidi + _currentTranspose, 0, 127));
+                _vocalSub.text = $"Melody {songSpan}{octHint} {dot} Optimal for {rangeStr}";
+            }
+            else
+            {
+                _vocalKicker.text = $"VOCALIST RANGE {dot} CLICK TO AUTO-FIT";
+                _vocalVal.text = $"{fit.CurrentFitPercent}% -> {fit.BestFitPercent}% FIT ({fit.BestSemitones:+#;-#;0} ST)";
+                _vocalVal.color = MaterialTokens.Sky;
+                _vocalSub.text = $"{rangeStr}{octHint} {dot} 1-Click applies {fit.BestSemitones:+#;-#;0} st";
+            }
+        }
+
+        private void ApplyVocalAutoFit()
+        {
+            var song = GlobalVariables.State.CurrentSong;
+            if (song == null)
+            {
+                return;
+            }
+
+            bool hasVocals = song.HasInstrument(Instrument.Vocals) || song.HasInstrument(Instrument.Harmony);
+            if (!hasVocals)
+            {
+                ToastManager.ToastInformation("This track has no vocal chart to auto-fit.");
+                return;
+            }
+
+            string hashKey = song.Hash.ToString();
+            if (!_vocalProfileCache.TryGetValue(hashKey, out var profile))
+            {
+                // Synchronous fallback if clicked within the first few milliseconds before background scan finishes
+                try
+                {
+                    profile = VocalAutoFitCalculator.ExtractPitchProfile(song.LoadChart());
+                    _vocalProfileCache[hashKey] = profile;
+                }
+                catch
+                {
+                    profile = SongVocalPitchProfile.Empty;
+                }
+            }
+
+            if (!profile.HasPitchedVocals)
+            {
+                ToastManager.ToastInformation("Talkie / unpitched vocal track — all keys fit 100%!");
+                return;
+            }
+
+            var (_, minMidi, maxMidi) = ResolveLobbyVocalistRange();
+            string rangeStr = VocalAutoFitCalculator.FormatRange(minMidi, maxMidi);
+            var fit = VocalAutoFitCalculator.Evaluate(profile, minMidi, maxMidi, _currentTranspose);
+
+            if (_currentTranspose == fit.BestSemitones)
+            {
+                ToastManager.ToastInformation($"Already at optimal key for {rangeStr} ({fit.BestFitPercent}% fit at {_currentTranspose:+#;-#;0} st).");
+                return;
+            }
+
+            int beforePct = fit.CurrentFitPercent;
+            _currentTranspose = fit.BestSemitones;
+            SongTransposeContainer.SetTransposeSemitones(hashKey, _currentTranspose, song.RealGuitarDefaultTranspose);
+            RefreshScreen();
+
+            string keyText = _currentTranspose == 0 ? "Original Key (0 st)" : $"{_currentTranspose:+#;-#;0} st";
+            ToastManager.ToastSuccess($"Auto-Fit My Voice ({rangeStr}): {keyText} ({beforePct}% -> {fit.BestFitPercent}% fit)!");
         }
 
         private void CycleSongSpeed()

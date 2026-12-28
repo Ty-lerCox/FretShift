@@ -96,6 +96,8 @@ namespace YARG.Accounts
                     CurrencyBalance = 0,
                     LifetimeCurrencyEarned = 0,
                     TotalFans = 0,
+                    VocalRangeMinMidi = VocalAutoFitCalculator.DEFAULT_MIN_MIDI,
+                    VocalRangeMaxMidi = VocalAutoFitCalculator.DEFAULT_MAX_MIDI,
                     CreatedAt = now,
                     LastPlayedAt = now,
                 };
@@ -515,6 +517,29 @@ namespace YARG.Accounts
             }
         }
 
+        public bool SetVocalRange(Guid accountId, int minMidi, int maxMidi)
+        {
+            if (accountId == Guid.Empty)
+            {
+                return false;
+            }
+
+            var (normMin, normMax) = VocalAutoFitCalculator.NormalizeRange(minMidi, maxMidi);
+            lock (_lock)
+            {
+                var account = _db.Find<PlayerAccountRecord>(accountId);
+                if (account == null)
+                {
+                    return false;
+                }
+
+                account.VocalRangeMinMidi = normMin;
+                account.VocalRangeMaxMidi = normMax;
+                _db.Update(account);
+                return true;
+            }
+        }
+
         private void EnsureAdditiveMigrations()
         {
             var columns = _db.GetTableInfo("PlayerAccounts");
@@ -539,11 +564,36 @@ namespace YARG.Accounts
                 _db.Execute("UPDATE PlayerAccounts SET ForgeTokens = 0 WHERE ForgeTokens IS NULL");
             }
 
+            EnsureAdditiveIntColumn("PlayerAccounts", columns, "VocalRangeMinMidi", VocalAutoFitCalculator.DEFAULT_MIN_MIDI, minValidValue: 1);
+            EnsureAdditiveIntColumn("PlayerAccounts", columns, "VocalRangeMaxMidi", VocalAutoFitCalculator.DEFAULT_MAX_MIDI, minValidValue: 1);
+
             // Strictly additive Active Tour Commitment columns on Bands
             var bandColumns = _db.GetTableInfo("Bands");
             EnsureAdditiveTextColumn("Bands", bandColumns, "ActiveTourId");
             EnsureAdditiveTextColumn("Bands", bandColumns, "ActiveTourName");
             EnsureAdditiveTextColumn("Bands", bandColumns, "ActiveTourSnapshotJson");
+        }
+
+        private void EnsureAdditiveIntColumn(
+            string tableName,
+            List<SQLiteConnection.ColumnInfo> existingCols,
+            string colName,
+            int defaultValue,
+            int? minValidValue = null)
+        {
+            bool exists = existingCols.Any(c => string.Equals(c.Name, colName, StringComparison.OrdinalIgnoreCase));
+            if (!exists)
+            {
+                _db.Execute($"ALTER TABLE {tableName} ADD COLUMN {colName} INTEGER NOT NULL DEFAULT {defaultValue}");
+            }
+            else if (minValidValue.HasValue)
+            {
+                _db.Execute($"UPDATE {tableName} SET {colName} = {defaultValue} WHERE {colName} IS NULL OR {colName} < {minValidValue.Value}");
+            }
+            else
+            {
+                _db.Execute($"UPDATE {tableName} SET {colName} = {defaultValue} WHERE {colName} IS NULL");
+            }
         }
 
         private void EnsureAdditiveTextColumn(string tableName, List<SQLiteConnection.ColumnInfo> existingCols, string colName)

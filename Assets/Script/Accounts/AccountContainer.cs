@@ -373,6 +373,29 @@ namespace YARG.Accounts
             return ok;
         }
 
+        public static (int MinMidi, int MaxMidi) GetVocalRange(Guid accountId)
+        {
+            var account = GetAccount(accountId);
+            return account != null
+                ? VocalAutoFitCalculator.NormalizeRange(account.VocalRangeMinMidi, account.VocalRangeMaxMidi)
+                : (VocalAutoFitCalculator.DEFAULT_MIN_MIDI, VocalAutoFitCalculator.DEFAULT_MAX_MIDI);
+        }
+
+        public static bool SetVocalRange(Guid accountId, int minMidi, int maxMidi)
+        {
+            if (_db == null || accountId == Guid.Empty)
+            {
+                return false;
+            }
+
+            bool ok = _db.SetVocalRange(accountId, minMidi, maxMidi);
+            if (ok)
+            {
+                NotifyChanged();
+            }
+            return ok;
+        }
+
         public static List<AchievementTrackSummary> GetTrackSummaries(Guid accountId)
         {
             var progress = GetAchievementProgress(accountId);
