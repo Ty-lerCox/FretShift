@@ -104,6 +104,18 @@ namespace YARG.UI.Material10Ft.Testing
                     await CaptureScreenAsync(Path.Combine(captureDir, "03b_tour_hub_picker.png"));
                 }
 
+                // Zone 2 Phase 2 (04-06): Account Hub, Gear Shop, and Score Progression Summary
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.AccountHub);
+                await CaptureScreenAsync(Path.Combine(captureDir, "04_account_hub.png"));
+
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.GearShop);
+                await CaptureScreenAsync(Path.Combine(captureDir, "05_gear_shop.png"));
+
+                // Capture live ScoreProgressionBanner rendered in 10-Foot overlay preview
+                var scorePreviewGo = CreateScoreProgressionPreview();
+                await CaptureScreenAsync(Path.Combine(captureDir, "06_score_progression.png"));
+                if (scorePreviewGo != null) Destroy(scorePreviewGo);
+
                 await UniTask.Delay(400);
                 YargLogger.LogInfo($"[MaterialUiQaHarness] Completed all UI captures in {captureDir}");
             }
@@ -115,6 +127,112 @@ namespace YARG.UI.Material10Ft.Testing
             {
                 Application.Quit(0);
             }
+        }
+
+        private static GameObject? CreateScoreProgressionPreview()
+        {
+            var band = AccountContainer.GetActiveBand();
+            var acc = CouchSessionService.GetActiveAccount();
+            if (band == null) return null;
+
+            var snap = new YARG.Menu.ScoreScreen.SongProgressionSnapshot
+            {
+                SongTitle = "Say It Ain't So",
+                SongArtist = "Weezer",
+                ActiveGigName = "1. Warmup Set",
+                GigSongIndex = 2,
+                GigSongTotal = 3,
+                GigAvgStars = 5.0f,
+                BandResult = new BandRunProgressionResult
+                {
+                    BandId = band.Id,
+                    BandName = band.BandName,
+                    FansEarned = 185,
+                    ArenaXpEarned = 240,
+                    SessionProXpEarned = 195,
+                    TotalFansAfter = band.TotalFans,
+                    PreviousEra = band.CurrentEra,
+                    NewEra = band.CurrentEra,
+                    PreviousArenaRank = 2,
+                    NewArenaRank = 3,
+                    ArenaRankTitle = "Bar Circuit",
+                    PreviousSessionProRank = 1,
+                    NewSessionProRank = 1,
+                    SessionProRankTitle = "Bedroom Strummer",
+                },
+                PlayerRewards = new System.Collections.Generic.List<AccountRunRewards>
+                {
+                    new()
+                    {
+                        AccountId = acc?.Id ?? Guid.Empty,
+                        AccountName = acc?.DisplayName ?? "Player 1",
+                        SongCurrencyEarned = 340,
+                        AchievementCurrencyEarned = 500,
+                        NewBalance = acc?.CurrencyBalance ?? 840,
+                        NewlyUnlocked = new System.Collections.Generic.List<AchievementDefinition>
+                        {
+                            new() { Name = "First Full Combo", RewardBadgeTag = "FIRST FC" },
+                        },
+                    },
+                },
+                TourCompletionSummary = "Gig 2/3 On Pace (5.0* avg) · Next: In Bloom",
+            };
+
+            var root = new GameObject("ScoreProgressionQaPreview", typeof(RectTransform));
+            root.layer = 5;
+            MaterialLayout.ConfigureOverlayCanvas(root, sortingOrder: 120);
+
+            var shell = new MaterialScreenShell(new MaterialScreenShellOptions
+            {
+                TopBarHeight = 76f,
+                ShowSubBar = false,
+                FooterHeight = 52f,
+                HorizontalPadding = 36f,
+                CyanGlowAlpha = 0.12f,
+                GoldGlowAlpha = 0.04f,
+            });
+            shell.Mount(root.transform);
+
+            var header = new TopHeaderBar(padX: 36);
+            header.Mount(shell.TopBarSlot);
+            header.Bind(new TopHeaderProps
+            {
+                Title = "SAY IT AIN'T SO",
+                TitleFontSize = 36f,
+                LeftChipText = "GIG SONG 2 / 3 · NEXT: IN BLOOM",
+                RightStats = new[]
+                {
+                    new HeaderStatItem("BAND SCORE", "384,920", MaterialTokens.TextBright),
+                },
+            });
+
+            var bodyPad = MaterialLayout.CreateChild(shell.BodySlot, "PreviewBody");
+            MaterialLayout.SetLayout(bodyPad, flexW: 1f, flexH: 1f);
+            MaterialLayout.AddVLayout(bodyPad, spacing: 18f, padding: new RectOffset(36, 36, 12, 16), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+            var banner = new YARG.Menu.ScoreScreen.ScoreProgressionBanner();
+            banner.Mount(bodyPad);
+            banner.Bind(snap);
+
+            var cardsNote = MaterialLayout.CreatePanel(bodyPad, "NativeCardsPlaceholder", MaterialTokens.BgWell, radius: 16);
+            MaterialLayout.SetLayout(cardsNote, flexW: 1f, flexH: 1f);
+            MaterialLayout.AddHLayout(cardsNote, align: TextAnchor.MiddleCenter);
+            MaterialLayout.CreateText(cardsNote, "NATIVE 4-PLAYER SCORE CARDS RENDER HERE (10-FOOT PROGRESSION STRIP ACTIVE ABOVE)", 18f, MaterialTokens.TextSecondary, TMPro.FontWeight.Bold, TMPro.TextAlignmentOptions.Center, uppercase: true);
+
+            shell.Footer.Bind(new FretFooterProps
+            {
+                Hints = new[]
+                {
+                    new FretHintItem(MaterialTokens.Emerald, "Continue (In Bloom)"),
+                    new FretHintItem(MaterialTokens.Crimson, "Abort Gig"),
+                    new FretHintItem(MaterialTokens.Gold, "Restart Song"),
+                    new FretHintItem(MaterialTokens.Blue, "Favorite"),
+                    new FretHintItem(MaterialTokens.Amber, "Advanced Stats"),
+                },
+                RightCaption = "FRETSHIFT · A YARG FORK",
+            });
+
+            return root;
         }
 
         private static async UniTask CaptureScreenAsync(string outputPath)

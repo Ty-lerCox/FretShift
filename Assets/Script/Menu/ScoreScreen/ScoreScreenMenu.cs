@@ -104,6 +104,8 @@ namespace YARG.Menu.ScoreScreen
         private CancellationTokenSource _cancellationToken;
 
         private readonly List<IScoreCard<BaseStats>> _scoreCards = new();
+        private GameObject _progressionOverlayRoot;
+        private ScoreProgressionBanner _progressionBanner;
 
 
         private void OnEnable()
@@ -169,6 +171,7 @@ namespace YARG.Menu.ScoreScreen
 
             // Put the scores in!
             CreateScoreCards(scoreScreenStats);
+            MountProgressionBanner(song, isReplay);
 
             SetNavigationScheme();
 
@@ -201,10 +204,54 @@ namespace YARG.Menu.ScoreScreen
             GlobalAudioHandler.StopSoundEffect(SfxSample.Chatter, 1.0);
 
             KillScrollTween();
+            DestroyProgressionBanner();
 
             _cancellationToken?.Cancel();
             _cancellationToken?.Dispose();
             Navigator.Instance.PopScheme();
+        }
+
+        private void MountProgressionBanner(SongEntry song, bool isReplay)
+        {
+            DestroyProgressionBanner();
+            if (isReplay)
+            {
+                return;
+            }
+
+            var snap = ScoreProgressionBanner.LastSnapshot;
+            if (snap == null || (DateTime.UtcNow - snap.RecordedAtUtc).TotalMinutes > 10)
+            {
+                return;
+            }
+
+            _progressionOverlayRoot = new GameObject("ScoreProgressionOverlay", typeof(RectTransform));
+            _progressionOverlayRoot.layer = 5;
+            _progressionOverlayRoot.transform.SetParent(transform, false);
+            YARG.UI.Material10Ft.MaterialLayout.ConfigureOverlayCanvas(_progressionOverlayRoot, sortingOrder: 90);
+
+            var hostRt = (RectTransform) _progressionOverlayRoot.transform;
+            var wrap = YARG.UI.Material10Ft.MaterialLayout.CreateChild(hostRt, "BannerDock");
+            wrap.anchorMin = new Vector2(0f, 1f);
+            wrap.anchorMax = new Vector2(1f, 1f);
+            wrap.pivot = new Vector2(0.5f, 1f);
+            wrap.offsetMin = new Vector2(36f, -182f);
+            wrap.offsetMax = new Vector2(-36f, -94f);
+            YARG.UI.Material10Ft.MaterialLayout.AddHLayout(wrap, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: false);
+
+            _progressionBanner = new ScoreProgressionBanner();
+            _progressionBanner.Mount(wrap);
+            _progressionBanner.Bind(snap);
+        }
+
+        private void DestroyProgressionBanner()
+        {
+            _progressionBanner = null;
+            if (_progressionOverlayRoot != null)
+            {
+                Destroy(_progressionOverlayRoot);
+                _progressionOverlayRoot = null;
+            }
         }
 
         private void ShowNextSong()

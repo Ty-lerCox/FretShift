@@ -7,6 +7,7 @@ using YARG.Menu.Overshell;
 using YARG.Menu.Persistent;
 using YARG.Menu.Settings;
 using YARG.Playlists;
+using YARG.Accounts.UI;
 using YARG.Tour;
 using YARG.Tour.UI;
 
@@ -32,6 +33,8 @@ namespace YARG.Menu
             InstrumentSelect,
             BandSelect,
             TourHub,
+            AccountHub,
+            GearShop,
         }
 
         /// <summary>
@@ -98,6 +101,28 @@ namespace YARG.Menu
                 var menuObj = tourGo.AddComponent<MenuObject>();
                 menuObj.Configure(Menu.TourHub, hideBelow: true, supportsOvershell: false);
                 tourGo.AddComponent<TourHubMenu>();
+            }
+
+            if (!existing.Any(m => m.Menu == Menu.AccountHub))
+            {
+                var accGo = new GameObject("AccountHubMenu", typeof(RectTransform));
+                accGo.SetActive(false);
+                accGo.transform.SetParent(transform, false);
+                YARG.UI.Material10Ft.MaterialLayout.ConfigureOverlayCanvas(accGo);
+                var menuObj = accGo.AddComponent<MenuObject>();
+                menuObj.Configure(Menu.AccountHub, hideBelow: true, supportsOvershell: false);
+                accGo.AddComponent<AccountHubMenu>();
+            }
+
+            if (!existing.Any(m => m.Menu == Menu.GearShop))
+            {
+                var shopGo = new GameObject("GearShopMenu", typeof(RectTransform));
+                shopGo.SetActive(false);
+                shopGo.transform.SetParent(transform, false);
+                YARG.UI.Material10Ft.MaterialLayout.ConfigureOverlayCanvas(shopGo);
+                var menuObj = shopGo.AddComponent<MenuObject>();
+                menuObj.Configure(Menu.GearShop, hideBelow: true, supportsOvershell: false);
+                shopGo.AddComponent<GearShopMenu>();
             }
         }
 

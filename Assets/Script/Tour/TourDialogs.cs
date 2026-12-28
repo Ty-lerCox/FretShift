@@ -151,6 +151,22 @@ namespace YARG.Tour
             onChanged?.Invoke();
         }
 
+        private static async UniTaskVoid OpenFullScreenGearShopAsync(Action? onChanged)
+        {
+            await UniTask.Yield();
+            if (DialogManager.Instance != null && DialogManager.Instance.IsDialogShowing)
+            {
+                DialogManager.Instance.ClearDialog();
+            }
+
+            if (MenuManager.Instance != null)
+            {
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.GearShop);
+            }
+
+            onChanged?.Invoke();
+        }
+
         public static void ShowCampaignGigsDialog(BandRecord band, TourCampaignSummary campaign, Action? onChanged = null)
         {
             if (MenuManager.Instance != null)
@@ -671,6 +687,13 @@ namespace YARG.Tour
             Action? onChanged = null,
             bool returnToTour = false)
         {
+            if (account != null && MenuManager.Instance != null)
+            {
+                YARG.UI.Material10Ft.CouchSessionService.SetActiveAccount(account.Id);
+                OpenFullScreenGearShopAsync(onChanged).Forget();
+                return;
+            }
+
             if (account == null || DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
             {
                 return;

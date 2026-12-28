@@ -69,8 +69,31 @@ namespace YARG.Accounts
             });
         }
 
+        private static async Cysharp.Threading.Tasks.UniTaskVoid OpenFullScreenAccountHubAsync(Action? onChanged)
+        {
+            await Cysharp.Threading.Tasks.UniTask.Yield();
+            if (DialogManager.Instance != null && DialogManager.Instance.IsDialogShowing)
+            {
+                DialogManager.Instance.ClearDialog();
+            }
+
+            if (MenuManager.Instance != null)
+            {
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.AccountHub);
+            }
+
+            onChanged?.Invoke();
+        }
+
         public static void ShowAchievementsDialog(PlayerAccountRecord account, string? trackFilter = null, Action? onChanged = null)
         {
+            if (account != null && MenuManager.Instance != null)
+            {
+                YARG.UI.Material10Ft.CouchSessionService.SetActiveAccount(account.Id);
+                OpenFullScreenAccountHubAsync(onChanged).Forget();
+                return;
+            }
+
             if (account == null || DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
             {
                 return;

@@ -1018,6 +1018,10 @@ namespace YARG.Gameplay
 
                 string tourSummary = null;
                 bool tourFailed = false;
+                string activeGigName = TourSessionManager.ActiveSession?.Gig?.Name;
+                int gigSongIdx = TourSessionManager.ActiveSession != null ? TourSessionManager.ActiveSession.Outcomes.Count + 1 : 0;
+                int gigSongTot = TourSessionManager.ActiveSession?.Songs?.Count ?? 0;
+
                 if (TourSessionManager.HasActiveGig)
                 {
                     float avgHumanPercent = (float) humanPlayers.Average(p => Mathf.Clamp01(p.BaseStats.Percent));
@@ -1030,6 +1034,33 @@ namespace YARG.Gameplay
                         out tourFailed,
                         suppressToasts: true);
                 }
+
+                float gigAvgStars = 0f;
+                if (TourSessionManager.ActiveSession != null && TourSessionManager.ActiveSession.Outcomes.Count > 0)
+                {
+                    gigAvgStars = (float) TourSessionManager.ActiveSession.Outcomes.Average(o => o.BandStars);
+                }
+                else if (TourSessionManager.LastCompletedResult != null &&
+                         string.Equals(TourSessionManager.LastCompletedResult.GigName, activeGigName, StringComparison.OrdinalIgnoreCase))
+                {
+                    gigAvgStars = TourSessionManager.LastCompletedResult.AverageStars;
+                }
+
+                // Store compact progression snapshot for ScoreScreenMenu's 10-Foot Progression Summary Strip
+                YARG.Menu.ScoreScreen.ScoreProgressionBanner.LastSnapshot = new YARG.Menu.ScoreScreen.SongProgressionSnapshot
+                {
+                    SongTitle = Song.Name,
+                    SongArtist = Song.Artist,
+                    BandResult = bandResult,
+                    PlayerRewards = rewardsList ?? new List<AccountRunRewards>(),
+                    ActiveGigName = activeGigName,
+                    GigSongIndex = gigSongIdx,
+                    GigSongTotal = gigSongTot,
+                    GigAvgStars = gigAvgStars,
+                    TourCompletionSummary = tourSummary,
+                    TourFailed = tourFailed,
+                    RecordedAtUtc = DateTime.UtcNow,
+                };
 
                 // Condense all post-song notifications to at most 2 compact toasts (prevents 4-player toast spam!)
                 // Toast 1: Player Cash + Achievement / Badge Unlocks
