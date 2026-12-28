@@ -31,6 +31,11 @@ namespace YARG.UI.Material10Ft.Testing
 
         public static void TryStartFromCommandLine()
         {
+            if (Settings10FtE2ERunner.TryStartFromCommandLine())
+            {
+                return;
+            }
+
             if (_started)
             {
                 return;
@@ -163,10 +168,10 @@ namespace YARG.UI.Material10Ft.Testing
                     SettingsMenu.Instance.gameObject.SetActive(true);
                     await CaptureScreenAsync(Path.Combine(captureDir, "11_settings_calibration.png"));
 
-                    SettingsMenu.Instance.CaptureOpenNativeTab("Graphics");
+                    SettingsMenu.Instance.SelectTabByName("Graphics");
                     await CaptureScreenAsync(Path.Combine(captureDir, "11b_settings_native_graphics.png"));
 
-                    SettingsMenu.Instance.CaptureOpenNativeTab("SongManager");
+                    SettingsMenu.Instance.SelectTabByName("SongManager");
                     await CaptureScreenAsync(Path.Combine(captureDir, "11c_settings_native_songs.png"));
 
                     // Prove manual "Scan for New Songs" runs with LoadingContext, zero NREs, and populates songs

@@ -638,7 +638,13 @@ namespace YARG.Settings
 
             /// <summary>Which channel to read from multi-channel Windows (WASAPI) interfaces (e.g. Scarlett Solo Input 2)</summary>
             public DropdownSetting<RealGuitarWasapiChannelMode> RealGuitarWasapiChannel { get; } =
-                new(RealGuitarWasapiChannelMode.Auto);
+                new(RealGuitarWasapiChannelMode.Auto)
+                {
+                    RealGuitarWasapiChannelMode.Auto,
+                    RealGuitarWasapiChannelMode.Channel1,
+                    RealGuitarWasapiChannelMode.Channel2,
+                    RealGuitarWasapiChannelMode.MonoSum,
+                };
 
             /// <summary>Real Guitar plays your guitar back through the speakers (off: you only hear the song)</summary>
             public ToggleSetting RealGuitarHearGuitar { get; } = new(false);

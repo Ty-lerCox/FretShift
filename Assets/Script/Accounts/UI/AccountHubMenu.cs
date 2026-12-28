@@ -73,6 +73,7 @@ namespace YARG.Accounts.UI
 
         private string _activeTrackId = "all";
         private int _focusedAchIndex;
+        private string _lastHubRenderSignature = string.Empty;
         private bool _showingFullLedger;
 
         protected override void OnScreenOpened()
@@ -464,21 +465,29 @@ namespace YARG.Accounts.UI
                 _nameplateBadgePill.SetVisible(false);
             }
 
-            BindBadgeGrid(account, equippedBadge, allBadges);
-            BindRecentLedger(account);
+            // Skip rebuilding 41 achievement cards + 6 badge tiles + ledger rows on warm re-open when unchanged (SPA <15ms!)
+            string sig = $"{account.Id}|{account.CurrencyBalance}|{account.ForgeTokens}|{stats.PersonalArenaXp}|{stats.PersonalSessionProXp}|{stats.TotalSongsCompleted}|{equippedBadge?.Id}|{_ownedBadges.Count}|{unlockedTotal}|{_activeTrackId}|{_showingFullLedger}";
+            bool dataChanged = !string.Equals(sig, _lastHubRenderSignature, StringComparison.Ordinal);
+            _lastHubRenderSignature = sig;
 
-            // 4. Right Column: Achievements Grid OR Full Ledger
-            if (_showingFullLedger)
+            if (dataChanged)
             {
-                _achPaneHost.gameObject.SetActive(false);
-                _fullLedgerHost.gameObject.SetActive(true);
-                BindFullLedger(account);
-            }
-            else
-            {
-                _fullLedgerHost.gameObject.SetActive(false);
-                _achPaneHost.gameObject.SetActive(true);
-                BindAchievementsGrid(account, stats, allProgress, dot);
+                BindBadgeGrid(account, equippedBadge, allBadges);
+                BindRecentLedger(account);
+
+                // 4. Right Column: Achievements Grid OR Full Ledger
+                if (_showingFullLedger)
+                {
+                    _achPaneHost.gameObject.SetActive(false);
+                    _fullLedgerHost.gameObject.SetActive(true);
+                    BindFullLedger(account);
+                }
+                else
+                {
+                    _fullLedgerHost.gameObject.SetActive(false);
+                    _achPaneHost.gameObject.SetActive(true);
+                    BindAchievementsGrid(account, stats, allProgress, dot);
+                }
             }
 
             BindFooter();

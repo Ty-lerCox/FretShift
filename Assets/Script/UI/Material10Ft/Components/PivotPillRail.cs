@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 using YARG.Helpers.Extensions;
 
 namespace YARG.UI.Material10Ft
@@ -37,8 +38,20 @@ namespace YARG.UI.Material10Ft
     /// </summary>
     public sealed class PivotPillRail : UiComponent<PivotPillRailProps>
     {
+        private sealed class PillSlot
+        {
+            public RectTransform Root = null!;
+            public Image Bg = null!;
+            public RectTransform DotRt = null!;
+            public Image DotImg = null!;
+            public TextMeshProUGUI LabelTxt = null!;
+            public string CapturedId = string.Empty;
+        }
+
         private readonly int _padX;
+        private readonly List<PillSlot> _pillPool = new();
         private RectTransform _tabsHost = null!;
+        private RectTransform _blueDotWrap = null!;
         private TextMeshProUGUI _rightHint = null!;
 
         public event Action<string>? TabSelected;
@@ -61,6 +74,11 @@ namespace YARG.UI.Material10Ft
             MaterialLayout.SetLayout(_tabsHost, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(_tabsHost, spacing: 8f, align: TextAnchor.MiddleLeft);
 
+            _blueDotWrap = MaterialLayout.CreateChild(_tabsHost, "BlueIndicator");
+            MaterialLayout.SetLayout(_blueDotWrap, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_blueDotWrap, padding: new RectOffset(0, 6, 0, 0), align: TextAnchor.MiddleCenter);
+            MaterialLayout.CreateFretDot(_blueDotWrap, MaterialTokens.Blue, width: 18f, height: 11f);
+
             MaterialLayout.CreateSpacer(root, flexW: true);
 
             _rightHint = MaterialLayout.CreateText(
@@ -78,59 +96,91 @@ namespace YARG.UI.Material10Ft
 
         protected override void OnBind(PivotPillRailProps props)
         {
-            _tabsHost.DestroyChildren();
-
-            if (props.ShowBlueFretIndicator)
+            if (_blueDotWrap.gameObject.activeSelf != props.ShowBlueFretIndicator)
             {
-                var dotWrap = MaterialLayout.CreateChild(_tabsHost, "BlueIndicator");
-                MaterialLayout.SetLayout(dotWrap, flexW: 0f, flexH: 0f);
-                MaterialLayout.AddHLayout(dotWrap, padding: new RectOffset(0, 6, 0, 0), align: TextAnchor.MiddleCenter);
-                MaterialLayout.CreateFretDot(dotWrap, MaterialTokens.Blue, width: 18f, height: 11f);
+                _blueDotWrap.gameObject.SetActive(props.ShowBlueFretIndicator);
             }
 
-            foreach (var item in props.Items)
+            int count = props.Items.Count;
+            while (_pillPool.Count < count)
             {
-                bool active = string.Equals(item.Id, props.ActiveId, StringComparison.OrdinalIgnoreCase);
-                Color bg = active ? MaterialTokens.Cyan : MaterialTokens.BgChipIdle;
-                Color labelColor = active ? MaterialTokens.CyanDarkText : MaterialTokens.TextSecondary;
-                string countHex = active ? "#04131E" : "#64748B";
-
+                int slotIdx = _pillPool.Count;
                 var pill = MaterialLayout.CreatePanel(
                     _tabsHost,
-                    $"Tab_{item.Id}",
-                    bg,
+                    $"Tab_{slotIdx}",
+                    MaterialTokens.BgChipIdle,
                     radius: 17,
                     raycastTarget: true);
                 MaterialLayout.SetLayout(pill, height: 34f, flexW: 0f, flexH: 0f);
                 MaterialLayout.AddHLayout(pill, spacing: 7f, padding: new RectOffset(15, 15, 0, 0), align: TextAnchor.MiddleCenter);
 
-                if (item.LeadingDotColor.HasValue)
-                {
-                    Color dotCol = active ? MaterialTokens.CyanDarkText : item.LeadingDotColor.Value;
-                    MaterialLayout.CreateStatusDot(pill, dotCol, size: 7f);
-                }
-
-                string text = !string.IsNullOrWhiteSpace(item.CountText)
-                    ? $"{item.Label}  <size=92%><color={countHex}>{item.CountText}</color></size>"
-                    : item.Label;
-
+                var dotRt = MaterialLayout.CreateStatusDot(pill, MaterialTokens.Cyan, size: 7f);
                 var lbl = MaterialLayout.CreateText(
                     pill,
-                    text,
+                    string.Empty,
                     14f,
-                    labelColor,
-                    active ? FontWeight.Heavy : FontWeight.SemiBold,
+                    MaterialTokens.TextSecondary,
+                    FontWeight.SemiBold,
                     TextAlignmentOptions.Center,
                     allowOverflow: true);
                 MaterialLayout.SetLayout(lbl, height: 22f, flexW: 0f, flexH: 0f);
 
-                string capturedId = item.Id;
-                MaterialLayout.MakeInteractive(pill, () => TabSelected?.Invoke(capturedId));
+                var slot = new PillSlot
+                {
+                    Root = pill,
+                    Bg = pill.GetComponent<Image>(),
+                    DotRt = dotRt,
+                    DotImg = dotRt.GetComponent<Image>(),
+                    LabelTxt = lbl,
+                };
+                MaterialLayout.MakeInteractive(pill, () => TabSelected?.Invoke(slot.CapturedId));
+                _pillPool.Add(slot);
+            }
+
+            for (int i = 0; i < _pillPool.Count; i++)
+            {
+                var slot = _pillPool[i];
+                if (i < count)
+                {
+                    var item = props.Items[i];
+                    bool active = string.Equals(item.Id, props.ActiveId, StringComparison.OrdinalIgnoreCase);
+                    Color bg = active ? MaterialTokens.Cyan : MaterialTokens.BgChipIdle;
+                    Color labelColor = active ? MaterialTokens.CyanDarkText : MaterialTokens.TextSecondary;
+                    string countHex = active ? "#04131E" : "#64748B";
+
+                    if (!slot.Root.gameObject.activeSelf) slot.Root.gameObject.SetActive(true);
+                    slot.CapturedId = item.Id;
+                    slot.Bg.color = bg;
+
+                    bool hasDot = item.LeadingDotColor.HasValue;
+                    if (slot.DotRt.gameObject.activeSelf != hasDot) slot.DotRt.gameObject.SetActive(hasDot);
+                    if (hasDot)
+                    {
+                        slot.DotImg.color = active ? MaterialTokens.CyanDarkText : item.LeadingDotColor!.Value;
+                    }
+
+                    string text = !string.IsNullOrWhiteSpace(item.CountText)
+                        ? $"{item.Label}  <size=92%><color={countHex}>{item.CountText}</color></size>"
+                        : item.Label;
+                    if (!string.Equals(slot.LabelTxt.text, text, StringComparison.Ordinal))
+                    {
+                        slot.LabelTxt.text = text;
+                    }
+                    slot.LabelTxt.color = labelColor;
+                    slot.LabelTxt.fontWeight = active ? FontWeight.Heavy : FontWeight.SemiBold;
+                }
+                else if (slot.Root.gameObject.activeSelf)
+                {
+                    slot.Root.gameObject.SetActive(false);
+                }
             }
 
             bool hasHint = !string.IsNullOrWhiteSpace(props.RightHintText);
-            _rightHint.gameObject.SetActive(hasHint);
-            if (hasHint)
+            if (_rightHint.gameObject.activeSelf != hasHint)
+            {
+                _rightHint.gameObject.SetActive(hasHint);
+            }
+            if (hasHint && !string.Equals(_rightHint.text, props.RightHintText, StringComparison.Ordinal))
             {
                 _rightHint.text = props.RightHintText!;
             }

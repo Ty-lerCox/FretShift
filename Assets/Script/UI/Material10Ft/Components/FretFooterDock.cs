@@ -34,8 +34,17 @@ namespace YARG.UI.Material10Ft
     /// </summary>
     public sealed class FretFooterDock : UiComponent<FretFooterProps>
     {
+        private sealed class HintSlot
+        {
+            public RectTransform Root = null!;
+            public Image DotImg = null!;
+            public TextMeshProUGUI LabelTxt = null!;
+            public Action? ClickAction;
+        }
+
         private readonly float _height;
         private readonly int _padX;
+        private readonly List<HintSlot> _hintPool = new();
         private RectTransform _hintsHost = null!;
         private RectTransform _rightWrap = null!;
         private Image _brandMarkImg = null!;
@@ -92,24 +101,24 @@ namespace YARG.UI.Material10Ft
 
         protected override void OnBind(FretFooterProps props)
         {
-            _hintsHost.DestroyChildren();
-
-            foreach (var hint in props.Hints)
+            int count = props.Hints.Count;
+            while (_hintPool.Count < count)
             {
+                int slotIdx = _hintPool.Count;
                 var item = MaterialLayout.CreatePanel(
                     _hintsHost,
-                    $"Hint_{hint.Label}",
+                    $"Hint_{slotIdx}",
                     Color.clear,
                     radius: 8,
-                    raycastTarget: hint.OnClick != null);
+                    raycastTarget: true);
                 MaterialLayout.SetLayout(item, flexW: 0f, flexH: 0f);
                 MaterialLayout.AddHLayout(item, spacing: 9f, padding: new RectOffset(4, 6, 6, 6), align: TextAnchor.MiddleLeft);
 
-                MaterialLayout.CreateFretDot(item, hint.FretColor, width: 24f, height: 14f);
+                var dot = MaterialLayout.CreateFretDot(item, MaterialTokens.Emerald, width: 24f, height: 14f);
 
                 var lbl = MaterialLayout.CreateText(
                     item,
-                    hint.Label,
+                    string.Empty,
                     16f,
                     MaterialTokens.TextLight,
                     FontWeight.Bold,
@@ -119,23 +128,55 @@ namespace YARG.UI.Material10Ft
                 lbl.characterSpacing = 1.8f;
                 MaterialLayout.SetLayout(lbl, height: 22f, flexW: 0f, flexH: 0f);
 
-                if (hint.OnClick != null)
+                var slot = new HintSlot
                 {
-                    var click = hint.OnClick;
-                    MaterialLayout.MakeInteractive(item, click);
+                    Root = item,
+                    DotImg = dot.GetComponent<Image>(),
+                    LabelTxt = lbl,
+                };
+                MaterialLayout.MakeInteractive(item, () => slot.ClickAction?.Invoke());
+                _hintPool.Add(slot);
+            }
+
+            for (int i = 0; i < _hintPool.Count; i++)
+            {
+                var slot = _hintPool[i];
+                if (i < count)
+                {
+                    var hint = props.Hints[i];
+                    if (!slot.Root.gameObject.activeSelf) slot.Root.gameObject.SetActive(true);
+                    slot.DotImg.color = hint.FretColor;
+                    if (!string.Equals(slot.LabelTxt.text, hint.Label, StringComparison.Ordinal))
+                    {
+                        slot.LabelTxt.text = hint.Label;
+                    }
+                    slot.ClickAction = hint.OnClick;
+                    slot.Root.GetComponent<Image>().raycastTarget = hint.OnClick != null;
+                }
+                else if (slot.Root.gameObject.activeSelf)
+                {
+                    slot.ClickAction = null;
+                    slot.Root.gameObject.SetActive(false);
                 }
             }
 
-            _rightCaption.text = props.RightCaption;
+            if (!string.Equals(_rightCaption.text, props.RightCaption, StringComparison.Ordinal))
+            {
+                _rightCaption.text = props.RightCaption;
+            }
             bool hasCaption = !string.IsNullOrWhiteSpace(props.RightCaption);
-            _rightWrap.gameObject.SetActive(hasCaption);
+            if (_rightWrap.gameObject.activeSelf != hasCaption)
+            {
+                _rightWrap.gameObject.SetActive(hasCaption);
+            }
             if (hasCaption && props.RightCaption.IndexOf("FRETSHIFT", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 var mark = FretShiftBranding.GetMarkSprite();
                 _brandMarkImg.sprite = mark;
-                _brandMarkImg.gameObject.SetActive(mark != null);
+                bool showMark = mark != null;
+                if (_brandMarkImg.gameObject.activeSelf != showMark) _brandMarkImg.gameObject.SetActive(showMark);
             }
-            else
+            else if (_brandMarkImg.gameObject.activeSelf)
             {
                 _brandMarkImg.gameObject.SetActive(false);
             }

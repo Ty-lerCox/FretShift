@@ -70,16 +70,21 @@ namespace YARG.UI.Material10Ft
             public Image? LeftBar;
             public GameObject? FocusHalo;
             public Image? SubtleBorder;
+            public RectTransform? EmblemRt;
+            public Image? EmblemBg;
+            public TextMeshProUGUI? EmblemTxt;
             public TextMeshProUGUI TitleTxt = null!;
             public TextMeshProUGUI SubTxt = null!;
             public RectTransform? CueWrap;
             public Image? CueBg;
             public Image? CueDot;
             public TextMeshProUGUI? CueTxt;
+            public int BoundIndex;
         }
 
         private readonly StrumSpineOptions _options;
         private readonly List<MountedRow> _rows = new();
+        private readonly List<MountedRow> _rowPool = new();
 
         private ScrollRect? _scroll;
         private RectTransform _itemsHost = null!;
@@ -115,13 +120,29 @@ namespace YARG.UI.Material10Ft
 
         protected override void OnBind(IReadOnlyList<SpineRowProps> items)
         {
-            _itemsHost.DestroyChildren();
             _rows.Clear();
 
-            for (int i = 0; i < items.Count; i++)
+            while (_rowPool.Count < items.Count)
             {
-                var row = MountRow(_itemsHost, items[i], i);
-                _rows.Add(row);
+                _rowPool.Add(CreatePooledRow(_itemsHost, _rowPool.Count));
+            }
+
+            for (int i = 0; i < _rowPool.Count; i++)
+            {
+                var row = _rowPool[i];
+                if (i < items.Count)
+                {
+                    if (!row.Root.gameObject.activeSelf)
+                    {
+                        row.Root.gameObject.SetActive(true);
+                    }
+                    BindPooledRow(row, items[i], i);
+                    _rows.Add(row);
+                }
+                else if (row.Root.gameObject.activeSelf)
+                {
+                    row.Root.gameObject.SetActive(false);
+                }
             }
 
             _focusedIndex = _rows.Count > 0 ? Mathf.Clamp(_focusedIndex, 0, _rows.Count - 1) : 0;
@@ -170,11 +191,11 @@ namespace YARG.UI.Material10Ft
                 ? _rows[_focusedIndex].Props.Id
                 : null;
 
-        private MountedRow MountRow(RectTransform parent, SpineRowProps props, int index)
+        private MountedRow CreatePooledRow(RectTransform parent, int poolIndex)
         {
             var card = MaterialLayout.CreatePanel(
                 parent,
-                $"SpineRow_{index}_{props.Id}",
+                $"SpineRow_{poolIndex}",
                 MaterialTokens.BgTonalSoft,
                 radius: _options.RowRadius,
                 raycastTarget: true);
@@ -185,7 +206,6 @@ namespace YARG.UI.Material10Ft
 
             Image? leftBar = null;
             GameObject? halo = null;
-            Image? subtleBorder = null;
 
             if (_options.FocusStyle == SpineFocusStyle.CyanLeftBarHalo)
             {
@@ -202,7 +222,6 @@ namespace YARG.UI.Material10Ft
             }
             else
             {
-                // Soft outer cyan glow only (no inner ring gap on solid cyan pill)
                 var glowRt = MaterialLayout.CreateChild(card, "SolidPillGlow");
                 MaterialLayout.Stretch(glowRt, -3f, -3f, -3f, -3f);
                 MaterialLayout.SetLayout(glowRt, ignoreLayout: true);
@@ -211,10 +230,8 @@ namespace YARG.UI.Material10Ft
                 halo = glowRt.gameObject;
             }
 
-            if (props.IsCreateActionRow)
-            {
-                subtleBorder = MaterialLayout.AddBorderOverlay(card, _options.RowRadius, 2, MaterialTokens.HairlineStrong, "CreateOutline");
-            }
+            var subtleBorder = MaterialLayout.AddBorderOverlay(card, _options.RowRadius, 2, MaterialTokens.HairlineStrong, "CreateOutline");
+            subtleBorder.gameObject.SetActive(false);
 
             MaterialLayout.AddHLayout(
                 card,
@@ -222,29 +239,13 @@ namespace YARG.UI.Material10Ft
                 padding: new RectOffset(_options.RowPadX, _options.RowPadX, 0, 0),
                 align: TextAnchor.MiddleLeft);
 
-            // Optional Left Monogram Emblem (e.g., Band Select 02b / Music Library 08 source badge)
-            if (!string.IsNullOrWhiteSpace(props.EmblemText))
-            {
-                bool compactBadge = !props.IsCreateActionRow && props.EmblemText!.Length > 2;
-                var emb = MaterialLayout.CreatePanel(card, "Emblem", props.EmblemBg, radius: 12);
-                MaterialLayout.SetLayout(emb, width: compactBadge ? 60f : 50f, height: 50f, flexW: 0f, flexH: 0f);
-                MaterialLayout.AddHLayout(emb, padding: new RectOffset(4, 4, 0, 0), align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
-                var embTxt = MaterialLayout.CreateText(
-                    emb,
-                    props.EmblemText!,
-                    props.IsCreateActionRow ? 30f : compactBadge ? 15f : 23f,
-                    props.EmblemTextColor,
-                    FontWeight.Heavy,
-                    TextAlignmentOptions.Center,
-                    allowOverflow: false);
-                embTxt.enableAutoSizing = compactBadge;
-                if (compactBadge)
-                {
-                    embTxt.fontSizeMin = 10f;
-                    embTxt.fontSizeMax = 15f;
-                }
-                MaterialLayout.SetLayout(embTxt, flexW: 1f, flexH: 1f);
-            }
+            // Optional Left Monogram Emblem (pooled & toggled per bind)
+            var emb = MaterialLayout.CreatePanel(card, "Emblem", MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.20f), radius: 12);
+            MaterialLayout.SetLayout(emb, width: 50f, height: 50f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(emb, padding: new RectOffset(4, 4, 0, 0), align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
+            var embTxt = MaterialLayout.CreateText(emb, string.Empty, 23f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: false);
+            MaterialLayout.SetLayout(embTxt, flexW: 1f, flexH: 1f);
+            emb.gameObject.SetActive(false);
 
             // Main Title + Subtitle Column
             var textCol = MaterialLayout.CreateChild(card, "TextCol");
@@ -253,7 +254,7 @@ namespace YARG.UI.Material10Ft
 
             var titleTxt = MaterialLayout.CreateText(
                 textCol,
-                props.Title,
+                string.Empty,
                 _options.TitleFontSize,
                 MaterialTokens.TextPrimary,
                 FontWeight.Heavy,
@@ -264,74 +265,28 @@ namespace YARG.UI.Material10Ft
 
             var subTxt = MaterialLayout.CreateText(
                 textCol,
-                props.Subtitle,
+                string.Empty,
                 _options.SubtitleFontSize,
                 MaterialTokens.TextSecondary,
                 FontWeight.Regular,
                 TextAlignmentOptions.MidlineLeft);
             MaterialLayout.SetLayout(subTxt, height: MaterialLayout.SafeLineHeight(_options.SubtitleFontSize), flexW: 1f, flexH: 0f);
-            subTxt.gameObject.SetActive(!string.IsNullOrWhiteSpace(props.Subtitle));
 
-            // Optional Right Status Cue (single quiet cue or pill)
-            RectTransform? cueWrap = null;
-            Image? cueBg = null;
-            Image? cueDot = null;
-            TextMeshProUGUI? cueTxt = null;
+            // Optional Right Status Cue (pooled & toggled per bind)
+            var cueWrap = MaterialLayout.CreatePanel(card, "RightCue", Color.clear, radius: 8);
+            var cueBg = cueWrap.GetComponent<Image>();
+            MaterialLayout.SetLayout(cueWrap, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(cueWrap, spacing: 7f, padding: new RectOffset(8, 8, 4, 4), align: TextAnchor.MiddleRight);
+            var cueDotRt = MaterialLayout.CreateStatusDot(cueWrap, MaterialTokens.Cyan, size: 8f);
+            var cueDot = cueDotRt.GetComponent<Image>();
+            cueDotRt.gameObject.SetActive(false);
+            var cueTxt = MaterialLayout.CreateText(cueWrap, string.Empty, 13.5f, MaterialTokens.TextMuted, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            cueTxt.characterSpacing = 1.0f;
+            MaterialLayout.SetLayout(cueTxt, height: 22f, flexW: 0f, flexH: 0f);
+            cueWrap.gameObject.SetActive(false);
 
-            bool hasCue = !string.IsNullOrWhiteSpace(props.RightCueText) || !string.IsNullOrWhiteSpace(props.FocusedRightCueText);
-            if (hasCue)
+            var row = new MountedRow
             {
-                bool hasPillBg = props.RightCueBg.HasValue;
-                cueWrap = MaterialLayout.CreatePanel(
-                    card,
-                    "RightCue",
-                    props.RightCueBg ?? Color.clear,
-                    radius: hasPillBg ? 8 : 0);
-                cueBg = cueWrap.GetComponent<Image>();
-                MaterialLayout.SetLayout(cueWrap, flexW: 0f, flexH: 0f);
-                MaterialLayout.AddHLayout(
-                    cueWrap,
-                    spacing: 7f,
-                    padding: hasPillBg ? new RectOffset(10, 10, 5, 5) : new RectOffset(4, 2, 2, 2),
-                    align: TextAnchor.MiddleRight);
-
-                if (props.RightCueDotColor.HasValue)
-                {
-                    var dot = MaterialLayout.CreateStatusDot(cueWrap, props.RightCueDotColor.Value, size: 8f);
-                    cueDot = dot.GetComponent<Image>();
-                }
-
-                cueTxt = MaterialLayout.CreateText(
-                    cueWrap,
-                    props.RightCueText ?? string.Empty,
-                    13.5f,
-                    props.RightCueColor,
-                    FontWeight.Bold,
-                    TextAlignmentOptions.MidlineRight,
-                    allowOverflow: true);
-                cueTxt.characterSpacing = 1.0f;
-                MaterialLayout.SetLayout(cueTxt, height: 22f, flexW: 0f, flexH: 0f);
-            }
-
-            int capturedIdx = index;
-            MaterialLayout.MakeInteractive(
-                card,
-                onClick: () =>
-                {
-                    SetFocusedIndex(capturedIdx, notify: true, scrollToFocused: false);
-                    ItemConfirmed?.Invoke(capturedIdx);
-                },
-                onHover: () =>
-                {
-                    if (_focusedIndex != capturedIdx)
-                    {
-                        SetFocusedIndex(capturedIdx, notify: true, scrollToFocused: false);
-                    }
-                });
-
-            return new MountedRow
-            {
-                Props = props,
                 Root = card,
                 Group = group,
                 Bg = bg,
@@ -339,13 +294,110 @@ namespace YARG.UI.Material10Ft
                 LeftBar = leftBar,
                 FocusHalo = halo,
                 SubtleBorder = subtleBorder,
+                EmblemRt = emb,
+                EmblemBg = emb.GetComponent<Image>(),
+                EmblemTxt = embTxt,
                 TitleTxt = titleTxt,
                 SubTxt = subTxt,
                 CueWrap = cueWrap,
                 CueBg = cueBg,
                 CueDot = cueDot,
                 CueTxt = cueTxt,
+                BoundIndex = poolIndex,
             };
+
+            MaterialLayout.MakeInteractive(
+                card,
+                onClick: () =>
+                {
+                    SetFocusedIndex(row.BoundIndex, notify: true, scrollToFocused: false);
+                    ItemConfirmed?.Invoke(row.BoundIndex);
+                },
+                onHover: () =>
+                {
+                    if (_focusedIndex != row.BoundIndex)
+                    {
+                        SetFocusedIndex(row.BoundIndex, notify: true, scrollToFocused: false);
+                    }
+                });
+
+            return row;
+        }
+
+        private void BindPooledRow(MountedRow row, SpineRowProps props, int index)
+        {
+            row.Props = props;
+            row.BoundIndex = index;
+
+            if (row.SubtleBorder != null)
+            {
+                row.SubtleBorder.gameObject.SetActive(props.IsCreateActionRow);
+            }
+
+            bool hasEmblem = !string.IsNullOrWhiteSpace(props.EmblemText);
+            if (row.EmblemRt != null && row.EmblemBg != null && row.EmblemTxt != null)
+            {
+                if (row.EmblemRt.gameObject.activeSelf != hasEmblem)
+                {
+                    row.EmblemRt.gameObject.SetActive(hasEmblem);
+                }
+                if (hasEmblem)
+                {
+                    bool compactBadge = !props.IsCreateActionRow && props.EmblemText!.Length > 2;
+                    MaterialLayout.SetLayout(row.EmblemRt, width: compactBadge ? 60f : 50f, height: 50f, flexW: 0f, flexH: 0f);
+                    row.EmblemBg.color = props.EmblemBg;
+                    row.EmblemTxt.text = props.EmblemText!;
+                    row.EmblemTxt.color = props.EmblemTextColor;
+                    row.EmblemTxt.enableAutoSizing = compactBadge;
+                    if (compactBadge)
+                    {
+                        row.EmblemTxt.fontSizeMin = 10f;
+                        row.EmblemTxt.fontSizeMax = 15f;
+                    }
+                    else
+                    {
+                        row.EmblemTxt.fontSize = props.IsCreateActionRow ? 30f : 23f;
+                    }
+                }
+            }
+
+            if (!string.Equals(row.TitleTxt.text, props.Title, StringComparison.Ordinal))
+            {
+                row.TitleTxt.text = props.Title;
+            }
+            bool hasSub = !string.IsNullOrWhiteSpace(props.Subtitle);
+            if (row.SubTxt.gameObject.activeSelf != hasSub)
+            {
+                row.SubTxt.gameObject.SetActive(hasSub);
+            }
+            if (hasSub && !string.Equals(row.SubTxt.text, props.Subtitle, StringComparison.Ordinal))
+            {
+                row.SubTxt.text = props.Subtitle;
+            }
+
+            bool hasCue = !string.IsNullOrWhiteSpace(props.RightCueText) || !string.IsNullOrWhiteSpace(props.FocusedRightCueText);
+            if (row.CueWrap != null && row.CueBg != null && row.CueTxt != null)
+            {
+                if (row.CueWrap.gameObject.activeSelf != hasCue)
+                {
+                    row.CueWrap.gameObject.SetActive(hasCue);
+                }
+                if (hasCue)
+                {
+                    row.CueBg.color = props.RightCueBg ?? Color.clear;
+                    if (row.CueDot != null)
+                    {
+                        bool hasDot = props.RightCueDotColor.HasValue;
+                        if (row.CueDot.gameObject.activeSelf != hasDot)
+                        {
+                            row.CueDot.gameObject.SetActive(hasDot);
+                        }
+                        if (hasDot) row.CueDot.color = props.RightCueDotColor!.Value;
+                    }
+                    row.CueTxt.text = props.RightCueText ?? string.Empty;
+                    row.CueTxt.color = props.RightCueColor;
+                }
+            }
         }
 
         private void ApplyFocusVisuals(bool scrollToFocused)
@@ -393,7 +445,7 @@ namespace YARG.UI.Material10Ft
 
                     if (row.LeftBar != null) row.LeftBar.gameObject.SetActive(focused);
                     if (row.FocusHalo != null) row.FocusHalo.SetActive(focused);
-                    if (row.SubtleBorder != null) row.SubtleBorder.gameObject.SetActive(!focused);
+                    if (row.SubtleBorder != null) row.SubtleBorder.gameObject.SetActive(row.Props.IsCreateActionRow && !focused);
 
                     row.TitleTxt.color = focused ? MaterialTokens.TextBright : MaterialTokens.TextPrimary;
                     row.SubTxt.color = focused ? MaterialTokens.TextLight : MaterialTokens.TextSecondary;
