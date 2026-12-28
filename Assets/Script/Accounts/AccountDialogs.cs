@@ -1,7 +1,9 @@
 #nullable enable
 using System;
 using System.Linq;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
+using YARG.Menu;
 using YARG.Menu.Data;
 using YARG.Menu.Persistent;
 using YARG.Tour;
@@ -377,6 +379,12 @@ namespace YARG.Accounts
 
         public static void ShowBandHubDialog(Action? onChanged = null, Guid? founderAccountId = null)
         {
+            if (MenuManager.Instance != null)
+            {
+                OpenFullScreenBandSelectAsync(onChanged).Forget();
+                return;
+            }
+
             if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
             {
                 return;
@@ -487,8 +495,29 @@ namespace YARG.Accounts
             }
         }
 
+        private static async UniTaskVoid OpenFullScreenBandSelectAsync(Action? onChanged)
+        {
+            await UniTask.Yield();
+            if (DialogManager.Instance != null && DialogManager.Instance.IsDialogShowing)
+            {
+                DialogManager.Instance.ClearDialog();
+            }
+
+            if (MenuManager.Instance != null)
+            {
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.BandSelect);
+                onChanged?.Invoke();
+            }
+        }
+
         public static void ShowBandPickerDialog(Action? onChanged = null, Guid? founderAccountId = null)
         {
+            if (MenuManager.Instance != null)
+            {
+                OpenFullScreenBandSelectAsync(onChanged).Forget();
+                return;
+            }
+
             if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
             {
                 return;

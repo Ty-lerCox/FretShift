@@ -7,6 +7,8 @@ using YARG.Menu.Overshell;
 using YARG.Menu.Persistent;
 using YARG.Menu.Settings;
 using YARG.Playlists;
+using YARG.Tour;
+using YARG.Tour.UI;
 
 namespace YARG.Menu
 {
@@ -28,6 +30,8 @@ namespace YARG.Menu
             GameModes,
             VenueSelect,
             InstrumentSelect,
+            BandSelect,
+            TourHub,
         }
 
         /// <summary>
@@ -42,6 +46,7 @@ namespace YARG.Menu
             Menu.Career,
             Menu.VenueSelect,
             Menu.InstrumentSelect,
+            Menu.TourHub,
         };
 
         /// <summary>
@@ -63,9 +68,37 @@ namespace YARG.Menu
 
         protected override void SingletonAwake()
         {
+            EnsureRuntimeTourMenus();
+
             // Convert to dictionary with "Menu" as key
             var children = GetComponentsInChildren<MenuObject>(true);
             _menus = children.ToDictionary(i => i.Menu, i => i);
+        }
+
+        private void EnsureRuntimeTourMenus()
+        {
+            var existing = GetComponentsInChildren<MenuObject>(true);
+            if (!existing.Any(m => m.Menu == Menu.BandSelect))
+            {
+                var bandGo = new GameObject("BandSelectMenu", typeof(RectTransform));
+                bandGo.SetActive(false);
+                bandGo.transform.SetParent(transform, false);
+                TourUiTheme.ConfigureOverlayCanvas(bandGo);
+                var menuObj = bandGo.AddComponent<MenuObject>();
+                menuObj.Configure(Menu.BandSelect, hideBelow: true, supportsOvershell: false);
+                bandGo.AddComponent<BandSelectMenu>();
+            }
+
+            if (!existing.Any(m => m.Menu == Menu.TourHub))
+            {
+                var tourGo = new GameObject("TourHubMenu", typeof(RectTransform));
+                tourGo.SetActive(false);
+                tourGo.transform.SetParent(transform, false);
+                TourUiTheme.ConfigureOverlayCanvas(tourGo);
+                var menuObj = tourGo.AddComponent<MenuObject>();
+                menuObj.Configure(Menu.TourHub, hideBelow: true, supportsOvershell: false);
+                tourGo.AddComponent<TourHubMenu>();
+            }
         }
 
         private void Start()
@@ -85,7 +118,7 @@ namespace YARG.Menu
 
         private void OpenNextSetlistSong()
         {
-            PushMenu(Menu.MusicLibrary, setActiveImmediate: false);
+            PushMenu(TourSessionManager.HasActiveGig ? Menu.TourHub : Menu.MusicLibrary, setActiveImmediate: false);
             PushMenu(Menu.DifficultySelect);
         }
 
@@ -153,6 +186,40 @@ namespace YARG.Menu
             }
 
             return newMenu;
+        }
+
+        public MenuObject OpenOrFocusMenu(Menu menu)
+        {
+            if (_openMenus.TryPeek(out var top) && top == menu && _menus.TryGetValue(menu, out var existingTop))
+            {
+                if (!existingTop.gameObject.activeSelf)
+                {
+                    existingTop.gameObject.SetActive(true);
+                    RefreshOvershell();
+                }
+
+                return existingTop;
+            }
+
+            if (_openMenus.Contains(menu))
+            {
+                while (_openMenus.Count > 1 && _openMenus.Peek() != menu)
+                {
+                    if (_openMenus.TryPop(out var poppedEnum) && _menus.TryGetValue(poppedEnum, out var poppedMenu))
+                    {
+                        poppedMenu.gameObject.SetActive(false);
+                    }
+                }
+
+                if (_openMenus.TryPeek(out var targetEnum) && _menus.TryGetValue(targetEnum, out var targetMenu))
+                {
+                    targetMenu.gameObject.SetActive(true);
+                    RefreshOvershell();
+                    return targetMenu;
+                }
+            }
+
+            return PushMenu(menu);
         }
 
         public void PopMenu()

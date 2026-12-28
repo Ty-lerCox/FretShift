@@ -14,6 +14,13 @@ namespace YARG.Menu
         [field: SerializeField]
         public bool SupportsOvershell { get; private set; }
 
+        public void Configure(MenuManager.Menu menu, bool hideBelow = true, bool supportsOvershell = false)
+        {
+            Menu = menu;
+            HideBelow = hideBelow;
+            SupportsOvershell = supportsOvershell;
+        }
+
         private void Start()
         {
             Assert.AreNotEqual(Menu, MenuManager.Menu.None);

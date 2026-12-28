@@ -2,11 +2,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 using YARG.Accounts;
 using YARG.Core.Song;
+using YARG.Menu;
 using YARG.Menu.Data;
 using YARG.Menu.Persistent;
+using YARG.Tour.UI;
 
 namespace YARG.Tour
 {
@@ -27,6 +30,12 @@ namespace YARG.Tour
 
         public static void ShowTourHubDialog(Action? onChanged = null)
         {
+            if (MenuManager.Instance != null)
+            {
+                OpenFullScreenTourFlowAsync(onChanged).Forget();
+                return;
+            }
+
             if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
             {
                 return;
@@ -122,8 +131,35 @@ namespace YARG.Tour
             bandBtn.SetBackgroundAndTextColor(SUMMARY_COLOR);
         }
 
+        private static async UniTaskVoid OpenFullScreenTourFlowAsync(Action? onChanged)
+        {
+            // Defer one frame so callers inside Overshell or Dialog callbacks finish cleanly before switching menus
+            await UniTask.Yield();
+            if (DialogManager.Instance != null && DialogManager.Instance.IsDialogShowing)
+            {
+                DialogManager.Instance.ClearDialog();
+            }
+
+            if (MenuManager.Instance == null)
+            {
+                return;
+            }
+
+            var band = AccountContainer.GetActiveBand();
+            MenuManager.Instance.OpenOrFocusMenu(
+                band != null ? MenuManager.Menu.TourHub : MenuManager.Menu.BandSelect);
+            onChanged?.Invoke();
+        }
+
         public static void ShowCampaignGigsDialog(BandRecord band, TourCampaignSummary campaign, Action? onChanged = null)
         {
+            if (MenuManager.Instance != null)
+            {
+                TourHubMenu.FocusGigOnNextOpen(null, campaign.Id);
+                OpenFullScreenTourFlowAsync(onChanged).Forget();
+                return;
+            }
+
             if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
             {
                 return;
