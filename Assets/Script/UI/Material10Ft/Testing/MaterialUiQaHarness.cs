@@ -8,16 +8,17 @@ using YARG.Accounts;
 using YARG.Core.Logging;
 using YARG.Menu;
 using YARG.Menu.Persistent;
+using YARG.Tour.UI;
 
-namespace YARG.Tour.UI
+namespace YARG.UI.Material10Ft.Testing
 {
     /// <summary>
-    /// Siloed offline UI visual-verification harness (strictly dev-build only, dormant unless
-    /// <c>-ui-capture-dir &lt;path&gt;</c> is passed on the command line).
-    /// Boots into isolated persistent data, dismisses first-run popups, navigates Screens #1–#3,
-    /// writes crisp 16:9 PNG screenshots for automated visual QA, and quits cleanly.
+    /// Generalized dev-only offline visual QA harness for all 12 Material10Ft screens.
+    /// Completely dormant unless <c>-ui-capture-dir &lt;path&gt;</c> is supplied on the command line.
+    /// Boots into isolated persistent data, dismisses first-run popups, waits for boot toasts to fade,
+    /// renders crisp 1440x810 PNG captures for side-by-side comparison against Stitch, and quits cleanly.
     /// </summary>
-    public sealed class TourUiCaptureHarness : MonoBehaviour
+    public sealed class MaterialUiQaHarness : MonoBehaviour
     {
         private static bool _started;
 
@@ -35,9 +36,9 @@ namespace YARG.Tour.UI
             }
 
             _started = true;
-            var host = new GameObject("TourUiCaptureHarness");
+            var host = new GameObject("MaterialUiQaHarness");
             DontDestroyOnLoad(host);
-            var harness = host.AddComponent<TourUiCaptureHarness>();
+            var harness = host.AddComponent<MaterialUiQaHarness>();
             harness.RunAsync(captureDir!).Forget();
         }
 
@@ -46,15 +47,13 @@ namespace YARG.Tour.UI
             try
             {
                 Directory.CreateDirectory(captureDir);
-                YargLogger.LogInfo($"[TourUiCaptureHarness] Waiting for menu boot -> {captureDir}");
+                YargLogger.LogInfo($"[MaterialUiQaHarness] Waiting for menu boot -> {captureDir}");
 
-                // Wait for LoadingScreen to finish and MenuManager + AccountContainer to be ready
                 await UniTask.WaitUntil(() =>
                     MenuManager.Instance != null &&
                     !LoadingScreen.IsActive &&
                     AccountContainer.IsInitialized);
 
-                // Give MainMenu startup coroutines a moment to pop any first-run dialog, then dismiss it
                 for (int i = 0; i < 6; i++)
                 {
                     await UniTask.Delay(150);
@@ -64,52 +63,53 @@ namespace YARG.Tour.UI
                     }
                 }
 
-                // Wait for the startup "Devices found" toast to fade out so top-right chips are unobstructed
+                // Wait for startup "Devices found" toast to fade out so top-right header pills are unobstructed
                 await UniTask.Delay(4500);
 
-                // Seed a second sample band in the isolated temp DB if only 1 exists so Band Select shows multi-card layout
-                if (HasArg("-ui-capture-seed") && AccountContainer.GetAllBands().Count < 2)
+                if (HasArg("-ui-capture-seed") && AccountContainer.GetAllBands().Count < 3)
                 {
                     var active = AccountContainer.GetActiveBand();
-                    AccountContainer.CreateBand("Midnight Static");
+                    if (AccountContainer.GetAllBands().Count < 2)
+                    {
+                        AccountContainer.CreateBand("Vinyl Basement");
+                    }
+                    if (AccountContainer.GetAllBands().Count < 3)
+                    {
+                        AccountContainer.CreateBand("Amp & Ember");
+                    }
                     if (active != null)
                     {
                         AccountContainer.SetActiveBand(active.Id);
                     }
                 }
 
-                // 1. Screen #1: Game Modes
+                // Zone 1 (01b-03b): 10-Foot Guitar Material Band Tour Flow
                 MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.GameModes);
-                await CaptureScreenAsync(Path.Combine(captureDir, "01_game_modes.png"));
+                await CaptureScreenAsync(Path.Combine(captureDir, "01b_game_modes.png"));
 
-                // 2. Screen #2: Select Your Band
                 MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.BandSelect);
-                await CaptureScreenAsync(Path.Combine(captureDir, "02_band_select.png"));
+                await CaptureScreenAsync(Path.Combine(captureDir, "02b_band_select.png"));
 
-                // 3. Screen #3: Band Tour Hub (All Campaigns)
                 MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.TourHub);
-                await CaptureScreenAsync(Path.Combine(captureDir, "03_tour_hub.png"));
+                await CaptureScreenAsync(Path.Combine(captureDir, "03b_tour_hub.png"));
 
-                // 4. Screen #3b: Band Tour Hub (Promoter Wager Circuit)
                 var hub = MenuManager.Instance.GetComponentInChildren<TourHubMenu>(true);
                 if (hub != null)
                 {
                     hub.CaptureSelectFilter("wager_circuit");
                     await CaptureScreenAsync(Path.Combine(captureDir, "03b_tour_hub_wagers.png"));
 
-                    // 5. Screen #3c: Inline Song Substitute Picker
                     hub.CaptureSelectFilter("all");
                     hub.CaptureOpenSongPicker();
-                    await CaptureScreenAsync(Path.Combine(captureDir, "03c_tour_hub_picker.png"));
+                    await CaptureScreenAsync(Path.Combine(captureDir, "03b_tour_hub_picker.png"));
                 }
 
-                // Wait extra frames so ScreenCapture flushes the final PNG to disk cleanly
                 await UniTask.Delay(400);
-                YargLogger.LogInfo($"[TourUiCaptureHarness] Completed all UI captures in {captureDir}");
+                YargLogger.LogInfo($"[MaterialUiQaHarness] Completed all UI captures in {captureDir}");
             }
             catch (Exception ex)
             {
-                YargLogger.LogException(ex, "[TourUiCaptureHarness] Capture failed");
+                YargLogger.LogException(ex, "[MaterialUiQaHarness] Capture failed");
             }
             finally
             {
@@ -132,7 +132,7 @@ namespace YARG.Tour.UI
             Canvas.ForceUpdateCanvases();
             await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
             ScreenCapture.CaptureScreenshot(outputPath);
-            YargLogger.LogInfo($"[TourUiCaptureHarness] Captured {Path.GetFileName(outputPath)}");
+            YargLogger.LogInfo($"[MaterialUiQaHarness] Captured {Path.GetFileName(outputPath)}");
             await UniTask.Delay(150);
         }
 

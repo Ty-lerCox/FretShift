@@ -1,0 +1,183 @@
+#nullable enable
+using System.Collections.Generic;
+using UnityEngine;
+using YARG.Core.Input;
+using YARG.Menu;
+using YARG.Menu.Navigation;
+using YARG.Menu.Persistent;
+
+namespace YARG.UI.Material10Ft
+{
+    /// <summary>
+    /// Shared base MonoBehaviour for all 12 "10-Foot Guitar Material" full-screen menus.
+    /// Owns overlay Canvas configuration, legacy prefab hiding (zero .prefab YAML edits for clean upstream merges),
+    /// the Locked 5-Fret NavigationScheme contract, reactive CouchSession subscriptions, and modal close refresh.
+    /// </summary>
+    public abstract class MaterialScreenBase : MonoBehaviour
+    {
+        private NavigationScheme? _scheme;
+        private RectTransform? _screenHost;
+        private bool _legacyHidden;
+        private bool _built;
+        private bool _wasDialogOpen;
+        private bool _dirty;
+
+        protected virtual int SortingOrder => MaterialTokens.OVERLAY_SORTING_ORDER;
+        protected virtual bool AllowsMusicPlayer => false;
+        protected virtual bool SuppressHelpBar => true;
+        protected virtual MenuManager.Menu? AutoConfigureMenuType => null;
+
+        protected virtual void Awake()
+        {
+            if (AutoConfigureMenuType.HasValue && TryGetComponent<MenuObject>(out var menuObj))
+            {
+                menuObj.Configure(AutoConfigureMenuType.Value, hideBelow: true, supportsOvershell: false);
+            }
+
+            MaterialLayout.ConfigureOverlayCanvas(gameObject, SortingOrder);
+            HideLegacyPrefabChildren();
+        }
+
+        protected virtual void OnEnable()
+        {
+            CouchSessionService.EnsureInitialized();
+            HideLegacyPrefabChildren();
+            MaterialLayout.ResetHoverGuardForNewScreen();
+
+            EnsureBuilt();
+            CouchSessionService.SessionChanged += HandleSessionChanged;
+            PushNavigationScheme();
+
+            OnScreenOpened();
+            RefreshScreen();
+        }
+
+        protected virtual void OnDisable()
+        {
+            CouchSessionService.SessionChanged -= HandleSessionChanged;
+            RemoveNavigationScheme();
+            OnScreenClosed();
+        }
+
+        protected virtual void Update()
+        {
+            bool dialogNow = DialogManager.Instance != null && DialogManager.Instance.IsDialogShowing;
+            if (_wasDialogOpen && !dialogNow)
+            {
+                _dirty = true;
+            }
+            _wasDialogOpen = dialogNow;
+
+            if (_dirty && !dialogNow)
+            {
+                _dirty = false;
+                RefreshScreen();
+            }
+        }
+
+        protected void MarkDirty() => _dirty = true;
+
+        private void HandleSessionChanged()
+        {
+            if (isActiveAndEnabled)
+            {
+                _dirty = true;
+            }
+        }
+
+        private void EnsureBuilt()
+        {
+            if (_built && _screenHost != null)
+            {
+                return;
+            }
+
+            _screenHost = MaterialLayout.CreateChild(transform, $"{GetType().Name}_Material10FtHost");
+            MaterialLayout.Stretch(_screenHost);
+            OnBuildScreen(_screenHost);
+            _built = true;
+        }
+
+        private void HideLegacyPrefabChildren()
+        {
+            if (_legacyHidden)
+            {
+                return;
+            }
+
+            for (int i = 0; i < transform.childCount; i++)
+            {
+                var child = transform.GetChild(i);
+                if (child != null && child != _screenHost)
+                {
+                    child.gameObject.SetActive(false);
+                }
+            }
+
+            _legacyHidden = true;
+        }
+
+        private void PushNavigationScheme()
+        {
+            if (Navigator.Instance == null)
+            {
+                return;
+            }
+
+            RemoveNavigationScheme();
+
+            _scheme = new NavigationScheme(new List<NavigationScheme.Entry>
+            {
+                new(MenuAction.Green, "Menu.Common.Confirm", OnFretGreen),
+                new(MenuAction.Red, "Menu.Common.Back", OnFretRed),
+                new(MenuAction.Yellow, "Menu.Common.Select", OnFretYellow),
+                new(MenuAction.Blue, "Menu.Common.Select", OnFretBlue),
+                new(MenuAction.Orange, "Menu.Common.Select", OnFretOrange),
+                new(MenuAction.Select, "Menu.Common.Select", OnFretSelect),
+                new(MenuAction.Up, "Menu.Common.Up", _ => OnNavigateVertical(-1)),
+                new(MenuAction.Down, "Menu.Common.Down", _ => OnNavigateVertical(1)),
+                new(MenuAction.Left, "Menu.Common.Left", _ => OnNavigateHorizontal(-1)),
+                new(MenuAction.Right, "Menu.Common.Right", _ => OnNavigateHorizontal(1)),
+            }, allowsMusicPlayer: AllowsMusicPlayer, suppressHelpBar: SuppressHelpBar);
+
+            Navigator.Instance.PushSchemeImmediate(_scheme);
+        }
+
+        private void RemoveNavigationScheme()
+        {
+            if (_scheme != null && Navigator.Instance != null)
+            {
+                Navigator.Instance.RemoveScheme(_scheme);
+                _scheme = null;
+            }
+        }
+
+        /// <summary>Called once to mount reusable Material10Ft shell, layouts, and child components.</summary>
+        protected abstract void OnBuildScreen(RectTransform host);
+
+        /// <summary>Called on enable and whenever data changes to re-bind live state into mounted components.</summary>
+        protected abstract void RefreshScreen();
+
+        /// <summary>Optional hook invoked right before RefreshScreen() when the menu opens.</summary>
+        protected virtual void OnScreenOpened() { }
+
+        /// <summary>Optional hook invoked on OnDisable.</summary>
+        protected virtual void OnScreenClosed() { }
+
+        // Locked 5-Fret Semantic Contract
+        protected virtual void OnFretGreen() { }
+        protected virtual void OnFretRed()
+        {
+            if (MenuManager.Instance != null)
+            {
+                MenuManager.Instance.PopMenu();
+            }
+        }
+        protected virtual void OnFretYellow() { }
+        protected virtual void OnFretBlue() { }
+        protected virtual void OnFretOrange() { }
+        protected virtual void OnFretSelect() { }
+        protected virtual void OnNavigateVertical(int delta) { }
+        protected virtual void OnNavigateHorizontal(int delta) { }
+    }
+}

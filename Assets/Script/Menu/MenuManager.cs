@@ -83,7 +83,7 @@ namespace YARG.Menu
                 var bandGo = new GameObject("BandSelectMenu", typeof(RectTransform));
                 bandGo.SetActive(false);
                 bandGo.transform.SetParent(transform, false);
-                TourUiTheme.ConfigureOverlayCanvas(bandGo);
+                YARG.UI.Material10Ft.MaterialLayout.ConfigureOverlayCanvas(bandGo);
                 var menuObj = bandGo.AddComponent<MenuObject>();
                 menuObj.Configure(Menu.BandSelect, hideBelow: true, supportsOvershell: false);
                 bandGo.AddComponent<BandSelectMenu>();
@@ -94,7 +94,7 @@ namespace YARG.Menu
                 var tourGo = new GameObject("TourHubMenu", typeof(RectTransform));
                 tourGo.SetActive(false);
                 tourGo.transform.SetParent(transform, false);
-                TourUiTheme.ConfigureOverlayCanvas(tourGo);
+                YARG.UI.Material10Ft.MaterialLayout.ConfigureOverlayCanvas(tourGo);
                 var menuObj = tourGo.AddComponent<MenuObject>();
                 menuObj.Configure(Menu.TourHub, hideBelow: true, supportsOvershell: false);
                 tourGo.AddComponent<TourHubMenu>();
@@ -116,7 +116,7 @@ namespace YARG.Menu
             }
 
 #if UNITY_EDITOR || YARG_DEV_BUILD
-            TourUiCaptureHarness.TryStartFromCommandLine();
+            YARG.UI.Material10Ft.Testing.MaterialUiQaHarness.TryStartFromCommandLine();
 #endif
         }
 

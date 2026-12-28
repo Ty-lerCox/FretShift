@@ -4,55 +4,29 @@ using System.Collections.Generic;
 using System.Linq;
 using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 using YARG.Accounts;
-using YARG.Core.Input;
 using YARG.Core.Song;
 using YARG.Helpers.Extensions;
 using YARG.Menu;
-using YARG.Menu.Navigation;
 using YARG.Menu.Persistent;
-using YARG.Player;
 using YARG.Playlists;
+using YARG.UI.Material10Ft;
 
 namespace YARG.Tour.UI
 {
     /// <summary>
-    /// Full-screen Stitch Screen #3 ("03 · Band Tour Hub — List-Detail"):
-    /// Material-You List-Detail Tour Hub backed by the 5 classic campaigns in <c>core_tour.json</c>
-    /// (RB1, RB2, RB3, GH3, and Promoter Wager Circuit — 33 gigs), with 3-state slot readiness
-    /// ([INSTALLED], [SWITCH INSTRUMENTS], [MISSING]), inline Song Substitute / Player's Choice picker,
-    /// 1-click Auto-Substitute, Reroll, and live Tour Gig launch.
+    /// 10-Foot Guitar Material Screen 03B ("Band Tour Hub — Option A Calm 5-Campaign Hub"):
+    /// Composed from Material10Ft reusable components — quiet 64px header, [BLUE] 5-campaign pivot rail,
+    /// quiet 1D gig spine (zero duplicate payouts), calm 4-beat right stage with exception-only setlist
+    /// highlighting, unified [YELLOW] Swap Songs + [GREEN] Start Gig actions, and inline 10-Foot song picker.
     /// </summary>
-    public sealed class TourHubMenu : MonoBehaviour
+    public sealed class TourHubMenu : MaterialScreenBase
     {
         private sealed class CachedGigRoll
         {
             public List<RolledGigSlot> Slots = new();
             public Dictionary<string, SongEntry> SongsByHash = new(StringComparer.OrdinalIgnoreCase);
             public bool RerollUsed;
-        }
-
-        private sealed class FilterTab
-        {
-            public string Id = string.Empty;
-            public string Label = string.Empty;
-            public string CountText = string.Empty;
-            public bool IsWager;
-        }
-
-        private sealed class GigListRow
-        {
-            public TourGigDefinition Gig = null!;
-            public RectTransform Root = null!;
-            public GameObject FocusRing = null!;
-        }
-
-        private sealed class PickerRow
-        {
-            public TourSongCandidate Candidate = null!;
-            public RectTransform Root = null!;
-            public GameObject FocusRing = null!;
         }
 
         private static string? _pendingFocusGigId;
@@ -65,39 +39,57 @@ namespace YARG.Tour.UI
         }
 
         private readonly Dictionary<string, CachedGigRoll> _rollCache = new(StringComparer.OrdinalIgnoreCase);
-        private readonly List<FilterTab> _filters = new();
-        private readonly List<GigListRow> _gigRows = new();
-        private readonly List<PickerRow> _pickerRows = new();
-
-        private NavigationScheme? _scheme;
-        private ScrollRect? _gigListScroll;
-        private ScrollRect? _pickerScroll;
-        private RectTransform? _detailHost;
-
-        private string _activeFilterId = "all";
-        private string? _selectedGigId;
-        private int _selectedGigIndex;
-
-        // Inline Song Substitute / Player's Choice Picker state
-        private bool _isSongPickerOpen;
-        private int _pickerSlotIndex;
-        private int _pickerSongIndex;
-        private Dictionary<string, SongEntry> _pickerSongsByHash = new(StringComparer.OrdinalIgnoreCase);
-
-        // Cached library pools during active view
+        private readonly List<string> _filterIds = new();
+        private readonly List<TourGigDefinition> _visibleGigs = new();
         private List<TourSongCandidate> _playablePool = new();
         private List<TourSongCandidate> _fullPool = new();
         private Dictionary<string, SongEntry> _playableByHash = new(StringComparer.OrdinalIgnoreCase);
+        private List<TourSongCandidate> _pickerCandidates = new();
+        private Dictionary<string, SongEntry> _pickerSongsByHash = new(StringComparer.OrdinalIgnoreCase);
 
-        private bool _wasDialogOpen;
-        private bool _dirty;
+        // Mounted Material10Ft Shell & Components
+        private MaterialScreenShell _shell = null!;
+        private TopHeaderBar _header = null!;
+        private PivotPillRail _campaignRail = null!;
+        private SplitStageLayout _split = null!;
+        private StrumSpineList _gigSpine = null!;
 
-        private void Awake()
+        // Right Stage: Gig Detail View (Calm 4-Beat Hierarchy)
+        private RectTransform _gigDetailHost = null!;
+        private TextMeshProUGUI _detailKicker = null!;
+        private TextMeshProUGUI _detailTitle = null!;
+        private TextMeshProUGUI _detailVenueDesc = null!;
+        private TextMeshProUGUI _rewardsTxt = null!;
+        private RectTransform _stakesHost = null!;
+        private ExceptionSetlistView _setlistView = null!;
+        private FretActionButton _swapBtn = null!;
+        private FretActionButton _startBtn = null!;
+
+        // Right Stage: Inline Song Substitute / Player's Choice Picker
+        private RectTransform _pickerHost = null!;
+        private TextMeshProUGUI _pickerTitle = null!;
+        private PivotPillRail _pickerSlotRail = null!;
+        private TextMeshProUGUI _pickerMetaTxt = null!;
+        private StrumSpineList _pickerSpine = null!;
+        private FretActionButton _pickerAutoSubBtn = null!;
+        private FretActionButton _pickerAssignBtn = null!;
+
+        // State
+        private string _activeFilterId = "all";
+        private string? _selectedGigId;
+        private bool _isSongPickerOpen;
+        private int _pickerSlotIndex;
+
+        private TourGigDefinition? CurrentGig
         {
-            TourUiTheme.ConfigureOverlayCanvas(gameObject);
+            get
+            {
+                int idx = _gigSpine != null ? _gigSpine.FocusedIndex : 0;
+                return idx >= 0 && idx < _visibleGigs.Count ? _visibleGigs[idx] : null;
+            }
         }
 
-        private void OnEnable()
+        protected override void OnScreenOpened()
         {
             if (Setlist.IsPlaying)
             {
@@ -119,37 +111,7 @@ namespace YARG.Tour.UI
                 _pendingFocusGigId = null;
             }
 
-            AccountContainer.AccountsChanged += OnAccountsChanged;
-            PushNavigationScheme();
             RefreshLibraryPools();
-            RebuildAll();
-        }
-
-        private void OnDisable()
-        {
-            AccountContainer.AccountsChanged -= OnAccountsChanged;
-            if (_scheme != null && Navigator.Instance != null)
-            {
-                Navigator.Instance.RemoveScheme(_scheme);
-                _scheme = null;
-            }
-        }
-
-        private void Update()
-        {
-            bool dialogNow = DialogManager.Instance != null && DialogManager.Instance.IsDialogShowing;
-            if (_wasDialogOpen && !dialogNow)
-            {
-                _dirty = true;
-            }
-            _wasDialogOpen = dialogNow;
-
-            if (_dirty && !dialogNow)
-            {
-                _dirty = false;
-                RefreshLibraryPools();
-                RebuildAll();
-            }
         }
 
 #if UNITY_EDITOR || YARG_DEV_BUILD
@@ -158,7 +120,7 @@ namespace YARG.Tour.UI
             _activeFilterId = filterId;
             _selectedGigId = null;
             _isSongPickerOpen = false;
-            RebuildAll();
+            RefreshScreen();
         }
 
         internal void CaptureOpenSongPicker()
@@ -167,90 +129,773 @@ namespace YARG.Tour.UI
         }
 #endif
 
-        private void OnAccountsChanged()
+        protected override void OnBuildScreen(RectTransform host)
         {
-            _dirty = true;
-        }
-
-        private void RefreshLibraryPools()
-        {
-            _playablePool = TourSessionManager.BuildSongCandidates(out _playableByHash);
-            _fullPool = TourSessionManager.BuildFullLibraryCandidates(out _);
-        }
-
-        private void PushNavigationScheme()
-        {
-            if (Navigator.Instance == null)
+            _shell = new MaterialScreenShell(new MaterialScreenShellOptions
             {
+                TopBarHeight = 64f,
+                SubBarHeight = 46f,
+                ShowSubBar = true,
+                FooterHeight = 52f,
+                HorizontalPadding = 36f,
+                CyanGlowAlpha = 0.10f,
+                GoldGlowAlpha = 0f,
+            });
+            _shell.Mount(host);
+
+            _header = new TopHeaderBar(padX: 36);
+            _header.Mount(_shell.TopBarSlot);
+
+            _campaignRail = new PivotPillRail(padX: 36);
+            _campaignRail.Mount(_shell.SubBarSlot);
+            _campaignRail.TabSelected += OnCampaignTabSelected;
+
+            _split = new SplitStageLayout(new SplitStageLayoutOptions
+            {
+                LeftWidth = 456f,
+                Gap = 28f,
+                Padding = new RectOffset(36, 36, 12, 18),
+                CenterLeftVertically = false,
+                MountStageCard = true,
+                StagePadding = new RectOffset(32, 32, 26, 26),
+                StageSpacing = 16f,
+                StageRadius = 22,
+            });
+            _split.Mount(_shell.BodySlot);
+
+            _gigSpine = new StrumSpineList(new StrumSpineOptions
+            {
+                FocusStyle = SpineFocusStyle.CyanLeftBarHalo,
+                Scrollable = true,
+                RowHeight = 96f,
+                Spacing = 10f,
+                TitleFontSize = 21.5f,
+                SubtitleFontSize = 14f,
+                RowRadius = 14,
+                RowPadX = 20,
+                UnfocusedAlpha = 0.68f,
+            });
+            _gigSpine.Mount(_split.LeftSlot);
+            _gigSpine.SelectionChanged += OnGigSelectionChanged;
+            _gigSpine.ItemConfirmed += _ =>
+            {
+                if (_isSongPickerOpen)
+                {
+                    _isSongPickerOpen = false;
+                    BindRightStage();
+                    BindFooter();
+                }
+                else
+                {
+                    TryStartCurrentGig();
+                }
+            };
+
+            MountGigDetailStage(_split.StageCard!.Root);
+            MountInlineSongPicker(_split.StageCard!.Root);
+        }
+
+        private void MountGigDetailStage(RectTransform stageRoot)
+        {
+            _gigDetailHost = MaterialLayout.CreateChild(stageRoot, "GigDetailHost");
+            MaterialLayout.SetLayout(_gigDetailHost, flexW: 1f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddVLayout(_gigDetailHost, spacing: 16f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+            // Beat 1: Identity
+            var idBlock = MaterialLayout.CreateChild(_gigDetailHost, "Beat1_Identity");
+            MaterialLayout.SetLayout(idBlock, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(idBlock, spacing: 5f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+            _detailKicker = MaterialLayout.CreateText(idBlock, string.Empty, 13.5f, MaterialTokens.Cyan, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            _detailKicker.characterSpacing = 1.6f;
+            MaterialLayout.SetLayout(_detailKicker, height: 20f, flexW: 1f, flexH: 0f);
+
+            _detailTitle = MaterialLayout.CreateText(idBlock, string.Empty, 42f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true);
+            _detailTitle.characterSpacing = 0.8f;
+            MaterialLayout.SetLayout(_detailTitle, height: MaterialLayout.SafeLineHeight(42f), flexW: 1f, flexH: 0f);
+
+            _detailVenueDesc = MaterialLayout.CreateText(idBlock, string.Empty, 15.5f, MaterialTokens.TextSecondary, FontWeight.Regular);
+            MaterialLayout.SetLayout(_detailVenueDesc, height: 22f, flexW: 1f, flexH: 0f);
+
+            // Beat 2: Quiet Typographic Rewards & Stakes Strip (Zero Pills!)
+            var metaStrip = MaterialLayout.CreatePanel(_gigDetailHost, "Beat2_MetaStrip", MaterialTokens.Hex("#090E1A", 0.72f), radius: 14);
+            MaterialLayout.SetLayout(metaStrip, height: 50f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(metaStrip, spacing: 16f, padding: new RectOffset(20, 20, 0, 0), align: TextAnchor.MiddleLeft);
+
+            _rewardsTxt = MaterialLayout.CreateText(metaStrip, string.Empty, 17f, MaterialTokens.Emerald, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(_rewardsTxt, height: 24f, flexW: 0f, flexH: 0f);
+
+            MaterialLayout.CreateSpacer(metaStrip, flexW: true);
+
+            _stakesHost = MaterialLayout.CreateChild(metaStrip, "StakesHost");
+            MaterialLayout.SetLayout(_stakesHost, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_stakesHost, spacing: 16f, align: TextAnchor.MiddleRight);
+
+            // Beat 3: Calm Exception-Only Setlist
+            _setlistView = new ExceptionSetlistView();
+            _setlistView.Mount(_gigDetailHost);
+            _setlistView.SlotClicked += OpenSongPickerForSlot;
+
+            // Beat 4: Clean 2-Button Action Row
+            var actionRow = MaterialLayout.CreateChild(_gigDetailHost, "Beat4_ActionRow");
+            MaterialLayout.SetLayout(actionRow, height: 56f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(actionRow, spacing: 14f, align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: true);
+
+            _swapBtn = new FretActionButton(height: 56f, fontSize: 22f, padX: 22, expandWidth: false);
+            _swapBtn.Mount(actionRow);
+
+            _startBtn = new FretActionButton(height: 56f, fontSize: 26f, padX: 26, expandWidth: true);
+            _startBtn.Mount(actionRow);
+        }
+
+        private void MountInlineSongPicker(RectTransform stageRoot)
+        {
+            _pickerHost = MaterialLayout.CreateChild(stageRoot, "InlineSongPickerHost");
+            MaterialLayout.SetLayout(_pickerHost, flexW: 1f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddVLayout(_pickerHost, spacing: 12f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            _pickerHost.gameObject.SetActive(false);
+
+            var top = MaterialLayout.CreateChild(_pickerHost, "PickerTop");
+            MaterialLayout.SetLayout(top, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(top, spacing: 12f, align: TextAnchor.MiddleLeft);
+
+            _pickerTitle = MaterialLayout.CreateText(top, "SWAP SETLIST SONG", 30f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true, allowOverflow: true);
+            MaterialLayout.SetLayout(_pickerTitle, height: MaterialLayout.SafeLineHeight(30f), flexW: 1f, flexH: 0f);
+
+            var backBtn = new FretActionButton(height: 38f, fontSize: 15f, padX: 16);
+            backBtn.Mount(top);
+            backBtn.Bind(new FretActionButtonProps("BACK TO GIG", FretButtonVariant.SecondaryTonal, MaterialTokens.Crimson, () =>
+            {
+                _isSongPickerOpen = false;
+                BindRightStage();
+                BindFooter();
+            }));
+
+            var slotRailWrap = MaterialLayout.CreateChild(_pickerHost, "SlotRailWrap");
+            MaterialLayout.SetLayout(slotRailWrap, height: 38f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(slotRailWrap, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
+            _pickerSlotRail = new PivotPillRail(padX: 0);
+            _pickerSlotRail.Mount(slotRailWrap);
+            _pickerSlotRail.TabSelected += id =>
+            {
+                if (int.TryParse(id, out int slotIdx))
+                {
+                    _pickerSlotIndex = slotIdx;
+                    BindSongPicker();
+                }
+            };
+
+            _pickerMetaTxt = MaterialLayout.CreateText(_pickerHost, string.Empty, MaterialTokens.TypeFloor, MaterialTokens.TextMuted, FontWeight.Bold, uppercase: true);
+            _pickerMetaTxt.characterSpacing = 1.2f;
+            MaterialLayout.SetLayout(_pickerMetaTxt, height: 18f, flexW: 1f, flexH: 0f);
+
+            _pickerSpine = new StrumSpineList(new StrumSpineOptions
+            {
+                FocusStyle = SpineFocusStyle.CyanLeftBarHalo,
+                Scrollable = true,
+                RowHeight = 62f,
+                Spacing = 8f,
+                TitleFontSize = 18.5f,
+                SubtitleFontSize = 13.5f,
+                RowRadius = 11,
+                RowPadX = 16,
+                UnfocusedAlpha = 0.78f,
+            });
+            _pickerSpine.Mount(_pickerHost);
+            _pickerSpine.ItemConfirmed += _ => ConfirmPickerSongSelection();
+
+            var pickerActions = MaterialLayout.CreateChild(_pickerHost, "PickerActions");
+            MaterialLayout.SetLayout(pickerActions, height: 52f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(pickerActions, spacing: 12f, align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: true);
+
+            _pickerAutoSubBtn = new FretActionButton(height: 52f, fontSize: 19f, padX: 20);
+            _pickerAutoSubBtn.Mount(pickerActions);
+
+            _pickerAssignBtn = new FretActionButton(height: 52f, fontSize: 23f, padX: 24, expandWidth: true);
+            _pickerAssignBtn.Mount(pickerActions);
+        }
+
+        protected override void RefreshScreen()
+        {
+            RefreshLibraryPools();
+            var band = CouchSessionService.GetActiveBand();
+            if (band == null)
+            {
+                OpenBandSelect();
                 return;
             }
 
-            if (_scheme != null)
-            {
-                Navigator.Instance.RemoveScheme(_scheme);
-            }
+            var account = CouchSessionService.GetActiveAccount();
+            var passedIds = AccountContainer.GetPassedGigIds(band.Id);
+            var era = SplitCareerCalculator.GetEraForFans(band.TotalFans);
+            string dot = MaterialTokens.MidDot();
 
-            _scheme = new NavigationScheme(new List<NavigationScheme.Entry>
-            {
-                new(MenuAction.Green, "Menu.Common.Confirm", OnGreenPressed),
-                new(MenuAction.Red, "Menu.Common.Back", OnRedPressed),
-                new(MenuAction.Yellow, "Menu.Common.Select", OnYellowPressed),
-                new(MenuAction.Blue, "Menu.Common.Select", OnBluePressed),
-                new(MenuAction.Orange, "Menu.Common.Select", OnOrangePressed),
-                new(MenuAction.Select, "Menu.Common.Select", () => CycleFilterOrPickerSlot(1)),
-                new(MenuAction.Up, "Menu.Common.Up", _ => OnVerticalMove(-1)),
-                new(MenuAction.Down, "Menu.Common.Down", _ => OnVerticalMove(1)),
-                new(MenuAction.Left, "Menu.Common.Left", _ => CycleFilterOrPickerSlot(-1)),
-                new(MenuAction.Right, "Menu.Common.Right", _ => CycleFilterOrPickerSlot(1)),
-            }, allowsMusicPlayer: false, suppressHelpBar: true);
+            // 1. Quiet 64px Header
+            string fansInline = era.IsMaxEra
+                ? $"<color=#FFFFFF><b>{band.TotalFans:N0}</b></color> Fans (Max)"
+                : $"<color=#FFFFFF><b>{band.TotalFans:N0} / {era.NextEraMinFans:N0}</b></color> Fans";
 
-            Navigator.Instance.PushSchemeImmediate(_scheme);
+            _header.Bind(new TopHeaderProps
+            {
+                Title = band.BandName,
+                TitleFontSize = 36f,
+                LeftChipText = $"ERA {era.EraNumber} {dot} {era.TransportName.ToUpperInvariant()}",
+                LeftChipBgColor = MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.12f),
+                LeftChipTextColor = MaterialTokens.Cyan,
+                LeftInlineRichText = fansInline,
+                RightStats = new[]
+                {
+                    new HeaderStatItem("WALLET", $"${account?.CurrencyBalance ?? 0L:N0}", MaterialTokens.Emerald, OpenAccountHub),
+                    new HeaderStatItem("FORGE", $"{account?.ForgeTokens ?? 0} FT", MaterialTokens.Gold, OpenGearShop),
+                },
+            });
+
+            // 2. [BLUE] 5-Campaign Pivot Rail
+            BindCampaignPivotRail(passedIds);
+
+            // 3. Left 1D Quiet Gig Spine
+            BindGigSpine(band, passedIds, dot);
+
+            // 4. Right Stage (Gig Detail OR Inline Song Picker) + Footer
+            BindRightStage();
+            BindFooter();
         }
 
-        private TourGigDefinition? CurrentGig =>
-            _selectedGigIndex >= 0 && _selectedGigIndex < _gigRows.Count
-                ? _gigRows[_selectedGigIndex].Gig
-                : null;
-
-        private CachedGigRoll GetOrCreateRoll(TourGigDefinition gig)
+        private void BindCampaignPivotRail(HashSet<string> passedIds)
         {
-            if (_rollCache.TryGetValue(gig.Id, out var cached))
+            var allGigs = TourSessionManager.TourCatalog.Gigs;
+            int totalCleared = allGigs.Count(g => passedIds.Contains(g.Id));
+
+            _filterIds.Clear();
+            var tabs = new List<PivotPillItem>
             {
-                return cached;
+                new("all", "All", $"{totalCleared}/{allGigs.Count}"),
+            };
+            _filterIds.Add("all");
+
+            foreach (var c in TourSessionManager.TourCatalog.GetCampaigns(includeWagers: true))
+            {
+                var cGigs = TourSessionManager.TourCatalog.GetGigsForCampaign(c.Id);
+                int cCleared = cGigs.Count(g => passedIds.Contains(g.Id));
+                string shortName = ShortenCampaignTabName(c.Name);
+                string count = c.IsWager ? $"{cGigs.Count}" : $"{cCleared}/{cGigs.Count}";
+                Color? dotCol = c.IsWager ? MaterialTokens.Hex("#F87171") : null;
+
+                tabs.Add(new PivotPillItem(c.Id, shortName, count, dotCol));
+                _filterIds.Add(c.Id);
             }
 
-            var slots = TourSessionManager.RollSlotsForGig(gig, out var byHash);
-            var created = new CachedGigRoll
+            if (!_filterIds.Any(id => string.Equals(id, _activeFilterId, StringComparison.OrdinalIgnoreCase)))
             {
-                Slots = slots,
-                SongsByHash = byHash,
-                RerollUsed = false,
-            };
-            _rollCache[gig.Id] = created;
-            return created;
+                _activeFilterId = "all";
+            }
+
+            _campaignRail.Bind(new PivotPillRailProps
+            {
+                Items = tabs,
+                ActiveId = _activeFilterId,
+                ShowBlueFretIndicator = true,
+            });
         }
 
-        // ---- Input Actions ----
+        private void BindGigSpine(BandRecord band, HashSet<string> passedIds, string dot)
+        {
+            var sourceGigs = string.Equals(_activeFilterId, "all", StringComparison.OrdinalIgnoreCase)
+                ? TourSessionManager.TourCatalog.Gigs
+                : TourSessionManager.TourCatalog.GetGigsForCampaign(_activeFilterId);
 
-        private void OnVerticalMove(int delta)
+            _visibleGigs.Clear();
+            _visibleGigs.AddRange(sourceGigs);
+
+            string check = MaterialTokens.CheckGlyph();
+            var rows = new List<SpineRowProps>(_visibleGigs.Count);
+
+            foreach (var gig in _visibleGigs)
+            {
+                bool unlocked = band.CurrentEra >= gig.RequiredEra;
+                bool cleared = passedIds.Contains(gig.Id);
+                var readiness = EvaluateCachedOrLiveReadiness(gig);
+                var (tag, _, _) = MaterialTokens.GetCampaignStyle(gig.CampaignId, isWager: gig.IsWager);
+
+                string sub = gig.IsWager
+                    ? $"Promoter Circuit {dot} ${MaterialTokens.FormatShortNumber(gig.WagerBuyIn)} Stake"
+                    : $"{tag} {dot} {gig.VenueName}";
+
+                string cueText;
+                Color cueColor;
+                Color? cueBg = null;
+                Color? cueDot = null;
+
+                if (!unlocked)
+                {
+                    cueText = $"Era {gig.RequiredEra} {dot} {MaterialTokens.FormatShortNumber(GetRequiredFansForEra(gig.RequiredEra))}";
+                    cueColor = MaterialTokens.TextMuted;
+                }
+                else if (gig.IsWager)
+                {
+                    cueText = "WAGER";
+                    cueColor = MaterialTokens.CrimsonSoft;
+                    cueBg = MaterialTokens.WithAlpha(MaterialTokens.Crimson, 0.16f);
+                }
+                else if (cleared)
+                {
+                    cueText = $"{check} Cleared";
+                    cueColor = MaterialTokens.EmeraldBright;
+                }
+                else if (readiness.MissingRequired > 0)
+                {
+                    int n = readiness.MissingRequired + readiness.InstalledWrongInstrument;
+                    cueText = n == 1 ? "1 swap" : $"{n} swaps";
+                    cueColor = MaterialTokens.AmberSoft;
+                    cueDot = MaterialTokens.Amber;
+                }
+                else if (readiness.InstalledWrongInstrument > 0)
+                {
+                    cueText = "Switch";
+                    cueColor = MaterialTokens.AmberSoft;
+                    cueDot = MaterialTokens.Amber;
+                }
+                else
+                {
+                    cueText = $"{gig.Slots.Count} songs";
+                    cueColor = MaterialTokens.TextMuted;
+                }
+
+                rows.Add(new SpineRowProps
+                {
+                    Id = gig.Id,
+                    Title = gig.Name,
+                    Subtitle = sub,
+                    RightCueText = cueText,
+                    RightCueColor = cueColor,
+                    RightCueBg = cueBg,
+                    RightCueDotColor = cueDot,
+                });
+            }
+
+            _gigSpine.Bind(rows);
+
+            int focusIdx = 0;
+            if (!string.IsNullOrWhiteSpace(_selectedGigId))
+            {
+                int found = _visibleGigs.FindIndex(g => string.Equals(g.Id, _selectedGigId, StringComparison.OrdinalIgnoreCase));
+                if (found >= 0) focusIdx = found;
+            }
+            else
+            {
+                int firstUnpassed = _visibleGigs.FindIndex(g => band.CurrentEra >= g.RequiredEra && !passedIds.Contains(g.Id));
+                if (firstUnpassed >= 0) focusIdx = firstUnpassed;
+            }
+
+            _gigSpine.SetFocusedIndex(focusIdx, notify: false, scrollToFocused: false);
+            _selectedGigId = CurrentGig?.Id;
+        }
+
+        private void BindRightStage()
+        {
+            var band = CouchSessionService.GetActiveBand();
+            var gig = CurrentGig;
+            if (band == null || gig == null)
+            {
+                _gigDetailHost.gameObject.SetActive(false);
+                _pickerHost.gameObject.SetActive(false);
+                return;
+            }
+
+            if (_isSongPickerOpen)
+            {
+                _gigDetailHost.gameObject.SetActive(false);
+                _pickerHost.gameObject.SetActive(true);
+                BindSongPicker();
+                return;
+            }
+
+            _pickerHost.gameObject.SetActive(false);
+            _gigDetailHost.gameObject.SetActive(true);
+
+            string dot = MaterialTokens.MidDot();
+            string dash = MaterialTokens.EmDash();
+            string star = MaterialTokens.StarGlyph();
+            var roll = GetOrCreateRoll(gig);
+            bool unlocked = band.CurrentEra >= gig.RequiredEra;
+
+            // Beat 1: Identity
+            var campaignGigs = TourSessionManager.TourCatalog.GetGigsForCampaign(gig.CampaignId);
+            int gigNum = Math.Max(1, campaignGigs.FindIndex(g => string.Equals(g.Id, gig.Id, StringComparison.OrdinalIgnoreCase)) + 1);
+            string campNameShort = ShortenCampaignKicker(gig.CampaignName);
+            string rightBadge = gig.IsWager
+                ? $"<color=#FCA5A5>WAGER BUY-IN ${gig.WagerBuyIn:N0}</color>"
+                : gig.IsHeadliner
+                    ? $"<color=#FACC15>HEADLINER {dot} {gig.BandFormat.ToUpperInvariant()}</color>"
+                    : $"<color=#A6B5C9>ERA {gig.RequiredEra} {dot} {gig.BandFormat.ToUpperInvariant()}</color>";
+
+            _detailKicker.text = $"{campNameShort} {dot} GIG {gigNum} OF {Math.Max(1, campaignGigs.Count)}   <color=#64748B>•</color>   {rightBadge}";
+            _detailTitle.text = gig.Name;
+            _detailVenueDesc.text = !string.IsNullOrWhiteSpace(gig.Description)
+                ? $"<color=#F8FAFC><b>{gig.VenueName}</b></color> {dash} {gig.Description}"
+                : $"<color=#F8FAFC><b>{gig.VenueName}</b></color>";
+
+            // Beat 2: Single Quiet Typographic Rewards & Stakes Strip
+            string ftSegment = gig.ForgeTokenReward > 0
+                ? $"  <color=#64748B>{dot}</color>  <color=#FACC15>+{gig.ForgeTokenReward} FT</color>"
+                : string.Empty;
+            string rewardPrefix = gig.IsWager ? "WIN " : string.Empty;
+            _rewardsTxt.text = $"{rewardPrefix}+${gig.BonusCash:N0}  <color=#64748B>{dot}</color>  <color=#00D3FF>+{gig.BonusFans:N0} Fans</color>{ftSegment}";
+
+            _stakesHost.DestroyChildren();
+            bool hasStakes = false;
+            if (gig.IsWager && gig.WagerBuyIn > 0)
+            {
+                AddStakeItem(_stakesHost, $"Buy-In ${gig.WagerBuyIn:N0}", MaterialTokens.CrimsonSoft, MaterialTokens.Crimson);
+                hasStakes = true;
+            }
+            if (gig.MinAverageStars > 0f)
+            {
+                AddStakeItem(_stakesHost, $"{star} Label Scout >= {gig.MinAverageStars:0.0}{star}", MaterialTokens.GoldSoft, null);
+                hasStakes = true;
+            }
+            if (gig.MinAveragePercent > 0f)
+            {
+                AddStakeItem(_stakesHost, $"Accuracy >= {gig.MinAveragePercent * 100f:0}%", MaterialTokens.Cyan, MaterialTokens.Cyan);
+                hasStakes = true;
+            }
+            if (gig.Modifiers.Contains(GigModifierKind.RowdyCrowd))
+            {
+                AddStakeItem(_stakesHost, "Rowdy Crowd 1.5x", MaterialTokens.AmberSoft, MaterialTokens.Amber);
+                hasStakes = true;
+            }
+            if (gig.Modifiers.Contains(GigModifierKind.NoSafetyNet))
+            {
+                AddStakeItem(_stakesHost, "Fail ON", MaterialTokens.CrimsonSoft, MaterialTokens.Crimson);
+                hasStakes = true;
+            }
+            if (!hasStakes)
+            {
+                AddStakeItem(_stakesHost, "Standard Tour Rules", MaterialTokens.TextSecondary, null);
+            }
+
+            // Beat 3: Calm Exception-Only Setlist
+            int unresolved = 0;
+            var setlistRows = new List<ExceptionSetlistRowProps>(roll.Slots.Count);
+            for (int i = 0; i < roll.Slots.Count; i++)
+            {
+                var slot = roll.Slots[i];
+                if (slot.AssignedSong != null)
+                {
+                    var state = slot.IsSubstituted ? SetlistRowState.Substituted : SetlistRowState.Ready;
+                    setlistRows.Add(new ExceptionSetlistRowProps(
+                        i,
+                        slot.AssignedSong.Name,
+                        slot.AssignedSong.Artist,
+                        state));
+                }
+                else if (slot.InstalledButUnplayableForBand)
+                {
+                    unresolved++;
+                    setlistRows.Add(new ExceptionSetlistRowProps(
+                        i,
+                        slot.Rule.RequiredTitle ?? slot.Rule.Label,
+                        slot.Rule.RequiredArtist ?? string.Empty,
+                        SetlistRowState.SwitchInstrument,
+                        "Switch Instrument",
+                        $"Local chart is {gig.BandFormat} only"));
+                }
+                else
+                {
+                    unresolved++;
+                    string title = slot.Rule.Kind == GigSlotKind.RequiredSong
+                        ? slot.Rule.RequiredTitle ?? "Required Track"
+                        : slot.Rule.Label;
+                    string artist = slot.Rule.Kind == GigSlotKind.RequiredSong
+                        ? slot.Rule.RequiredArtist ?? string.Empty
+                        : "Pick any non-stock song";
+                    setlistRows.Add(new ExceptionSetlistRowProps(
+                        i,
+                        title,
+                        artist,
+                        SetlistRowState.NotInstalled,
+                        "Not Installed",
+                        "Alternate song available"));
+                }
+            }
+
+            string? attnRight = unresolved > 0
+                ? (unresolved == 1 ? "1 song needs attention before launch" : $"{unresolved} songs need attention before launch")
+                : null;
+            _setlistView.Bind(new ExceptionSetlistProps
+            {
+                HeaderLeft = $"SETLIST {dot} {roll.Slots.Count} SONGS",
+                HeaderAttentionRight = attnRight,
+                HeaderAttentionColor = MaterialTokens.AmberSoft,
+                Rows = setlistRows,
+            });
+
+            // Beat 4: Clean 2-Button Action Row
+            string swapLabel = unresolved > 0
+                ? $"SWAP {unresolved} SONG{(unresolved == 1 ? "" : "S")}"
+                : "SWAP / EDIT SETLIST";
+            _swapBtn.Bind(new FretActionButtonProps(
+                swapLabel,
+                FretButtonVariant.SecondaryTonal,
+                MaterialTokens.Gold,
+                OpenSongPickerForBestSlot));
+
+            if (!unlocked)
+            {
+                _startBtn.Bind(new FretActionButtonProps(
+                    $"LOCKED {dot} ERA {gig.RequiredEra} ({MaterialTokens.FormatShortNumber(GetRequiredFansForEra(gig.RequiredEra))} FANS)",
+                    FretButtonVariant.MutedLocked,
+                    null,
+                    TryStartCurrentGig));
+            }
+            else if (unresolved > 0)
+            {
+                _startBtn.Bind(new FretActionButtonProps(
+                    $"AUTO-SUB {unresolved} & START",
+                    FretButtonVariant.WarningAmber,
+                    MaterialTokens.Emerald,
+                    AutoSubstituteAndTryStart));
+            }
+            else if (gig.IsWager && gig.WagerBuyIn > 0)
+            {
+                var payer = CouchSessionService.GetActiveAccount();
+                long wallet = payer?.CurrencyBalance ?? 0L;
+                if (wallet < gig.WagerBuyIn)
+                {
+                    _startBtn.Bind(new FretActionButtonProps(
+                        $"NEED ${gig.WagerBuyIn:N0} BUY-IN (${wallet:N0})",
+                        FretButtonVariant.DangerCrimson,
+                        null,
+                        TryStartCurrentGig));
+                }
+                else
+                {
+                    _startBtn.Bind(new FretActionButtonProps(
+                        $"PAY ${gig.WagerBuyIn:N0} & START WAGER",
+                        FretButtonVariant.PrimaryCyan,
+                        MaterialTokens.Emerald,
+                        TryStartCurrentGig));
+                }
+            }
+            else
+            {
+                _startBtn.Bind(new FretActionButtonProps(
+                    $"START GIG {dot} {roll.Slots.Count} SONGS",
+                    FretButtonVariant.PrimaryCyan,
+                    MaterialTokens.Emerald,
+                    TryStartCurrentGig));
+            }
+        }
+
+        private static void AddStakeItem(RectTransform parent, string text, Color textColor, Color? dotColor)
+        {
+            var wrap = MaterialLayout.CreateChild(parent, "StakeItem");
+            MaterialLayout.SetLayout(wrap, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(wrap, spacing: 7f, align: TextAnchor.MiddleRight);
+
+            if (dotColor.HasValue)
+            {
+                MaterialLayout.CreateStatusDot(wrap, dotColor.Value, size: 8f);
+            }
+
+            var lbl = MaterialLayout.CreateText(wrap, text, 14.5f, textColor, FontWeight.SemiBold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(lbl, height: 22f, flexW: 0f, flexH: 0f);
+        }
+
+        private void BindSongPicker()
+        {
+            var gig = CurrentGig;
+            if (gig == null) return;
+
+            string dot = MaterialTokens.MidDot();
+            var roll = GetOrCreateRoll(gig);
+            _pickerSlotIndex = Mathf.Clamp(_pickerSlotIndex, 0, Math.Max(0, roll.Slots.Count - 1));
+            var targetSlot = roll.Slots[_pickerSlotIndex];
+
+            _pickerTitle.text = $"SWAP SONG {dot} SLOT {_pickerSlotIndex + 1:00}";
+
+            var slotTabs = new List<PivotPillItem>(roll.Slots.Count);
+            for (int i = 0; i < roll.Slots.Count; i++)
+            {
+                bool issue = roll.Slots[i].AssignedSong == null;
+                slotTabs.Add(new PivotPillItem(
+                    i.ToString(),
+                    $"Slot {i + 1:00}",
+                    issue ? "!" : null,
+                    issue ? MaterialTokens.Amber : null));
+            }
+
+            _pickerSlotRail.Bind(new PivotPillRailProps
+            {
+                Items = slotTabs,
+                ActiveId = _pickerSlotIndex.ToString(),
+                ShowBlueFretIndicator = false,
+            });
+
+            _pickerCandidates = TourSessionManager.GetSubstituteSongCandidates(
+                roll.Slots,
+                _pickerSlotIndex,
+                out _pickerSongsByHash,
+                maxResults: 160);
+
+            _pickerMetaTxt.text = _pickerCandidates.Count == 0
+                ? "NO PLAYABLE NON-STOCK SONGS FOUND FOR CURRENT SEATED INSTRUMENTS"
+                : $"{_pickerCandidates.Count} PLAYABLE NON-STOCK SONGS (STRUM UP/DOWN · GREEN ASSIGN · LEFT/RIGHT SLOT)";
+
+            var pickerRows = new List<SpineRowProps>(_pickerCandidates.Count);
+            foreach (var cand in _pickerCandidates)
+            {
+                bool isAssigned = targetSlot.AssignedSong != null &&
+                    string.Equals(targetSlot.AssignedSong.SongHash, cand.SongHash, StringComparison.OrdinalIgnoreCase);
+
+                string src = string.IsNullOrWhiteSpace(cand.Source) ? "CUSTOM" : cand.Source.ToUpperInvariant();
+                string yearPart = cand.Year > 0 ? $" {dot} {cand.Year}" : string.Empty;
+                string rgPart = cand.HasRealGuitar ? $" {dot} Real Guitar" : string.Empty;
+
+                pickerRows.Add(new SpineRowProps
+                {
+                    Id = cand.SongHash,
+                    Title = cand.Name,
+                    Subtitle = $"{cand.Artist} {dot} {src}{yearPart}{rgPart}",
+                    RightCueText = isAssigned ? "CURRENT" : "ASSIGN",
+                    RightCueColor = isAssigned ? MaterialTokens.EmeraldBright : MaterialTokens.Cyan,
+                    RightCueBg = isAssigned
+                        ? MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.16f)
+                        : MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.14f),
+                });
+            }
+
+            _pickerSpine.Bind(pickerRows);
+            _pickerSpine.SetFocusedIndex(0, notify: false, scrollToFocused: false);
+
+            int unresolved = roll.Slots.Count(s => s.AssignedSong == null);
+            _pickerAutoSubBtn.SetVisible(unresolved > 0);
+            if (unresolved > 0)
+            {
+                _pickerAutoSubBtn.Bind(new FretActionButtonProps(
+                    $"AUTO-SUB ({unresolved})",
+                    FretButtonVariant.SecondaryTonal,
+                    MaterialTokens.Gold,
+                    AutoSubstituteUnresolvedForCurrentGig));
+            }
+
+            _pickerAssignBtn.Bind(new FretActionButtonProps(
+                _pickerCandidates.Count > 0 ? $"ASSIGN TO SLOT {_pickerSlotIndex + 1:00}" : "NO PLAYABLE SONGS",
+                _pickerCandidates.Count > 0 ? FretButtonVariant.PrimaryCyan : FretButtonVariant.MutedLocked,
+                _pickerCandidates.Count > 0 ? MaterialTokens.Emerald : null,
+                ConfirmPickerSongSelection));
+        }
+
+        private void BindFooter()
+        {
+            string dot = MaterialTokens.MidDot();
+            if (_isSongPickerOpen)
+            {
+                _shell.Footer.Bind(new FretFooterProps
+                {
+                    Hints = new[]
+                    {
+                        new FretHintItem(MaterialTokens.Emerald, "Assign Song", OnFretGreen),
+                        new FretHintItem(MaterialTokens.Crimson, "Back to Gig", OnFretRed),
+                        new FretHintItem(MaterialTokens.Gold, "Auto-Sub All", OnFretYellow),
+                        new FretHintItem(MaterialTokens.Blue, "Next Slot", OnFretBlue),
+                        new FretHintItem(MaterialTokens.Amber, "Gear Shop", OnFretOrange),
+                    },
+                    RightCaption = "INLINE SETLIST SWAPPER · NON-STOCK LIBRARY",
+                });
+                return;
+            }
+
+            _shell.Footer.Bind(new FretFooterProps
+            {
+                Hints = new[]
+                {
+                    new FretHintItem(MaterialTokens.Emerald, "Start Gig", OnFretGreen),
+                    new FretHintItem(MaterialTokens.Crimson, "Back", OnFretRed),
+                    new FretHintItem(MaterialTokens.Gold, "Swap / Edit Setlist", OnFretYellow),
+                    new FretHintItem(MaterialTokens.Blue, "Next Campaign", OnFretBlue),
+                    new FretHintItem(MaterialTokens.Amber, "Gear Shop", OnFretOrange),
+                },
+                RightCaption = $"5 CLASSIC CAMPAIGNS {dot} {TourSessionManager.TourCatalog.Gigs.Count} GIGS",
+            });
+        }
+
+        // ---- Locked 5-Fret Actions ----
+
+        protected override void OnNavigateVertical(int delta)
         {
             if (_isSongPickerOpen)
             {
-                if (_pickerRows.Count == 0) return;
-                _pickerSongIndex = ((_pickerSongIndex + delta) % _pickerRows.Count + _pickerRows.Count) % _pickerRows.Count;
-                RefreshPickerFocus();
+                _pickerSpine.MoveFocus(delta);
+            }
+            else
+            {
+                _gigSpine.MoveFocus(delta);
+            }
+        }
+
+        protected override void OnNavigateHorizontal(int delta) => CycleFilterOrPickerSlot(delta);
+        protected override void OnFretSelect() => CycleFilterOrPickerSlot(1);
+
+        protected override void OnFretGreen()
+        {
+            if (_isSongPickerOpen)
+            {
+                ConfirmPickerSongSelection();
+            }
+            else
+            {
+                TryStartCurrentGig();
+            }
+        }
+
+        protected override void OnFretRed()
+        {
+            if (_isSongPickerOpen)
+            {
+                _isSongPickerOpen = false;
+                BindRightStage();
+                BindFooter();
                 return;
             }
 
-            if (_gigRows.Count == 0)
+            base.OnFretRed();
+        }
+
+        protected override void OnFretYellow()
+        {
+            if (_isSongPickerOpen)
+            {
+                AutoSubstituteUnresolvedForCurrentGig();
+            }
+            else
+            {
+                OpenSongPickerForBestSlot();
+            }
+        }
+
+        protected override void OnFretBlue() => CycleFilterOrPickerSlot(1);
+        protected override void OnFretOrange() => OpenGearShop();
+
+        private void OnCampaignTabSelected(string filterId)
+        {
+            if (string.Equals(_activeFilterId, filterId, StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
 
-            _selectedGigIndex = ((_selectedGigIndex + delta) % _gigRows.Count + _gigRows.Count) % _gigRows.Count;
-            _selectedGigId = _gigRows[_selectedGigIndex].Gig.Id;
-            RefreshGigListFocus();
-            RebuildDetailPane();
+            _activeFilterId = filterId;
+            _selectedGigId = null;
+            _isSongPickerOpen = false;
+            RefreshScreen();
+        }
+
+        private void OnGigSelectionChanged(int _)
+        {
+            _selectedGigId = CurrentGig?.Id;
+            _isSongPickerOpen = false;
+            BindRightStage();
+            BindFooter();
         }
 
         private void CycleFilterOrPickerSlot(int delta)
@@ -260,950 +905,33 @@ namespace YARG.Tour.UI
                 var gig = CurrentGig;
                 if (gig == null || gig.Slots.Count == 0) return;
                 _pickerSlotIndex = ((_pickerSlotIndex + delta) % gig.Slots.Count + gig.Slots.Count) % gig.Slots.Count;
-                _pickerSongIndex = 0;
-                RebuildDetailPane();
+                BindSongPicker();
                 return;
             }
 
-            if (_filters.Count == 0)
-            {
-                return;
-            }
-
-            int idx = _filters.FindIndex(f => string.Equals(f.Id, _activeFilterId, StringComparison.OrdinalIgnoreCase));
+            if (_filterIds.Count == 0) return;
+            int idx = _filterIds.FindIndex(id => string.Equals(id, _activeFilterId, StringComparison.OrdinalIgnoreCase));
             if (idx < 0) idx = 0;
-            int nextIdx = ((idx + delta) % _filters.Count + _filters.Count) % _filters.Count;
-            _activeFilterId = _filters[nextIdx].Id;
-            _selectedGigId = null;
-            RebuildAll();
+            int next = ((idx + delta) % _filterIds.Count + _filterIds.Count) % _filterIds.Count;
+            OnCampaignTabSelected(_filterIds[next]);
         }
 
-        private void OnGreenPressed()
-        {
-            if (_isSongPickerOpen)
-            {
-                ConfirmPickerSongSelection();
-                return;
-            }
+        // ---- Tour Logic Helpers ----
 
-            TryStartCurrentGig();
+        private void RefreshLibraryPools()
+        {
+            _playablePool = TourSessionManager.BuildSongCandidates(out _playableByHash);
+            _fullPool = TourSessionManager.BuildFullLibraryCandidates(out _);
         }
 
-        private void OnRedPressed()
+        private CachedGigRoll GetOrCreateRoll(TourGigDefinition gig)
         {
-            if (_isSongPickerOpen)
-            {
-                _isSongPickerOpen = false;
-                RebuildDetailPane();
-                return;
-            }
-
-            if (MenuManager.Instance != null)
-            {
-                MenuManager.Instance.PopMenu();
-            }
-        }
-
-        private void OnYellowPressed()
-        {
-            if (_isSongPickerOpen)
-            {
-                AutoSubstituteUnresolvedForCurrentGig();
-                return;
-            }
-
-            OpenBandSelect();
-        }
-
-        private void OnBluePressed()
-        {
-            if (_isSongPickerOpen)
-            {
-                CycleFilterOrPickerSlot(1);
-                return;
-            }
-
-            OpenSongPickerForBestSlot();
-        }
-
-        private void OnOrangePressed()
-        {
-            if (_isSongPickerOpen)
-            {
-                _isSongPickerOpen = false;
-                RebuildDetailPane();
-                return;
-            }
-
-            OpenGearShop();
-        }
-
-        private void OpenBandSelect()
-        {
-            if (MenuManager.Instance != null)
-            {
-                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.BandSelect);
-            }
-        }
-
-        private void OpenAccountHub()
-        {
-            if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
-            {
-                return;
-            }
-
-            var account = AccountContainer.GetAccount(TourSessionManager.ResolvePrimarySeatedAccountId());
-            if (account != null)
-            {
-                AccountDialogs.ShowAchievementsDialog(account, onChanged: () => _dirty = true);
-            }
-            else
-            {
-                AccountDialogs.ShowCreateAccountDialog(_ => _dirty = true);
-            }
-        }
-
-        private void OpenGearShop()
-        {
-            if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
-            {
-                return;
-            }
-
-            var account = AccountContainer.GetAccount(TourSessionManager.ResolvePrimarySeatedAccountId());
-            if (account != null)
-            {
-                TourDialogs.ShowGearShopDialog(account, categoryFilter: null, onChanged: () => _dirty = true, returnToTour: false);
-            }
-            else
-            {
-                ToastManager.ToastWarning("Create or select a Player Account first.");
-            }
-        }
-
-        private void OpenSongPickerForSlot(int slotIndex)
-        {
-            var gig = CurrentGig;
-            if (gig == null || gig.Slots.Count == 0)
-            {
-                return;
-            }
-
-            _pickerSlotIndex = Mathf.Clamp(slotIndex, 0, gig.Slots.Count - 1);
-            _pickerSongIndex = 0;
-            _isSongPickerOpen = true;
-            RebuildDetailPane();
-        }
-
-        private void OpenSongPickerForBestSlot()
-        {
-            var gig = CurrentGig;
-            if (gig == null || gig.Slots.Count == 0)
-            {
-                return;
-            }
-
-            var roll = GetOrCreateRoll(gig);
-
-            int unresolvedIdx = roll.Slots.FindIndex(s => s.AssignedSong == null);
-            if (unresolvedIdx >= 0)
-            {
-                OpenSongPickerForSlot(unresolvedIdx);
-                return;
-            }
-
-            int choiceIdx = roll.Slots.FindIndex(s => s.Rule.Kind == GigSlotKind.PlayerChoice || s.IsSubstituted);
-            if (choiceIdx >= 0)
-            {
-                OpenSongPickerForSlot(choiceIdx);
-                return;
-            }
-
-            OpenSongPickerForSlot(0);
-        }
-
-        private void AutoSubstituteUnresolvedForCurrentGig()
-        {
-            var gig = CurrentGig;
-            if (gig == null) return;
-
-            var roll = GetOrCreateRoll(gig);
-            var candidates = TourSessionManager.BuildSongCandidates(out var freshMap);
-            if (candidates.Count == 0)
-            {
-                ToastManager.ToastWarning("No playable non-stock songs available in your library for active seats.");
-                return;
-            }
-
-            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var slot in roll.Slots)
-            {
-                if (slot.AssignedSong != null)
-                {
-                    used.Add(slot.AssignedSong.SongHash);
-                }
-            }
-
-            int subbed = 0;
-            foreach (var slot in roll.Slots)
-            {
-                if (slot.AssignedSong != null) continue;
-
-                var replacement = candidates
-                    .OrderByDescending(c => c.HasRealGuitar)
-                    .ThenBy(c => Math.Abs(c.BandDifficulty - gig.RequiredEra))
-                    .FirstOrDefault(c => !used.Contains(c.SongHash))
-                    ?? candidates.FirstOrDefault();
-
-                if (replacement != null)
-                {
-                    slot.AssignedSong = replacement;
-                    slot.IsSubstituted = true;
-                    slot.IsMissingRequiredSong = false;
-                    slot.InstalledButUnplayableForBand = false;
-                    used.Add(replacement.SongHash);
-                    if (freshMap.TryGetValue(replacement.SongHash, out var entry))
-                    {
-                        roll.SongsByHash[replacement.SongHash] = entry;
-                    }
-                    subbed++;
-                }
-            }
-
-            if (subbed > 0)
-            {
-                ToastManager.ToastSuccess($"Auto-substituted {subbed} playable library song(s) for '{gig.Name}'.");
-                _isSongPickerOpen = false;
-                RebuildAll();
-            }
-        }
-
-        private void RerollDynamicSlotsForCurrentGig()
-        {
-            var gig = CurrentGig;
-            if (gig == null) return;
-
-            var roll = GetOrCreateRoll(gig);
-            if (roll.RerollUsed)
-            {
-                ToastManager.ToastInformation("Free reroll already used for this gig contract.");
-                return;
-            }
-
-            var prevHashes = roll.Slots
-                .Where(s => s.AssignedSong != null)
-                .Select(s => s.AssignedSong!.SongHash)
-                .ToList();
-
-            var newSlots = TourSessionManager.RollSlotsForGig(gig, out var newMap, prevHashes);
-            for (int i = 0; i < Math.Min(newSlots.Count, roll.Slots.Count); i++)
-            {
-                if ((roll.Slots[i].Rule.Kind == GigSlotKind.PlayerChoice || roll.Slots[i].IsSubstituted) &&
-                    roll.Slots[i].AssignedSong != null)
-                {
-                    newSlots[i].AssignedSong = roll.Slots[i].AssignedSong;
-                    newSlots[i].IsSubstituted = roll.Slots[i].IsSubstituted;
-                    newSlots[i].IsMissingRequiredSong = false;
-                    newSlots[i].InstalledButUnplayableForBand = false;
-                    if (roll.SongsByHash.TryGetValue(roll.Slots[i].AssignedSong!.SongHash, out var keptEntry))
-                    {
-                        newMap[keptEntry.Hash.ToString()] = keptEntry;
-                    }
-                }
-            }
-
-            roll.Slots = newSlots;
-            roll.SongsByHash = newMap;
-            roll.RerollUsed = true;
-            ToastManager.ToastInformation("Rerolled dynamic setlist slots.");
-            RebuildDetailPane();
-        }
-
-        private void ConfirmPickerSongSelection()
-        {
-            var gig = CurrentGig;
-            if (gig == null || _pickerSongIndex < 0 || _pickerSongIndex >= _pickerRows.Count)
-            {
-                return;
-            }
-
-            var chosen = _pickerRows[_pickerSongIndex].Candidate;
-            var roll = GetOrCreateRoll(gig);
-            if (_pickerSlotIndex < 0 || _pickerSlotIndex >= roll.Slots.Count)
-            {
-                return;
-            }
-
-            var targetSlot = roll.Slots[_pickerSlotIndex];
-            targetSlot.AssignedSong = chosen;
-            if (targetSlot.Rule.Kind != GigSlotKind.PlayerChoice)
-            {
-                targetSlot.IsSubstituted = true;
-            }
-            targetSlot.IsMissingRequiredSong = false;
-            targetSlot.InstalledButUnplayableForBand = false;
-
-            if (_pickerSongsByHash.TryGetValue(chosen.SongHash, out var entry))
-            {
-                roll.SongsByHash[chosen.SongHash] = entry;
-            }
-            else if (_playableByHash.TryGetValue(chosen.SongHash, out var fallbackEntry))
-            {
-                roll.SongsByHash[chosen.SongHash] = fallbackEntry;
-            }
-
-            ToastManager.ToastSuccess($"Slot {_pickerSlotIndex + 1:00}: {chosen.Name} — {chosen.Artist}");
-
-            int nextUnresolved = roll.Slots.FindIndex(s => s.AssignedSong == null);
-            if (nextUnresolved >= 0 && nextUnresolved != _pickerSlotIndex)
-            {
-                _pickerSlotIndex = nextUnresolved;
-                _pickerSongIndex = 0;
-                RebuildDetailPane();
-            }
-            else
-            {
-                _isSongPickerOpen = false;
-                RebuildAll();
-            }
-        }
-
-        private void TryStartCurrentGig()
-        {
-            var band = AccountContainer.GetActiveBand();
-            var gig = CurrentGig;
-            if (band == null)
-            {
-                OpenBandSelect();
-                return;
-            }
-
-            if (gig == null)
-            {
-                return;
-            }
-
-            if (band.CurrentEra < gig.RequiredEra)
-            {
-                long reqFans = GetRequiredFansForEra(gig.RequiredEra);
-                ToastManager.ToastWarning(
-                    $"Locked until Era {gig.RequiredEra} ({reqFans:N0} Band Fans — currently {band.TotalFans:N0}).");
-                return;
-            }
-
-            var payerId = TourSessionManager.ResolvePrimarySeatedAccountId();
-            var payer = AccountContainer.GetAccount(payerId);
-            if (gig.IsWager && gig.WagerBuyIn > 0)
-            {
-                long wallet = payer?.CurrencyBalance ?? 0L;
-                if (wallet < gig.WagerBuyIn)
-                {
-                    ToastManager.ToastWarning(
-                        $"Need ${gig.WagerBuyIn:N0} in {payer?.DisplayName ?? "account"}'s wallet for Wager Buy-In (Current: ${wallet:N0}).");
-                    return;
-                }
-            }
-
-            var roll = GetOrCreateRoll(gig);
-            var resolvedSongs = new List<SongEntry>();
-            int unresolvedCount = 0;
-            foreach (var slot in roll.Slots)
-            {
-                if (slot.AssignedSong != null &&
-                    (roll.SongsByHash.TryGetValue(slot.AssignedSong.SongHash, out var entry) ||
-                     _playableByHash.TryGetValue(slot.AssignedSong.SongHash, out entry)))
-                {
-                    resolvedSongs.Add(entry);
-                }
-                else
-                {
-                    unresolvedCount++;
-                }
-            }
-
-            if (unresolvedCount > 0)
-            {
-                ToastManager.ToastInformation(
-                    $"{unresolvedCount} slot(s) need a local substitute or instrument change — pick a substitute song.");
-                OpenSongPickerForBestSlot();
-                return;
-            }
-
-            if (resolvedSongs.Count == 0)
-            {
-                ToastManager.ToastWarning("No playable songs found for your active band. Scan songs or adjust instruments.");
-                return;
-            }
-
-            if (!TourSessionManager.TryLaunchGig(band, gig, resolvedSongs, payerId, out string err))
-            {
-                ToastManager.ToastWarning(err);
-            }
-        }
-
-        // ---- UI Building ----
-
-        private void RebuildAll()
-        {
-            transform.DestroyChildren();
-            _filters.Clear();
-            _gigRows.Clear();
-            _pickerRows.Clear();
-            _gigListScroll = null;
-            _pickerScroll = null;
-            _detailHost = null;
-
-            var band = AccountContainer.GetActiveBand();
-            if (band == null)
-            {
-                var frameEmpty = TourUiTheme.CreateScreenFrame(transform, "EmptyTourFrame");
-                TourUiTheme.CreateText(frameEmpty, "Select or create a Band to begin your Tour...", 22f, TourUiTheme.TextSecondary, FontWeight.SemiBold, TextAlignmentOptions.Center);
-                OpenBandSelect();
-                return;
-            }
-
-            var passedIds = AccountContainer.GetPassedGigIds(band.Id);
-            var primaryAcc = AccountContainer.GetAccount(TourSessionManager.ResolvePrimarySeatedAccountId());
-            string dot = TourUiTheme.MidDot();
-
-            var frame = TourUiTheme.CreateScreenFrame(transform, "TourHubFrame");
-
-            // 1. Top Hero Bar (70px fixed!)
-            BuildTopHeroBar(frame, band, primaryAcc, dot);
-
-            // 2. Live 5-Campaign Filter Chips Bar (44px fixed!)
-            BuildCampaignFilterBar(frame, band, passedIds);
-
-            // 3. Material-You List-Detail Body (flex height 1!)
-            var listDetail = TourUiTheme.CreateChild(frame, "ListDetailBody");
-            TourUiTheme.SetLayout(listDetail, flexW: 1f, flexH: 1f, minH: 0f);
-            TourUiTheme.AddHLayout(listDetail, spacing: 16f, padding: new RectOffset(24, 24, 12, 12), align: TextAnchor.UpperLeft, expandWidth: false, expandHeight: true);
-
-            // Left Pane (488px fixed width)
-            BuildLeftGigListPane(listDetail, band, passedIds, dot);
-
-            // Right Pane (flex 1)
-            _detailHost = TourUiTheme.CreatePanel(
-                listDetail,
-                "DetailPane",
-                TourUiTheme.BgSurface,
-                radius: 14,
-                borderColor: TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.26f),
-                borderThickness: 1);
-            TourUiTheme.SetLayout(_detailHost, flexW: 1f, flexH: 1f, minW: 400f, minH: 0f);
-            TourUiTheme.AddVLayout(_detailHost, spacing: 0f, expandWidth: true, expandHeight: false);
-
-            RebuildDetailPane();
-            RefreshGigListFocus();
-
-            // 4. Persistent 46px 5-Fret Footer Dock (fixed!)
-            TourUiTheme.CreateFooterDock(
-                frame,
-                new[]
-                {
-                    new TourUiTheme.FretHint(TourUiTheme.Emerald, "Start Gig", OnGreenPressed),
-                    new TourUiTheme.FretHint(TourUiTheme.Crimson, "Back", OnRedPressed),
-                    new TourUiTheme.FretHint(TourUiTheme.Gold, "Switch Band", OnYellowPressed),
-                    new TourUiTheme.FretHint(TourUiTheme.Blue, "Swap Alt Song", OnBluePressed),
-                    new TourUiTheme.FretHint(TourUiTheme.Amber, "Gear Shop", OnOrangePressed),
-                },
-                $"LEFT / RIGHT: FILTER 5 CLASSIC CAMPAIGNS ({TourSessionManager.TourCatalog.Gigs.Count} GIGS) {dot} ZERO STOCK SONGS",
-                height: 46f);
-        }
-
-        private void BuildTopHeroBar(RectTransform parent, BandRecord band, PlayerAccountRecord? account, string dot)
-        {
-            var era = SplitCareerCalculator.GetEraForFans(band.TotalFans);
-            var arena = SplitCareerCalculator.GetArenaRank(band.ArenaXp);
-            var session = SplitCareerCalculator.GetSessionProRank(band.SessionProXp);
-
-            var hero = TourUiTheme.CreatePanel(parent, "TopHeroBar", TourUiTheme.Hex("#0B101B", 0.94f), radius: 0);
-            TourUiTheme.SetLayout(hero, height: 78f, flexW: 1f, flexH: 0f);
-
-            var divider = TourUiTheme.CreateChild(hero, "BottomDivider");
-            divider.anchorMin = new Vector2(0f, 0f);
-            divider.anchorMax = new Vector2(1f, 0f);
-            divider.offsetMin = Vector2.zero;
-            divider.offsetMax = new Vector2(0f, 1f);
-            divider.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
-            divider.gameObject.AddComponent<Image>().color = TourUiTheme.BorderSubtle;
-
-            TourUiTheme.AddHLayout(hero, spacing: 12f, padding: new RectOffset(24, 24, 0, 0), align: TextAnchor.MiddleLeft);
-
-            // Left: Band Identity + Era + Fans Bar
-            var bandBlock = TourUiTheme.CreateChild(hero, "BandBlock");
-            TourUiTheme.SetLayout(bandBlock, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddHLayout(bandBlock, spacing: 12f, align: TextAnchor.MiddleLeft);
-
-            var avatar = TourUiTheme.CreatePanel(
-                bandBlock,
-                "BandAvatar",
-                TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.22f),
-                radius: 10,
-                borderColor: TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.45f));
-            TourUiTheme.SetLayout(avatar, width: 44f, height: 44f, flexW: 0f, flexH: 0f);
-            TourUiTheme.AddHLayout(avatar, align: TextAnchor.MiddleCenter);
-            TourUiTheme.CreateText(avatar, TourUiTheme.BuildMonogram(band.BandName), 19.5f, TourUiTheme.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center);
-
-            var infoCol = TourUiTheme.CreateChild(bandBlock, "BandInfo");
-            TourUiTheme.SetLayout(infoCol, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddVLayout(infoCol, spacing: 5f, align: TextAnchor.MiddleLeft);
-
-            var nameRow = TourUiTheme.CreateChild(infoCol, "NameRow");
-            TourUiTheme.SetLayout(nameRow, height: 32f, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddHLayout(nameRow, spacing: 8f, align: TextAnchor.MiddleLeft);
-
-            var bNameTxt = TourUiTheme.CreateText(nameRow, band.BandName, 23f, TourUiTheme.TextPrimary, FontWeight.Heavy, uppercase: true);
-            bNameTxt.overflowMode = TextOverflowModes.Overflow;
-            TourUiTheme.SetLayout(bNameTxt, height: 32f, flexW: 0f, flexH: 0f);
-            TourUiTheme.CreatePill(
-                nameRow,
-                $"ERA {era.EraNumber} {dot} {era.TransportName.ToUpperInvariant()}",
-                TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.14f),
-                TourUiTheme.Cyan,
-                TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.35f),
-                fontSize: 9.5f,
-                padX: 8,
-                padY: 3);
-
-            var fansRow = TourUiTheme.CreateChild(infoCol, "FansRow");
-            TourUiTheme.SetLayout(fansRow, height: 16f, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddHLayout(fansRow, spacing: 8f, align: TextAnchor.MiddleLeft);
-
-            float fanRatio = era.IsMaxEra
-                ? 1f
-                : Mathf.Clamp01((float) (band.TotalFans - era.MinFans) / Math.Max(1L, era.NextEraMinFans - era.MinFans));
-            TourUiTheme.CreateProgressBar(fansRow, fanRatio, TourUiTheme.Cyan, height: 6f, fixedWidth: 132f);
-
-            string fansCap = era.IsMaxEra
-                ? $"<color=#E2E8F0><b>{band.TotalFans:N0}</b></color> Fans (Max Era)"
-                : $"<color=#E2E8F0><b>{band.TotalFans:N0} / {era.NextEraMinFans:N0}</b></color> Fans to Era {era.EraNumber + 1}";
-            TourUiTheme.CreateText(fansRow, fansCap, 11f, TourUiTheme.TextSecondary, FontWeight.Medium);
-
-            // Center: Split Career Pills (compact fixed height!)
-            BuildHeroRankPill(hero, $"ARENA TOUR {dot} PLASTIC", $"Rank {arena.Rank} {dot} {arena.Title}", TourUiTheme.Cyan);
-            BuildHeroRankPill(hero, $"SESSION PRO {dot} REAL", $"Rank {session.Rank} {dot} {session.Title}", TourUiTheme.Emerald);
-
-            // Right: Economy & Quick Action Buttons
-            string accName = account != null ? account.DisplayName : "Guest";
-            long cash = account?.CurrencyBalance ?? 0L;
-            int tokens = account?.ForgeTokens ?? 0;
-
-            var walletBox = BuildHeroEconBox(hero, $"WALLET ({accName})", $"${cash:N0}", TourUiTheme.Emerald);
-            TourUiTheme.MakeInteractive(walletBox, OpenAccountHub);
-
-            BuildHeroEconBox(hero, "FORGE TOKENS", $"{tokens} FT", TourUiTheme.Gold);
-
-            TourUiTheme.CreateActionButton(
-                hero,
-                "Switch Band",
-                TourUiTheme.BgElevated,
-                TourUiTheme.TextPrimary,
-                TourUiTheme.BorderStrong,
-                height: 40f,
-                fontSize: 12f,
-                onClick: OpenBandSelect,
-                padX: 12,
-                radius: 8,
-                weight: FontWeight.SemiBold);
-
-            TourUiTheme.CreateActionButton(
-                hero,
-                "Gear Shop",
-                TourUiTheme.BgElevated,
-                TourUiTheme.Gold,
-                TourUiTheme.WithAlpha(TourUiTheme.Gold, 0.38f),
-                height: 40f,
-                fontSize: 12f,
-                onClick: OpenGearShop,
-                padX: 12,
-                radius: 8,
-                weight: FontWeight.SemiBold);
-        }
-
-        private static void BuildHeroRankPill(Transform parent, string kicker, string value, Color accent)
-        {
-            var box = TourUiTheme.CreatePanel(parent, "HeroRank", TourUiTheme.BgSurface, radius: 8, borderColor: TourUiTheme.BorderSubtle);
-            TourUiTheme.SetLayout(box, height: 46f, flexW: 0f, flexH: 0f);
-            TourUiTheme.AddVLayout(box, spacing: 1f, padding: new RectOffset(11, 11, 5, 5), align: TextAnchor.MiddleLeft, expandWidth: false);
-
-            var k = TourUiTheme.CreateText(box, kicker, 8.5f, accent, FontWeight.Bold, uppercase: true);
-            k.characterSpacing = 2f;
-            k.overflowMode = TextOverflowModes.Overflow;
-            TourUiTheme.SetLayout(k, height: 13f, flexW: 0f, flexH: 0f);
-            var v = TourUiTheme.CreateText(box, value, 14f, TourUiTheme.TextPrimary, FontWeight.Bold, uppercase: true);
-            v.overflowMode = TextOverflowModes.Overflow;
-            TourUiTheme.SetLayout(v, height: 19f, flexW: 0f, flexH: 0f);
-        }
-
-        private static RectTransform BuildHeroEconBox(Transform parent, string kicker, string value, Color valueColor)
-        {
-            var box = TourUiTheme.CreatePanel(parent, $"Econ_{kicker}", TourUiTheme.BgSurface, radius: 8, borderColor: TourUiTheme.BorderSubtle, raycastTarget: true);
-            TourUiTheme.SetLayout(box, height: 46f, flexW: 0f, flexH: 0f);
-            TourUiTheme.AddVLayout(box, spacing: 1f, padding: new RectOffset(11, 11, 5, 5), align: TextAnchor.MiddleLeft, expandWidth: false);
-
-            var k = TourUiTheme.CreateText(box, kicker, 8.5f, TourUiTheme.TextMuted, FontWeight.Bold, uppercase: true);
-            k.characterSpacing = 1.5f;
-            k.overflowMode = TextOverflowModes.Overflow;
-            TourUiTheme.SetLayout(k, height: 13f, flexW: 0f, flexH: 0f);
-            var v = TourUiTheme.CreateText(box, value, 13.5f, valueColor, FontWeight.Bold);
-            v.overflowMode = TextOverflowModes.Overflow;
-            TourUiTheme.SetLayout(v, height: 19f, flexW: 0f, flexH: 0f);
-            return box;
-        }
-
-        private void BuildCampaignFilterBar(RectTransform parent, BandRecord band, HashSet<string> passedIds)
-        {
-            var allGigs = TourSessionManager.TourCatalog.Gigs;
-            int totalCleared = allGigs.Count(g => passedIds.Contains(g.Id));
-
-            _filters.Add(new FilterTab
-            {
-                Id = "all",
-                Label = "All Campaigns",
-                CountText = $"{totalCleared}/{allGigs.Count}",
-                IsWager = false,
-            });
-
-            var campaigns = TourSessionManager.TourCatalog.GetCampaigns(includeWagers: true);
-            foreach (var c in campaigns)
-            {
-                var cGigs = TourSessionManager.TourCatalog.GetGigsForCampaign(c.Id);
-                int cCleared = cGigs.Count(g => passedIds.Contains(g.Id));
-                _filters.Add(new FilterTab
-                {
-                    Id = c.Id,
-                    Label = ShortenCampaignChipName(c.Name),
-                    CountText = c.IsWager ? $"{cGigs.Count}" : $"{cCleared}/{cGigs.Count}",
-                    IsWager = c.IsWager,
-                });
-            }
-
-            if (!_filters.Any(f => string.Equals(f.Id, _activeFilterId, StringComparison.OrdinalIgnoreCase)))
-            {
-                _activeFilterId = "all";
-            }
-
-            var bar = TourUiTheme.CreatePanel(parent, "CampaignFilterBar", TourUiTheme.Hex("#101726", 0.84f), radius: 0);
-            TourUiTheme.SetLayout(bar, height: 44f, flexW: 1f, flexH: 0f);
-
-            var divider = TourUiTheme.CreateChild(bar, "BottomDivider");
-            divider.anchorMin = new Vector2(0f, 0f);
-            divider.anchorMax = new Vector2(1f, 0f);
-            divider.offsetMin = Vector2.zero;
-            divider.offsetMax = new Vector2(0f, 1f);
-            divider.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
-            divider.gameObject.AddComponent<Image>().color = TourUiTheme.BorderSubtle;
-
-            TourUiTheme.AddHLayout(bar, spacing: 7f, padding: new RectOffset(24, 24, 0, 0), align: TextAnchor.MiddleLeft);
-
-            foreach (var tab in _filters)
-            {
-                bool active = string.Equals(tab.Id, _activeFilterId, StringComparison.OrdinalIgnoreCase);
-                Color bg = active
-                    ? (tab.IsWager ? TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.24f) : TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.17f))
-                    : (tab.IsWager ? TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.08f) : new Color(1f, 1f, 1f, 0.04f));
-                Color border = active
-                    ? (tab.IsWager ? TourUiTheme.Crimson : TourUiTheme.Cyan)
-                    : (tab.IsWager ? TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.38f) : TourUiTheme.BorderSubtle);
-                Color txtCol = active
-                    ? Color.white
-                    : (tab.IsWager ? TourUiTheme.Hex("#FCA5A5") : TourUiTheme.TextSecondary);
-                string countHex = active ? (tab.IsWager ? "#FECACA" : "#00D3FF") : "#94A3B8";
-
-                var chip = TourUiTheme.CreatePanel(bar, $"Chip_{tab.Id}", bg, radius: 14, borderColor: border, borderThickness: active ? 2 : 1, raycastTarget: true);
-                TourUiTheme.SetLayout(chip, height: 28f, flexW: 0f, flexH: 0f);
-                TourUiTheme.AddHLayout(chip, padding: new RectOffset(11, 11, 0, 0), align: TextAnchor.MiddleCenter);
-
-                var chipTxt = TourUiTheme.CreateText(
-                    chip,
-                    $"{tab.Label}  <size=88%><color={countHex}><b>{tab.CountText}</b></color></size>",
-                    11f,
-                    txtCol,
-                    active ? FontWeight.Bold : FontWeight.SemiBold);
-                chipTxt.overflowMode = TextOverflowModes.Overflow;
-
-                string capturedId = tab.Id;
-                TourUiTheme.MakeInteractive(chip, () =>
-                {
-                    if (!string.Equals(_activeFilterId, capturedId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        _activeFilterId = capturedId;
-                        _selectedGigId = null;
-                        _isSongPickerOpen = false;
-                        RebuildAll();
-                    }
-                });
-            }
-
-            TourUiTheme.CreateSpacer(bar, flexW: true);
-
-            var last = TourSessionManager.LastCompletedResult;
-            if (last != null)
-            {
-                Color lastCol = last.Passed ? TourUiTheme.Emerald : TourUiTheme.Crimson;
-                string tag = last.Passed ? "LAST GIG CLEARED" : "LAST GIG FAILED";
-                TourUiTheme.CreatePill(
-                    bar,
-                    $"{tag}: {last.GigName} ({last.AverageStars:0.0}{TourUiTheme.StarGlyph()})",
-                    TourUiTheme.WithAlpha(lastCol, 0.14f),
-                    lastCol,
-                    TourUiTheme.WithAlpha(lastCol, 0.36f),
-                    fontSize: 9.5f,
-                    padX: 8,
-                    padY: 3);
-            }
-            else
-            {
-                var stockWrap = TourUiTheme.CreateChild(bar, "StockMeta");
-                TourUiTheme.SetLayout(stockWrap, flexW: 0f, flexH: 0f);
-                TourUiTheme.AddHLayout(stockWrap, spacing: 6f, align: TextAnchor.MiddleRight);
-                TourUiTheme.CreateStatusDot(stockWrap, TourUiTheme.Emerald, 7f);
-                TourUiTheme.CreateText(stockWrap, "0 YARG Stock Songs", 10.5f, TourUiTheme.TextSecondary, FontWeight.SemiBold, TextAlignmentOptions.MidlineRight);
-            }
-        }
-
-        private void BuildLeftGigListPane(RectTransform parent, BandRecord band, HashSet<string> passedIds, string dot)
-        {
-            var pane = TourUiTheme.CreatePanel(parent, "LeftListPane", TourUiTheme.BgPane, radius: 14, borderColor: TourUiTheme.BorderSubtle);
-            TourUiTheme.SetLayout(pane, width: 486f, flexW: 0f, flexH: 1f, minH: 0f);
-            TourUiTheme.AddVLayout(pane, spacing: 6f, padding: new RectOffset(12, 12, 10, 10));
-
-            var filteredGigs = GetFilteredGigs(band, passedIds, out string? recommendedNextId);
-
-            int humanSeats = PlayerContainer.Players.Count(p => !p.Profile.IsBot);
-            string seatsText = humanSeats > 0 ? $"{humanSeats} Seat{(humanSeats == 1 ? "" : "s")}" : "Solo Ready";
-
-            var headRow = TourUiTheme.CreateChild(pane, "PaneHeader");
-            TourUiTheme.SetLayout(headRow, height: 18f, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddHLayout(headRow, padding: new RectOffset(4, 4, 0, 0), align: TextAnchor.MiddleLeft);
-
-            string leftHead = string.Equals(_activeFilterId, "all", StringComparison.OrdinalIgnoreCase)
-                ? $"5 CLASSIC CAMPAIGNS {dot} {filteredGigs.Count} GIGS"
-                : $"{filteredGigs.Count} GIGS IN CAMPAIGN";
-            var lh = TourUiTheme.CreateText(headRow, leftHead, 9.5f, TourUiTheme.TextMuted, FontWeight.Bold, uppercase: true);
-            lh.characterSpacing = 2.5f;
-            TourUiTheme.SetLayout(lh, flexW: 1f, flexH: 0f);
-
-            var rh = TourUiTheme.CreateText(
-                headRow,
-                $"ERA 1–{band.CurrentEra} UNLOCKED {dot} {seatsText.ToUpperInvariant()}",
-                9.5f,
-                TourUiTheme.TextMuted,
-                FontWeight.Bold,
-                TextAlignmentOptions.MidlineRight);
-            rh.characterSpacing = 2f;
-
-            _gigListScroll = TourUiTheme.CreateVerticalScrollView(pane, "GigListScroll", spacing: 6f);
-
-            int resolvedIndex = 0;
-            if (!string.IsNullOrWhiteSpace(_selectedGigId))
-            {
-                int found = filteredGigs.FindIndex(g => string.Equals(g.Id, _selectedGigId, StringComparison.OrdinalIgnoreCase));
-                if (found >= 0) resolvedIndex = found;
-            }
-            else if (!string.IsNullOrWhiteSpace(recommendedNextId))
-            {
-                int recIdx = filteredGigs.FindIndex(g => string.Equals(g.Id, recommendedNextId, StringComparison.OrdinalIgnoreCase));
-                if (recIdx >= 0) resolvedIndex = recIdx;
-            }
-
-            _selectedGigIndex = filteredGigs.Count > 0 ? Mathf.Clamp(resolvedIndex, 0, filteredGigs.Count - 1) : -1;
-            _selectedGigId = _selectedGigIndex >= 0 ? filteredGigs[_selectedGigIndex].Id : null;
-
-            for (int i = 0; i < filteredGigs.Count; i++)
-            {
-                var gig = filteredGigs[i];
-                bool isNext = !string.IsNullOrWhiteSpace(recommendedNextId) &&
-                    string.Equals(gig.Id, recommendedNextId, StringComparison.OrdinalIgnoreCase);
-                var row = BuildGigListItem(_gigListScroll.content, band, gig, passedIds.Contains(gig.Id), isNext, i, dot);
-                _gigRows.Add(row);
-            }
-        }
-
-        private List<TourGigDefinition> GetFilteredGigs(BandRecord band, HashSet<string> passedIds, out string? recommendedNextId)
-        {
-            List<TourGigDefinition> list;
-            if (string.Equals(_activeFilterId, "all", StringComparison.OrdinalIgnoreCase))
-            {
-                list = TourSessionManager.TourCatalog.Gigs
-                    .OrderBy(g =>
-                    {
-                        bool unlocked = band.CurrentEra >= g.RequiredEra;
-                        bool cleared = passedIds.Contains(g.Id);
-                        if (unlocked && !cleared && !g.IsWager) return 0;
-                        if (unlocked && !cleared && g.IsWager) return 1;
-                        if (unlocked && cleared) return 2;
-                        return 3;
-                    })
-                    .ThenBy(g => g.RequiredEra)
-                    .ToList();
-            }
-            else
-            {
-                list = TourSessionManager.TourCatalog.GetGigsForCampaign(_activeFilterId);
-            }
-
-            recommendedNextId = list.FirstOrDefault(g => !g.IsWager && band.CurrentEra >= g.RequiredEra && !passedIds.Contains(g.Id))?.Id
-                ?? list.FirstOrDefault(g => band.CurrentEra >= g.RequiredEra && !passedIds.Contains(g.Id))?.Id;
-
-            return list;
-        }
-
-        private GigListRow BuildGigListItem(
-            RectTransform parent,
-            BandRecord band,
-            TourGigDefinition gig,
-            bool cleared,
-            bool isNext,
-            int rowIndex,
-            string dot)
-        {
-            bool unlocked = band.CurrentEra >= gig.RequiredEra;
-            var readiness = EvaluateCachedOrLiveReadiness(gig);
-
-            Color fill = gig.IsWager
-                ? TourUiTheme.Hex("#221218", 0.80f)
-                : cleared
-                    ? TourUiTheme.Hex("#12211B", 0.65f)
-                    : !unlocked
-                        ? TourUiTheme.Hex("#101521", 0.58f)
-                        : TourUiTheme.Hex("#161E2E", 0.88f);
-            Color border = gig.IsWager
-                ? TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.32f)
-                : cleared
-                    ? TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.24f)
-                    : TourUiTheme.BorderSubtle;
-
-            var item = TourUiTheme.CreatePanel(parent, $"Gig_{gig.Id}", fill, radius: 10, borderColor: border, raycastTarget: true);
-            TourUiTheme.SetLayout(item, flexW: 1f, flexH: 0f);
-            var focusRing = TourUiTheme.AddFocusRing(item, radius: 10);
-
-            TourUiTheme.AddVLayout(item, spacing: 4f, padding: new RectOffset(11, 11, 8, 8));
-
-            // Top line: Campaign tag + Gig Title + Status Pills
-            var top = TourUiTheme.CreateChild(item, "Top");
-            TourUiTheme.SetLayout(top, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddHLayout(top, spacing: 6f, align: TextAnchor.MiddleLeft);
-
-            var (campTag, campBg, campTxt, campBorder) = TourUiTheme.GetCampaignTagStyle(gig.CampaignId, isWager: gig.IsWager);
-            TourUiTheme.CreatePill(top, campTag, campBg, campTxt, campBorder, fontSize: 8.5f, padX: 5, padY: 2, radius: 4);
-
-            var title = TourUiTheme.CreateText(
-                top,
-                gig.Name,
-                16.5f,
-                unlocked ? TourUiTheme.TextPrimary : TourUiTheme.TextMuted,
-                FontWeight.Heavy,
-                uppercase: true);
-            TourUiTheme.SetLayout(title, flexW: 1f, flexH: 0f);
-
-            if (!unlocked)
-            {
-                TourUiTheme.CreatePill(
-                    top,
-                    $"ERA {gig.RequiredEra} {dot} {FormatShortNumber(GetRequiredFansForEra(gig.RequiredEra))}",
-                    new Color(1f, 1f, 1f, 0.05f),
-                    TourUiTheme.TextMuted,
-                    TourUiTheme.BorderSubtle,
-                    fontSize: 8.5f,
-                    padX: 6,
-                    padY: 2,
-                    radius: 5);
-            }
-            else
-            {
-                if (isNext)
-                {
-                    TourUiTheme.CreatePill(top, "NEXT", TourUiTheme.Cyan, TourUiTheme.CyanDarkText, null, 8.5f, 6, 2, 5);
-                }
-
-                if (cleared)
-                {
-                    TourUiTheme.CreatePill(
-                        top,
-                        "CLEARED",
-                        TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.18f),
-                        TourUiTheme.Emerald,
-                        TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.38f),
-                        8.5f, 6, 2, 5);
-                }
-
-                if (gig.IsWager)
-                {
-                    TourUiTheme.CreatePill(
-                        top,
-                        $"BUY-IN ${FormatShortNumber(gig.WagerBuyIn)}",
-                        TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.22f),
-                        TourUiTheme.Hex("#FCA5A5"),
-                        TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.44f),
-                        8.5f, 6, 2, 5);
-                }
-                else if (gig.IsHeadliner)
-                {
-                    TourUiTheme.CreatePill(
-                        top,
-                        "HEADLINER",
-                        TourUiTheme.WithAlpha(TourUiTheme.Gold, 0.18f),
-                        TourUiTheme.Gold,
-                        TourUiTheme.WithAlpha(TourUiTheme.Gold, 0.38f),
-                        8.5f, 6, 2, 5);
-                }
-
-                AddReadinessPill(top, readiness, gig.Slots.Count);
-            }
-
-            // Subtitle line 1: Venue + Song Count + Format + Rewards
-            var sub1 = TourUiTheme.CreateChild(item, "Sub1");
-            TourUiTheme.SetLayout(sub1, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddHLayout(sub1, spacing: 6f, align: TextAnchor.MiddleLeft);
-
-            string subLeft = $"{gig.VenueName} {dot} {gig.Slots.Count} Songs {dot} {gig.BandFormat}";
-            var s1Txt = TourUiTheme.CreateText(sub1, subLeft, 11f, TourUiTheme.TextSecondary, FontWeight.Medium);
-            TourUiTheme.SetLayout(s1Txt, flexW: 1f, flexH: 0f);
-
-            string ftPart = gig.ForgeTokenReward > 0 ? $" {dot} +{gig.ForgeTokenReward} FT" : string.Empty;
-            Color rewColor = gig.IsWager ? TourUiTheme.Hex("#FCA5A5") : TourUiTheme.Emerald;
-            string rewPrefix = gig.IsWager ? "WIN " : string.Empty;
-            TourUiTheme.CreateText(
-                sub1,
-                $"{rewPrefix}+${gig.BonusCash:N0} {dot} +{gig.BonusFans:N0} Fans{ftPart}",
-                10.5f,
-                rewColor,
-                FontWeight.Bold,
-                TextAlignmentOptions.MidlineRight);
-
-            // Subtitle line 2 (when modifiers apply)
-            if (gig.Modifiers.Count > 0 || gig.MinAverageStars > 0f || gig.MinAveragePercent > 0f)
-            {
-                TourUiTheme.CreateText(
-                    item,
-                    TourCatalog.FormatModifierSummary(gig),
-                    10f,
-                    gig.IsWager ? TourUiTheme.Hex("#FCA5A5") : TourUiTheme.Hex("#FDBA74"),
-                    FontWeight.SemiBold);
-            }
-
-            int capturedIdx = rowIndex;
-            TourUiTheme.MakeInteractive(item, () =>
-            {
-                if (_selectedGigIndex != capturedIdx)
-                {
-                    _selectedGigIndex = capturedIdx;
-                    _selectedGigId = gig.Id;
-                    _isSongPickerOpen = false;
-                    RefreshGigListFocus();
-                    RebuildDetailPane();
-                }
-            });
-
-            return new GigListRow
-            {
-                Gig = gig,
-                Root = item,
-                FocusRing = focusRing,
-            };
+            if (_rollCache.TryGetValue(gig.Id, out var cached)) return cached;
+
+            var slots = TourSessionManager.RollSlotsForGig(gig, out var byHash);
+            var created = new CachedGigRoll { Slots = slots, SongsByHash = byHash };
+            _rollCache[gig.Id] = created;
+            return created;
         }
 
         private TourGigReadiness EvaluateCachedOrLiveReadiness(TourGigDefinition gig)
@@ -1227,913 +955,237 @@ namespace YARG.Tour.UI
             return TourSlotMatcher.EvaluateGigReadiness(gig, _playablePool, _fullPool);
         }
 
-        private static void AddReadinessPill(Transform parent, TourGigReadiness readiness, int slotCount)
+        private void OpenSongPickerForBestSlot()
         {
-            int total = Math.Max(slotCount, readiness.TotalSlots);
-            if (readiness.IsFullyReady)
+            var gig = CurrentGig;
+            if (gig == null) return;
+
+            var roll = GetOrCreateRoll(gig);
+            int target = roll.Slots.FindIndex(s => s.AssignedSong == null);
+            if (target < 0) target = roll.Slots.FindIndex(s => s.Rule.Kind == GigSlotKind.PlayerChoice);
+            if (target < 0) target = 0;
+
+            OpenSongPickerForSlot(target);
+        }
+
+        private void OpenSongPickerForSlot(int slotIndex)
+        {
+            var gig = CurrentGig;
+            if (gig == null || gig.Slots.Count == 0) return;
+
+            _pickerSlotIndex = Mathf.Clamp(slotIndex, 0, gig.Slots.Count - 1);
+            _isSongPickerOpen = true;
+            BindRightStage();
+            BindFooter();
+        }
+
+        private void ConfirmPickerSongSelection()
+        {
+            var gig = CurrentGig;
+            if (gig == null || _pickerCandidates.Count == 0) return;
+
+            int idx = Mathf.Clamp(_pickerSpine.FocusedIndex, 0, _pickerCandidates.Count - 1);
+            var chosen = _pickerCandidates[idx];
+            var roll = GetOrCreateRoll(gig);
+            if (_pickerSlotIndex < 0 || _pickerSlotIndex >= roll.Slots.Count) return;
+
+            var slot = roll.Slots[_pickerSlotIndex];
+            slot.AssignedSong = chosen;
+            if (slot.Rule.Kind != GigSlotKind.PlayerChoice)
             {
-                TourUiTheme.CreatePill(
-                    parent,
-                    $"READY {total}/{total}",
-                    TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.15f),
-                    TourUiTheme.Hex("#4ADE80"),
-                    TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.32f),
-                    8.5f, 6, 2, 5);
+                slot.IsSubstituted = true;
             }
-            else if (readiness.MissingRequired > 0)
+            slot.IsMissingRequiredSong = false;
+            slot.InstalledButUnplayableForBand = false;
+
+            if (_pickerSongsByHash.TryGetValue(chosen.SongHash, out var entry))
             {
-                TourUiTheme.CreatePill(
-                    parent,
-                    $"{readiness.MissingRequired} MISSING",
-                    TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.18f),
-                    TourUiTheme.Hex("#FCA5A5"),
-                    TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.38f),
-                    8.5f, 6, 2, 5);
+                roll.SongsByHash[chosen.SongHash] = entry;
+            }
+            else if (_playableByHash.TryGetValue(chosen.SongHash, out var fb))
+            {
+                roll.SongsByHash[chosen.SongHash] = fb;
+            }
+
+            ToastManager.ToastSuccess($"Slot {_pickerSlotIndex + 1:00}: {chosen.Name} — {chosen.Artist}");
+
+            int nextUnresolved = roll.Slots.FindIndex(s => s.AssignedSong == null);
+            if (nextUnresolved >= 0 && nextUnresolved != _pickerSlotIndex)
+            {
+                _pickerSlotIndex = nextUnresolved;
+                BindSongPicker();
             }
             else
             {
-                TourUiTheme.CreatePill(
-                    parent,
-                    $"SWITCH {readiness.InstalledPlayable}/{Math.Max(1, readiness.RequiredSlots)}",
-                    TourUiTheme.WithAlpha(TourUiTheme.Amber, 0.18f),
-                    TourUiTheme.Hex("#FDBA74"),
-                    TourUiTheme.WithAlpha(TourUiTheme.Amber, 0.38f),
-                    8.5f, 6, 2, 5);
+                _isSongPickerOpen = false;
+                RefreshScreen();
             }
         }
 
-        private void RefreshGigListFocus()
+        private void AutoSubstituteUnresolvedForCurrentGig()
         {
-            for (int i = 0; i < _gigRows.Count; i++)
+            var gig = CurrentGig;
+            if (gig == null) return;
+
+            var roll = GetOrCreateRoll(gig);
+            int filled = TourSessionManager.AutoSubstituteUnresolvedSlots(roll.Slots, roll.SongsByHash);
+            if (filled > 0)
             {
-                bool selected = i == _selectedGigIndex;
-                if (_gigRows[i].FocusRing != null)
+                ToastManager.ToastSuccess($"Auto-substituted {filled} slot(s) from your non-stock library.");
+                _isSongPickerOpen = false;
+                RefreshScreen();
+            }
+            else
+            {
+                ToastManager.ToastWarning("No playable non-stock substitutes available for current seated instruments.");
+            }
+        }
+
+        private void AutoSubstituteAndTryStart()
+        {
+            var gig = CurrentGig;
+            if (gig == null) return;
+
+            var roll = GetOrCreateRoll(gig);
+            int filled = TourSessionManager.AutoSubstituteUnresolvedSlots(roll.Slots, roll.SongsByHash);
+            if (filled > 0)
+            {
+                RefreshScreen();
+                if (roll.Slots.All(s => s.AssignedSong != null))
                 {
-                    _gigRows[i].FocusRing.SetActive(selected);
+                    TryStartCurrentGig();
+                    return;
                 }
             }
 
-            if (_selectedGigIndex >= 0 && _selectedGigIndex < _gigRows.Count)
-            {
-                TourUiTheme.ScrollIntoView(_gigListScroll, _gigRows[_selectedGigIndex].Root);
-            }
+            OpenSongPickerForBestSlot();
         }
 
-        private void RebuildDetailPane()
+        private void TryStartCurrentGig()
         {
-            if (_detailHost == null)
-            {
-                return;
-            }
-
-            _detailHost.DestroyChildren();
-            _pickerRows.Clear();
-            _pickerScroll = null;
-
-            var band = AccountContainer.GetActiveBand();
+            var band = CouchSessionService.GetActiveBand();
             var gig = CurrentGig;
-            if (band == null || gig == null)
+            if (band == null)
             {
-                TourUiTheme.CreateText(_detailHost, "No gig selected.", 16f, TourUiTheme.TextSecondary, FontWeight.Medium, TextAlignmentOptions.Center);
+                OpenBandSelect();
                 return;
             }
 
-            if (_isSongPickerOpen)
-            {
-                BuildInlineSongPickerPane(_detailHost, gig);
-                return;
-            }
+            if (gig == null) return;
 
-            string dot = TourUiTheme.MidDot();
-            string star = TourUiTheme.StarGlyph();
-            var roll = GetOrCreateRoll(gig);
-            bool unlocked = band.CurrentEra >= gig.RequiredEra;
-            bool cleared = AccountContainer.GetPassedGigIds(band.Id).Contains(gig.Id);
-
-            // 1. Detail Hero Header (fixed compact height)
-            var hero = TourUiTheme.CreatePanel(_detailHost, "DetailHero", TourUiTheme.Hex("#111D30", 0.96f), radius: 0);
-            TourUiTheme.SetLayout(hero, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddVLayout(hero, spacing: 5f, padding: new RectOffset(22, 22, 13, 12));
-
-            var kickerRow = TourUiTheme.CreateChild(hero, "KickerRow");
-            TourUiTheme.SetLayout(kickerRow, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddHLayout(kickerRow, spacing: 6f, align: TextAnchor.MiddleLeft);
-
-            var (_, campBg, campTxt, campBorder) = TourUiTheme.GetCampaignTagStyle(gig.CampaignId, isWager: gig.IsWager);
-            TourUiTheme.CreatePill(kickerRow, gig.CampaignName.ToUpperInvariant(), campBg, campTxt, campBorder, 9f, 7, 3, 4);
-
-            if (gig.IsWager)
-            {
-                TourUiTheme.CreatePill(
-                    kickerRow,
-                    $"WAGER BUY-IN ${gig.WagerBuyIn:N0}",
-                    TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.22f),
-                    TourUiTheme.Hex("#FCA5A5"),
-                    TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.45f),
-                    9f, 7, 3, 5);
-            }
-            else if (gig.IsHeadliner)
-            {
-                TourUiTheme.CreatePill(
-                    kickerRow,
-                    $"HEADLINER {dot} {gig.BandFormat.ToUpperInvariant()}",
-                    TourUiTheme.WithAlpha(TourUiTheme.Gold, 0.18f),
-                    TourUiTheme.Gold,
-                    TourUiTheme.WithAlpha(TourUiTheme.Gold, 0.38f),
-                    9f, 7, 3, 5);
-            }
-            else
-            {
-                TourUiTheme.CreatePill(
-                    kickerRow,
-                    gig.BandFormat.ToUpperInvariant(),
-                    new Color(1f, 1f, 1f, 0.06f),
-                    TourUiTheme.Hex("#CBD5E1"),
-                    TourUiTheme.BorderSubtle,
-                    9f, 7, 3, 5);
-            }
-
-            TourUiTheme.CreatePill(
-                kickerRow,
-                $"ERA {gig.RequiredEra}",
-                TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.14f),
-                TourUiTheme.Cyan,
-                TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.35f),
-                9f, 7, 3, 9);
-
-            if (cleared)
-            {
-                TourUiTheme.CreatePill(
-                    kickerRow,
-                    "CLEARED",
-                    TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.18f),
-                    TourUiTheme.Emerald,
-                    TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.38f),
-                    9f, 7, 3, 5);
-            }
-
-            TourUiTheme.CreateSpacer(kickerRow, flexW: true);
-
-            var campaignGigs = TourSessionManager.TourCatalog.GetGigsForCampaign(gig.CampaignId);
-            int posInCampaign = campaignGigs.FindIndex(g => g.Id == gig.Id) + 1;
-            string gigIndexText = posInCampaign > 0 && campaignGigs.Count > 0
-                ? $"GIG {posInCampaign} OF {campaignGigs.Count} {dot} {gig.Slots.Count} SONGS (~{gig.Slots.Count * 4} MIN)"
-                : $"{gig.Slots.Count} SONGS (~{gig.Slots.Count * 4} MIN)";
-            TourUiTheme.CreateText(kickerRow, gigIndexText, 10.5f, TourUiTheme.TextSecondary, FontWeight.Bold, TextAlignmentOptions.MidlineRight);
-
-            TourUiTheme.CreateText(hero, gig.Name, 31f, TourUiTheme.TextPrimary, FontWeight.Heavy, uppercase: true);
-            TourUiTheme.CreateText(
-                hero,
-                $"Venue: <color=#E2E8F0><b>{gig.VenueName}</b></color> {dot} {gig.Description}",
-                12f,
-                TourUiTheme.TextSecondary,
-                FontWeight.Medium);
-
-            AddHorizontalDivider(_detailHost);
-
-            // 2. Modifiers & Clear Rewards Grid (generous height so reward boxes never squeeze text)
-            var metaGrid = TourUiTheme.CreatePanel(_detailHost, "MetaGrid", TourUiTheme.Hex("#0B101B", 0.50f), radius: 0);
-            TourUiTheme.SetLayout(metaGrid, height: 84f, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddHLayout(metaGrid, spacing: 14f, padding: new RectOffset(22, 22, 10, 10), align: TextAnchor.MiddleLeft);
-
-            var modCol = TourUiTheme.CreateChild(metaGrid, "ModifiersCol");
-            TourUiTheme.SetLayout(modCol, flexW: 1.35f, flexH: 0f);
-            TourUiTheme.AddVLayout(modCol, spacing: 6f);
-
-            var modTitle = TourUiTheme.CreateText(modCol, "CONTRACT CONDITIONS & MODIFIERS", 9f, TourUiTheme.TextMuted, FontWeight.Bold, uppercase: true);
-            modTitle.characterSpacing = 2.5f;
-
-            var modChips = TourUiTheme.CreateChild(modCol, "ModChips");
-            TourUiTheme.SetLayout(modChips, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddHLayout(modChips, spacing: 6f, align: TextAnchor.MiddleLeft);
-
-            PopulateModifierChips(modChips, gig, star, dot);
-
-            var rewCol = TourUiTheme.CreateChild(metaGrid, "RewardsCol");
-            TourUiTheme.SetLayout(rewCol, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddVLayout(rewCol, spacing: 5f);
-
-            var rewTitle = TourUiTheme.CreateText(rewCol, "CLEAR REWARDS (PER ACCOUNT)", 9f, TourUiTheme.TextMuted, FontWeight.Bold, uppercase: true);
-            rewTitle.characterSpacing = 2.5f;
-
-            var rewBoxes = TourUiTheme.CreateChild(rewCol, "RewardBoxes");
-            TourUiTheme.SetLayout(rewBoxes, height: 46f, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddHLayout(rewBoxes, spacing: 8f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
-
-            BuildRewardBox(rewBoxes, $"+${gig.BonusCash:N0}", "BONUS CASH", TourUiTheme.Emerald);
-            BuildRewardBox(rewBoxes, $"+{gig.BonusFans:N0}", "BAND FANS", TourUiTheme.Cyan);
-            BuildRewardBox(
-                rewBoxes,
-                gig.ForgeTokenReward > 0 ? $"+{gig.ForgeTokenReward} FT" : "0 FT",
-                "FORGE TOKEN",
-                gig.ForgeTokenReward > 0 ? TourUiTheme.Gold : TourUiTheme.TextMuted);
-
-            AddHorizontalDivider(_detailHost);
-
-            // 3. Curated Setlist Section (flex height 1 — gets ALL remaining vertical space!)
-            var setlistWrap = TourUiTheme.CreateChild(_detailHost, "SetlistWrap");
-            TourUiTheme.SetLayout(setlistWrap, flexW: 1f, flexH: 1f, minH: 0f);
-            TourUiTheme.AddVLayout(setlistWrap, spacing: 7f, padding: new RectOffset(22, 22, 11, 9));
-
-            int installedCount = roll.Slots.Count(s => s.AssignedSong != null && !s.IsSubstituted);
-            int subbedCount = roll.Slots.Count(s => s.AssignedSong != null && s.IsSubstituted);
-            int switchCount = roll.Slots.Count(s => s.AssignedSong == null && s.InstalledButUnplayableForBand);
-            int missingCount = roll.Slots.Count(s => s.AssignedSong == null && !s.InstalledButUnplayableForBand);
-            int unresolvedTotal = switchCount + missingCount;
-
-            var slHead = TourUiTheme.CreateChild(setlistWrap, "SetlistHeader");
-            TourUiTheme.SetLayout(slHead, height: 20f, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddHLayout(slHead, align: TextAnchor.MiddleLeft);
-
-            string setHeading = gig.IsWager
-                ? $"DYNAMIC CONTRACT SETLIST {dot} CLASSIC & LIBRARY TRACKS"
-                : $"REQUIRED SETLIST {dot} {gig.CampaignName.ToUpperInvariant()}";
-            var slTitle = TourUiTheme.CreateText(slHead, setHeading, 13.5f, TourUiTheme.TextSecondary, FontWeight.Bold, uppercase: true);
-            slTitle.characterSpacing = 2f;
-            TourUiTheme.SetLayout(slTitle, flexW: 1f, flexH: 0f);
-
-            var legendParts = new List<string>();
-            if (installedCount > 0) legendParts.Add($"<color=#22C55E>{installedCount} INSTALLED</color>");
-            if (subbedCount > 0) legendParts.Add($"<color=#00D3FF>{subbedCount} SUBSTITUTED</color>");
-            if (switchCount > 0) legendParts.Add($"<color=#FDBA74>{switchCount} SWITCH INST</color>");
-            if (missingCount > 0) legendParts.Add($"<color=#FCA5A5>{missingCount} MISSING</color>");
-            TourUiTheme.CreateText(slHead, string.Join($" {dot} ", legendParts), 10f, TourUiTheme.TextMuted, FontWeight.Bold, TextAlignmentOptions.MidlineRight);
-
-            var slotsScroll = TourUiTheme.CreateVerticalScrollView(setlistWrap, "SetlistScroll", spacing: 6f);
-            for (int i = 0; i < roll.Slots.Count; i++)
-            {
-                BuildSetlistSongRow(slotsScroll.content, gig, roll.Slots[i], i, dot);
-            }
-
-            if (!unlocked)
+            if (band.CurrentEra < gig.RequiredEra)
             {
                 long reqFans = GetRequiredFansForEra(gig.RequiredEra);
-                BuildCalloutBanner(
-                    setlistWrap,
-                    $"<b>Era {gig.RequiredEra} Locked:</b> Reach <b>{reqFans:N0} Band Fans</b> (currently {band.TotalFans:N0}) to unlock this venue tier.",
-                    "ERA LOCKED",
-                    TourUiTheme.Amber);
-            }
-            else if (unresolvedTotal > 0)
-            {
-                BuildCalloutBanner(
-                    setlistWrap,
-                    "<b>Readiness Check:</b> Adjust seated instruments or click <b>SWAP ALT</b> / <b>Auto-Sub Unplayable</b> to substitute any playable non-stock song.",
-                    "NON-STOCK MATCHER",
-                    TourUiTheme.Amber);
+                ToastManager.ToastWarning($"Locked until Era {gig.RequiredEra} ({reqFans:N0} Band Fans — currently {band.TotalFans:N0}).");
+                return;
             }
 
-            // 4. Primary Action Bar (64px pinned at bottom of Detail Pane)
-            BuildPrimaryActionBar(_detailHost, band, gig, roll, unlocked, unresolvedTotal, dot);
-        }
-
-        private static void PopulateModifierChips(Transform parent, TourGigDefinition gig, string star, string dot)
-        {
-            bool any = false;
+            var payerId = CouchSessionService.GetActiveAccountId();
+            var payer = AccountContainer.GetAccount(payerId);
             if (gig.IsWager && gig.WagerBuyIn > 0)
             {
-                TourUiTheme.CreatePill(
-                    parent,
-                    $"Buy-In ${gig.WagerBuyIn:N0} Upfront",
-                    TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.16f),
-                    TourUiTheme.Hex("#FCA5A5"),
-                    TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.42f),
-                    10.5f, 9, 4, 6);
-                any = true;
-            }
-
-            foreach (var mod in gig.Modifiers)
-            {
-                any = true;
-                switch (mod)
-                {
-                    case GigModifierKind.LabelScout:
-                        string scout = gig.MinAverageStars > 0f
-                            ? $"Label Scout {dot} {gig.MinAverageStars:0.0}{star} Avg"
-                            : "Label Scout";
-                        TourUiTheme.CreatePill(parent, scout, TourUiTheme.WithAlpha(TourUiTheme.Gold, 0.12f), TourUiTheme.Hex("#FDE047"), TourUiTheme.WithAlpha(TourUiTheme.Gold, 0.36f), 10.5f, 9, 4, 6);
-                        break;
-                    case GigModifierKind.RowdyCrowd:
-                        TourUiTheme.CreatePill(parent, $"Rowdy Crowd {dot} 1.5x Drain", TourUiTheme.WithAlpha(TourUiTheme.Amber, 0.13f), TourUiTheme.Hex("#FDBA74"), TourUiTheme.WithAlpha(TourUiTheme.Amber, 0.36f), 10.5f, 9, 4, 6);
-                        break;
-                    case GigModifierKind.NoSafetyNet:
-                        TourUiTheme.CreatePill(parent, $"No Safety Net {dot} Fail ON", TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.15f), TourUiTheme.Hex("#FCA5A5"), TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.42f), 10.5f, 9, 4, 6);
-                        break;
-                    case GigModifierKind.AccuracyGate:
-                        string acc = gig.MinAveragePercent > 0f
-                            ? $"Accuracy Gate {dot} {Mathf.RoundToInt(gig.MinAveragePercent * 100f)}%"
-                            : "Accuracy Gate";
-                        TourUiTheme.CreatePill(parent, acc, TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.14f), TourUiTheme.Emerald, TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.36f), 10.5f, 9, 4, 6);
-                        break;
-                    case GigModifierKind.BlindBonus:
-                        TourUiTheme.CreatePill(parent, $"Blind Audition {dot} +50%", TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.14f), TourUiTheme.Cyan, TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.36f), 10.5f, 9, 4, 6);
-                        break;
-                }
-            }
-
-            if (!any)
-            {
-                TourUiTheme.CreatePill(
-                    parent,
-                    $"Standard Tour Rules {dot} Complete Full Setlist",
-                    new Color(1f, 1f, 1f, 0.05f),
-                    TourUiTheme.TextLight,
-                    TourUiTheme.BorderSubtle,
-                    10.5f, 9, 4, 6,
-                    FontWeight.SemiBold);
-            }
-        }
-
-        private static void BuildRewardBox(Transform parent, string value, string label, Color valueColor)
-        {
-            var box = TourUiTheme.CreatePanel(parent, $"RBox_{label}", TourUiTheme.Hex("#161E2E", 0.94f), radius: 8, borderColor: TourUiTheme.BorderSubtle);
-            TourUiTheme.SetLayout(box, flexW: 1f, flexH: 1f);
-            TourUiTheme.AddVLayout(box, spacing: 1f, padding: new RectOffset(10, 10, 5, 5), align: TextAnchor.MiddleLeft);
-
-            var v = TourUiTheme.CreateText(box, value, 14f, valueColor, FontWeight.Bold);
-            TourUiTheme.SetLayout(v, height: 19f, flexW: 1f, flexH: 0f);
-            var l = TourUiTheme.CreateText(box, label, 8.5f, TourUiTheme.TextMuted, FontWeight.Bold, uppercase: true);
-            TourUiTheme.SetLayout(l, height: 13f, flexW: 1f, flexH: 0f);
-        }
-
-        private void BuildSetlistSongRow(
-            RectTransform parent,
-            TourGigDefinition gig,
-            RolledGigSlot slot,
-            int slotIndex,
-            string dot)
-        {
-            bool isInstalled = slot.AssignedSong != null && !slot.IsSubstituted;
-            bool isSubstituted = slot.AssignedSong != null && slot.IsSubstituted;
-            bool isSwitchInst = slot.AssignedSong == null && slot.InstalledButUnplayableForBand;
-            bool isMissing = slot.AssignedSong == null && !slot.InstalledButUnplayableForBand;
-            bool isChoice = slot.Rule.Kind == GigSlotKind.PlayerChoice;
-
-            Color rowFill = isMissing
-                ? TourUiTheme.Hex("#2D1418", 0.50f)
-                : isSwitchInst
-                    ? TourUiTheme.Hex("#2E1D0E", 0.46f)
-                    : isChoice || isSubstituted
-                        ? TourUiTheme.Hex("#122234", 0.62f)
-                        : TourUiTheme.Hex("#0B101B", 0.78f);
-            Color rowBorder = isMissing
-                ? TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.38f)
-                : isSwitchInst
-                    ? TourUiTheme.WithAlpha(TourUiTheme.Amber, 0.40f)
-                    : isChoice || isSubstituted
-                        ? TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.30f)
-                        : TourUiTheme.BorderSubtle;
-
-            var row = TourUiTheme.CreatePanel(parent, $"SongSlot_{slotIndex + 1}", rowFill, radius: 9, borderColor: rowBorder);
-            TourUiTheme.SetLayout(row, height: 54f, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddHLayout(row, spacing: 9f, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleLeft);
-
-            Color idxColor = isMissing ? TourUiTheme.Hex("#FCA5A5") : isSwitchInst ? TourUiTheme.Hex("#FDBA74") : isChoice ? TourUiTheme.Cyan : TourUiTheme.TextMuted;
-            var idxTxt = TourUiTheme.CreateText(row, $"{slotIndex + 1:00}", 12f, idxColor, FontWeight.Bold, TextAlignmentOptions.Center);
-            TourUiTheme.SetLayout(idxTxt, width: 24f, flexW: 0f, flexH: 0f);
-
-            string sourceHint = slot.IsSubstituted
-                ? (slot.AssignedSong?.Source ?? "CUSTOM")
-                : (!string.IsNullOrWhiteSpace(slot.Rule.RequiredSourceHint) ? slot.Rule.RequiredSourceHint! : slot.AssignedSong?.Source ?? gig.CampaignId);
-            var (srcTag, srcBg, srcTxt, srcBorder) = isChoice
-                ? ("CHOICE", TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.18f), TourUiTheme.Cyan, TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.42f))
-                : isSubstituted
-                    ? ("SUB", TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.18f), TourUiTheme.Cyan, TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.42f))
-                    : TourUiTheme.GetCampaignTagStyle(gig.CampaignId, sourceHint, isWager: false);
-
-            var srcPill = TourUiTheme.CreatePill(row, srcTag, srcBg, srcTxt, srcBorder, 9.5f, 6, 3, 5);
-            TourUiTheme.SetLayout(srcPill, width: 52f, height: 22f, flexW: 0f, flexH: 0f);
-
-            var mainCol = TourUiTheme.CreateChild(row, "SongMain");
-            TourUiTheme.SetLayout(mainCol, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddVLayout(mainCol, spacing: 2f, align: TextAnchor.MiddleLeft);
-
-            string songTitle;
-            string songSub;
-            if (slot.AssignedSong != null)
-            {
-                songTitle = slot.AssignedSong.Name;
-                string yearPart = slot.AssignedSong.Year > 0 ? $" {dot} {slot.AssignedSong.Year}" : string.Empty;
-                string genrePart = !string.IsNullOrWhiteSpace(slot.AssignedSong.Genre) ? $" {dot} {slot.AssignedSong.Genre}" : string.Empty;
-                string subNote = slot.IsSubstituted && !string.IsNullOrWhiteSpace(slot.Rule.RequiredTitle)
-                    ? $" (Sub for {slot.Rule.RequiredTitle})"
-                    : string.Empty;
-                songSub = $"{slot.AssignedSong.Artist} {dot} {slot.Rule.Label}{yearPart}{genrePart}{subNote}";
-            }
-            else if (slot.Rule.Kind == GigSlotKind.RequiredSong)
-            {
-                songTitle = slot.Rule.RequiredTitle ?? "Required Track";
-                string artist = slot.Rule.RequiredArtist ?? "Classic Artist";
-                songSub = isSwitchInst
-                    ? $"{artist} {dot} Installed in library, lacks active seated instrument ({gig.BandFormat})"
-                    : $"{artist} {dot} {slot.Rule.Label} {dot} Needs {srcTag} Pack or Substitute";
-            }
-            else
-            {
-                songTitle = "No Matching Song";
-                songSub = $"{slot.Rule.Label} {dot} Click SWAP ALT to pick any song";
-            }
-
-            var st = TourUiTheme.CreateText(mainCol, songTitle, 13.5f, TourUiTheme.TextPrimary, FontWeight.Bold);
-            TourUiTheme.SetLayout(st, height: 18f, flexW: 1f, flexH: 0f);
-            var ss = TourUiTheme.CreateText(mainCol, songSub, 10.5f, TourUiTheme.TextSecondary, FontWeight.Regular);
-            TourUiTheme.SetLayout(ss, height: 15f, flexW: 1f, flexH: 0f);
-
-            // Slot Role Indicator
-            string roleText;
-            Color roleColor;
-            if (slot.AssignedSong != null && slot.AssignedSong.HasRealGuitar)
-            {
-                roleText = "Real Guitar + Band";
-                roleColor = TourUiTheme.Hex("#34D399");
-            }
-            else if (isChoice)
-            {
-                roleText = "Player's Choice";
-                roleColor = TourUiTheme.Cyan;
-            }
-            else if (slot.Rule.Kind == GigSlotKind.BlindAudition)
-            {
-                roleText = "Blind Audition (+50%)";
-                roleColor = TourUiTheme.Gold;
-            }
-            else if (isSwitchInst)
-            {
-                roleText = $"{gig.BandFormat} Chart";
-                roleColor = TourUiTheme.Hex("#FDBA74");
-            }
-            else if (isMissing)
-            {
-                roleText = "Required Slot";
-                roleColor = TourUiTheme.Hex("#FCA5A5");
-            }
-            else
-            {
-                roleText = $"{gig.BandFormat} Ready";
-                roleColor = TourUiTheme.TextMuted;
-            }
-
-            var roleLbl = TourUiTheme.CreateText(row, roleText, 9.5f, roleColor, FontWeight.Bold, TextAlignmentOptions.MidlineRight, uppercase: true);
-            TourUiTheme.SetLayout(roleLbl, width: 122f, flexW: 0f, flexH: 0f);
-
-            // Library Readiness Pill
-            if (isInstalled)
-            {
-                TourUiTheme.CreatePill(row, "INSTALLED", TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.16f), TourUiTheme.Emerald, TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.34f), 9f, 9, 4, 10);
-            }
-            else if (isSubstituted)
-            {
-                TourUiTheme.CreatePill(row, "SUBSTITUTED", TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.16f), TourUiTheme.Cyan, TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.36f), 9f, 9, 4, 10);
-            }
-            else if (isSwitchInst)
-            {
-                TourUiTheme.CreatePill(row, "SWITCH INSTRUMENTS", TourUiTheme.WithAlpha(TourUiTheme.Amber, 0.18f), TourUiTheme.Hex("#FDBA74"), TourUiTheme.WithAlpha(TourUiTheme.Amber, 0.44f), 8.5f, 8, 4, 10);
-            }
-            else
-            {
-                TourUiTheme.CreatePill(row, "MISSING", TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.20f), TourUiTheme.Hex("#FCA5A5"), TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.44f), 9f, 9, 4, 10);
-            }
-
-            // Right Action Button
-            bool lockedRequired = slot.Rule.Kind == GigSlotKind.RequiredSong && isInstalled;
-            int capturedSlot = slotIndex;
-            if (lockedRequired)
-            {
-                TourUiTheme.CreateActionButton(
-                    row,
-                    "SWAP ALT",
-                    new Color(1f, 1f, 1f, 0.04f),
-                    TourUiTheme.TextMuted,
-                    TourUiTheme.BorderSubtle,
-                    height: 28f,
-                    fontSize: 10.5f,
-                    onClick: () => OpenSongPickerForSlot(capturedSlot),
-                    padX: 10,
-                    radius: 6,
-                    uppercase: true,
-                    weight: FontWeight.Bold,
-                    fixedWidth: 84f);
-            }
-            else
-            {
-                Color btnBg = isMissing
-                    ? TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.22f)
-                    : isSwitchInst
-                        ? TourUiTheme.WithAlpha(TourUiTheme.Amber, 0.20f)
-                        : TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.16f);
-                Color btnBorder = isMissing
-                    ? TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.50f)
-                    : isSwitchInst
-                        ? TourUiTheme.WithAlpha(TourUiTheme.Amber, 0.50f)
-                        : TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.45f);
-                Color btnText = isMissing
-                    ? TourUiTheme.Hex("#FECACA")
-                    : isSwitchInst
-                        ? TourUiTheme.Hex("#FED7AA")
-                        : TourUiTheme.Cyan;
-                string btnLabel = isChoice ? "SWAP" : "SWAP ALT";
-
-                TourUiTheme.CreateActionButton(
-                    row,
-                    btnLabel,
-                    btnBg,
-                    btnText,
-                    btnBorder,
-                    height: 28f,
-                    fontSize: 11f,
-                    onClick: () => OpenSongPickerForSlot(capturedSlot),
-                    padX: 10,
-                    radius: 6,
-                    uppercase: true,
-                    weight: FontWeight.Heavy,
-                    fixedWidth: 84f);
-            }
-        }
-
-        private static void BuildCalloutBanner(Transform parent, string message, string rightTag, Color accent)
-        {
-            var banner = TourUiTheme.CreatePanel(
-                parent,
-                "CalloutBanner",
-                TourUiTheme.WithAlpha(accent, 0.09f),
-                radius: 8,
-                borderColor: TourUiTheme.WithAlpha(accent, 0.28f));
-            TourUiTheme.SetLayout(banner, height: 32f, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddHLayout(banner, spacing: 12f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
-
-            var msg = TourUiTheme.CreateText(banner, message, 11f, TourUiTheme.Hex("#FED7AA"), FontWeight.Medium);
-            TourUiTheme.SetLayout(msg, flexW: 1f, flexH: 0f);
-
-            var tag = TourUiTheme.CreateText(banner, rightTag, 9.5f, TourUiTheme.Cyan, FontWeight.Bold, TextAlignmentOptions.MidlineRight, uppercase: true);
-            tag.characterSpacing = 2f;
-        }
-
-        private void BuildPrimaryActionBar(
-            RectTransform parent,
-            BandRecord band,
-            TourGigDefinition gig,
-            CachedGigRoll roll,
-            bool unlocked,
-            int unresolvedTotal,
-            string dot)
-        {
-            AddHorizontalDivider(parent);
-
-            var bar = TourUiTheme.CreatePanel(parent, "ActionBar", TourUiTheme.Hex("#070B14", 0.90f), radius: 0);
-            TourUiTheme.SetLayout(bar, height: 64f, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddHLayout(bar, spacing: 10f, padding: new RectOffset(22, 22, 0, 0), align: TextAnchor.MiddleLeft);
-
-            bool hasDynamicSlots = roll.Slots.Any(s =>
-                s.Rule.Kind == GigSlotKind.DynamicRule || s.Rule.Kind == GigSlotKind.BlindAudition);
-
-            if (unresolvedTotal > 0)
-            {
-                TourUiTheme.CreateActionButton(
-                    bar,
-                    $"Auto-Sub Unplayable ({unresolvedTotal})",
-                    TourUiTheme.BgSurface,
-                    TourUiTheme.Hex("#FED7AA"),
-                    TourUiTheme.WithAlpha(TourUiTheme.Amber, 0.45f),
-                    height: 42f,
-                    fontSize: 12f,
-                    onClick: AutoSubstituteUnresolvedForCurrentGig,
-                    padX: 14,
-                    radius: 9,
-                    weight: FontWeight.Bold);
-            }
-            else if (hasDynamicSlots)
-            {
-                TourUiTheme.CreateActionButton(
-                    bar,
-                    roll.RerollUsed ? "Reroll Used" : "Reroll Dynamic (1 Left)",
-                    TourUiTheme.BgSurface,
-                    roll.RerollUsed ? TourUiTheme.TextMuted : TourUiTheme.Gold,
-                    TourUiTheme.BorderStrong,
-                    height: 42f,
-                    fontSize: 12f,
-                    onClick: RerollDynamicSlotsForCurrentGig,
-                    padX: 14,
-                    radius: 9,
-                    weight: FontWeight.SemiBold);
-            }
-
-            TourUiTheme.CreateActionButton(
-                bar,
-                unresolvedTotal > 0 ? "Pick Substitute Song" : "Swap Alt Song",
-                TourUiTheme.BgSurface,
-                TourUiTheme.TextPrimary,
-                TourUiTheme.BorderStrong,
-                height: 42f,
-                fontSize: 12f,
-                onClick: OpenSongPickerForBestSlot,
-                padX: 14,
-                radius: 9,
-                weight: FontWeight.SemiBold);
-
-            TourUiTheme.CreateSpacer(bar, flexW: true);
-
-            string ctaLabel;
-            Color ctaBg;
-            Color ctaText;
-            Color? ctaBorder = null;
-
-            if (!unlocked)
-            {
-                ctaLabel = $"LOCKED {dot} ERA {gig.RequiredEra} ({FormatShortNumber(GetRequiredFansForEra(gig.RequiredEra))} FANS)";
-                ctaBg = TourUiTheme.BgSurface;
-                ctaText = TourUiTheme.TextMuted;
-                ctaBorder = TourUiTheme.BorderSubtle;
-            }
-            else if (unresolvedTotal > 0)
-            {
-                ctaLabel = $"SUBSTITUTE {unresolvedTotal} SONG{(unresolvedTotal == 1 ? "" : "S")} TO START";
-                ctaBg = TourUiTheme.WithAlpha(TourUiTheme.Amber, 0.90f);
-                ctaText = TourUiTheme.CyanDarkText;
-            }
-            else if (gig.IsWager && gig.WagerBuyIn > 0)
-            {
-                var payer = AccountContainer.GetAccount(TourSessionManager.ResolvePrimarySeatedAccountId());
                 long wallet = payer?.CurrencyBalance ?? 0L;
                 if (wallet < gig.WagerBuyIn)
                 {
-                    ctaLabel = $"NEED ${gig.WagerBuyIn:N0} BUY-IN (${wallet:N0})";
-                    ctaBg = TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.22f);
-                    ctaText = TourUiTheme.Hex("#FCA5A5");
-                    ctaBorder = TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.50f);
+                    ToastManager.ToastWarning($"Need ${gig.WagerBuyIn:N0} in {payer?.DisplayName ?? "account"}'s wallet for Wager Buy-In (Current: ${wallet:N0}).");
+                    return;
+                }
+            }
+
+            var roll = GetOrCreateRoll(gig);
+            var resolvedSongs = new List<SongEntry>();
+            int unresolvedCount = 0;
+            foreach (var slot in roll.Slots)
+            {
+                if (slot.AssignedSong != null &&
+                    (roll.SongsByHash.TryGetValue(slot.AssignedSong.SongHash, out var entry) ||
+                     _playableByHash.TryGetValue(slot.AssignedSong.SongHash, out entry)))
+                {
+                    resolvedSongs.Add(entry);
                 }
                 else
                 {
-                    ctaLabel = $"PAY ${gig.WagerBuyIn:N0} & START WAGER";
-                    ctaBg = TourUiTheme.Cyan;
-                    ctaText = TourUiTheme.CyanDarkText;
-                }
-            }
-            else
-            {
-                ctaLabel = $"START GIG {dot} {roll.Slots.Count} SONGS";
-                ctaBg = TourUiTheme.Cyan;
-                ctaText = TourUiTheme.CyanDarkText;
-            }
-
-            var ctaBtn = TourUiTheme.CreateActionButton(
-                bar,
-                ctaLabel,
-                ctaBg,
-                ctaText,
-                ctaBorder,
-                height: 44f,
-                fontSize: 16.5f,
-                onClick: TryStartCurrentGig,
-                padX: 24,
-                radius: 10,
-                uppercase: true,
-                weight: FontWeight.Heavy,
-                fixedWidth: null);
-            TourUiTheme.SetLayout(ctaBtn, height: 44f, flexW: 0f, flexH: 0f, minW: 260f);
-        }
-
-        private void BuildInlineSongPickerPane(RectTransform parent, TourGigDefinition gig)
-        {
-            string dot = TourUiTheme.MidDot();
-            var roll = GetOrCreateRoll(gig);
-            _pickerSlotIndex = Mathf.Clamp(_pickerSlotIndex, 0, Math.Max(0, roll.Slots.Count - 1));
-            var targetSlot = roll.Slots[_pickerSlotIndex];
-
-            var header = TourUiTheme.CreatePanel(parent, "PickerHeader", TourUiTheme.Hex("#111D30", 0.96f), radius: 0);
-            TourUiTheme.SetLayout(header, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddVLayout(header, spacing: 8f, padding: new RectOffset(22, 22, 13, 12));
-
-            var topRow = TourUiTheme.CreateChild(header, "TopRow");
-            TourUiTheme.SetLayout(topRow, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddHLayout(topRow, spacing: 10f, align: TextAnchor.MiddleLeft);
-
-            string modeTitle = targetSlot.Rule.Kind == GigSlotKind.PlayerChoice
-                ? $"PICK PLAYER'S CHOICE SONG {dot} SLOT {_pickerSlotIndex + 1:00}"
-                : $"SUBSTITUTE LOCAL SONG {dot} SLOT {_pickerSlotIndex + 1:00}";
-            var heading = TourUiTheme.CreateText(topRow, modeTitle, 22f, TourUiTheme.TextPrimary, FontWeight.Heavy, uppercase: true);
-            TourUiTheme.SetLayout(heading, flexW: 1f, flexH: 0f);
-
-            TourUiTheme.CreateActionButton(
-                topRow,
-                $"{TourUiTheme.ArrowLeft()} Back to Setlist",
-                TourUiTheme.BgSurface,
-                TourUiTheme.TextLight,
-                TourUiTheme.BorderStrong,
-                height: 34f,
-                fontSize: 12f,
-                onClick: () =>
-                {
-                    _isSongPickerOpen = false;
-                    RebuildDetailPane();
-                },
-                padX: 12,
-                radius: 8);
-
-            var slotTabs = TourUiTheme.CreateChild(header, "SlotTabs");
-            TourUiTheme.SetLayout(slotTabs, flexW: 1f, flexH: 0f);
-            TourUiTheme.AddHLayout(slotTabs, spacing: 6f, align: TextAnchor.MiddleLeft);
-
-            for (int i = 0; i < roll.Slots.Count; i++)
-            {
-                bool activeSlot = i == _pickerSlotIndex;
-                var s = roll.Slots[i];
-                bool unresolved = s.AssignedSong == null;
-                Color chipBg = activeSlot
-                    ? TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.20f)
-                    : unresolved
-                        ? TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.14f)
-                        : new Color(1f, 1f, 1f, 0.05f);
-                Color chipBorder = activeSlot
-                    ? TourUiTheme.Cyan
-                    : unresolved
-                        ? TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.40f)
-                        : TourUiTheme.BorderSubtle;
-                Color chipTxt = activeSlot ? Color.white : unresolved ? TourUiTheme.Hex("#FCA5A5") : TourUiTheme.TextSecondary;
-
-                string slotCap = $"Slot {i + 1:00}" + (unresolved ? " (!)" : "");
-                int captured = i;
-                TourUiTheme.CreateActionButton(
-                    slotTabs,
-                    slotCap,
-                    chipBg,
-                    chipTxt,
-                    chipBorder,
-                    height: 28f,
-                    fontSize: 11f,
-                    onClick: () =>
-                    {
-                        _pickerSlotIndex = captured;
-                        _pickerSongIndex = 0;
-                        RebuildDetailPane();
-                    },
-                    padX: 11,
-                    radius: 12);
-            }
-
-            AddHorizontalDivider(parent);
-
-            var usedElsewhere = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < roll.Slots.Count; i++)
-            {
-                if (i != _pickerSlotIndex && roll.Slots[i].AssignedSong != null)
-                {
-                    usedElsewhere.Add(roll.Slots[i].AssignedSong!.SongHash);
+                    unresolvedCount++;
                 }
             }
 
-            var candidates = TourSessionManager.BuildSongCandidates(out _pickerSongsByHash)
-                .Where(c => !usedElsewhere.Contains(c.SongHash))
-                .OrderByDescending(c => c.HasRealGuitar)
-                .ThenBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
-                .Take(160)
-                .ToList();
-
-            var listBody = TourUiTheme.CreateChild(parent, "PickerBody");
-            TourUiTheme.SetLayout(listBody, flexW: 1f, flexH: 1f, minH: 0f);
-            TourUiTheme.AddVLayout(listBody, spacing: 6f, padding: new RectOffset(22, 22, 10, 10));
-
-            TourUiTheme.CreateText(
-                listBody,
-                $"SHOWING {candidates.Count} PLAYABLE NON-STOCK SONGS (UP/DOWN BROWSE {dot} GREEN ASSIGN {dot} LEFT/RIGHT SWITCH SLOT)",
-                9.5f,
-                TourUiTheme.TextMuted,
-                FontWeight.Bold);
-
-            _pickerScroll = TourUiTheme.CreateVerticalScrollView(listBody, "PickerScroll", spacing: 5f);
-
-            if (candidates.Count == 0)
+            if (unresolvedCount > 0)
             {
-                TourUiTheme.CreateText(_pickerScroll.content, "No playable songs found for your seated instruments.", 14f, TourUiTheme.TextSecondary, FontWeight.Medium);
+                ToastManager.ToastInformation($"{unresolvedCount} slot(s) need a substitute or instrument change.");
+                OpenSongPickerForBestSlot();
                 return;
             }
 
-            _pickerSongIndex = Mathf.Clamp(_pickerSongIndex, 0, candidates.Count - 1);
-
-            for (int i = 0; i < candidates.Count; i++)
+            if (resolvedSongs.Count == 0)
             {
-                var cand = candidates[i];
-                bool isCurrentAssigned = targetSlot.AssignedSong != null &&
-                    string.Equals(targetSlot.AssignedSong.SongHash, cand.SongHash, StringComparison.OrdinalIgnoreCase);
-
-                var row = TourUiTheme.CreatePanel(
-                    _pickerScroll.content,
-                    $"Pick_{i}",
-                    isCurrentAssigned ? TourUiTheme.Hex("#132820", 0.80f) : TourUiTheme.Hex("#0B101B", 0.78f),
-                    radius: 8,
-                    borderColor: isCurrentAssigned ? TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.40f) : TourUiTheme.BorderSubtle,
-                    raycastTarget: true);
-                TourUiTheme.SetLayout(row, height: 42f, flexW: 1f, flexH: 0f);
-
-                var focusRing = TourUiTheme.AddFocusRing(row, radius: 8);
-                TourUiTheme.AddHLayout(row, spacing: 10f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
-
-                if (cand.HasRealGuitar)
-                {
-                    TourUiTheme.CreatePill(row, "RG", TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.18f), TourUiTheme.Emerald, TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.38f), 9f, 6, 2, 4);
-                }
-
-                string src = string.IsNullOrWhiteSpace(cand.Source) ? "CUSTOM" : cand.Source.ToUpperInvariant();
-                if (src.Length > 7) src = src[..7];
-                TourUiTheme.CreatePill(row, src, new Color(1f, 1f, 1f, 0.06f), TourUiTheme.TextSecondary, TourUiTheme.BorderSubtle, 8.5f, 6, 2, 4);
-
-                var titleLbl = TourUiTheme.CreateText(row, $"{cand.Name}  <color=#94A3B8>— {cand.Artist}</color>", 13.5f, TourUiTheme.TextPrimary, FontWeight.Bold);
-                TourUiTheme.SetLayout(titleLbl, flexW: 1f, flexH: 0f);
-
-                if (cand.Year > 0)
-                {
-                    TourUiTheme.CreateText(row, cand.Year.ToString(), 11f, TourUiTheme.TextMuted, FontWeight.SemiBold);
-                }
-
-                TourUiTheme.CreatePill(
-                    row,
-                    isCurrentAssigned ? "CURRENT" : "ASSIGN",
-                    isCurrentAssigned ? TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.20f) : TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.16f),
-                    isCurrentAssigned ? TourUiTheme.Emerald : TourUiTheme.Cyan,
-                    null,
-                    9f, 8, 3, 5);
-
-                int capturedIdx = i;
-                TourUiTheme.MakeInteractive(
-                    row,
-                    onClick: () =>
-                    {
-                        _pickerSongIndex = capturedIdx;
-                        ConfirmPickerSongSelection();
-                    },
-                    onHover: () =>
-                    {
-                        if (_pickerSongIndex != capturedIdx)
-                        {
-                            _pickerSongIndex = capturedIdx;
-                            RefreshPickerFocus();
-                        }
-                    });
-
-                _pickerRows.Add(new PickerRow
-                {
-                    Candidate = cand,
-                    Root = row,
-                    FocusRing = focusRing,
-                });
+                ToastManager.ToastWarning("No playable songs found for your active band.");
+                return;
             }
 
-            RefreshPickerFocus();
-        }
-
-        private void RefreshPickerFocus()
-        {
-            for (int i = 0; i < _pickerRows.Count; i++)
+            if (!TourSessionManager.TryLaunchGig(band, gig, resolvedSongs, payerId, out string err))
             {
-                bool selected = i == _pickerSongIndex;
-                if (_pickerRows[i].FocusRing != null)
-                {
-                    _pickerRows[i].FocusRing.SetActive(selected);
-                }
-            }
-
-            if (_pickerSongIndex >= 0 && _pickerSongIndex < _pickerRows.Count)
-            {
-                TourUiTheme.ScrollIntoView(_pickerScroll, _pickerRows[_pickerSongIndex].Root);
+                ToastManager.ToastWarning(err);
             }
         }
 
-        private static void AddHorizontalDivider(Transform parent)
+        private void OpenBandSelect()
         {
-            var div = TourUiTheme.CreateChild(parent, "Divider");
-            TourUiTheme.SetLayout(div, height: 1f, flexW: 1f, flexH: 0f);
-            var img = div.gameObject.AddComponent<Image>();
-            img.color = TourUiTheme.BorderSubtle;
-            img.raycastTarget = false;
+            if (MenuManager.Instance != null)
+            {
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.BandSelect);
+            }
         }
 
-        private static string ShortenCampaignChipName(string fullName)
+        private void OpenAccountHub()
         {
-            if (fullName.StartsWith("Rock Band 1", StringComparison.OrdinalIgnoreCase))
-                return "Rock Band 1 — World Tour";
-            if (fullName.StartsWith("Rock Band 2", StringComparison.OrdinalIgnoreCase))
-                return "Rock Band 2 — Tour Challenge";
-            if (fullName.StartsWith("Rock Band 3", StringComparison.OrdinalIgnoreCase))
-                return "Rock Band 3 — Road Challenges";
-            if (fullName.StartsWith("Guitar Hero III", StringComparison.OrdinalIgnoreCase))
-                return "Guitar Hero III — Legends";
-            if (fullName.Contains("Wager", StringComparison.OrdinalIgnoreCase))
-                return "Promoter Wager Circuit";
-            return fullName;
+            if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing) return;
+            var acc = CouchSessionService.GetActiveAccount();
+            if (acc != null)
+            {
+                AccountDialogs.ShowAchievementsDialog(acc, onChanged: MarkDirty);
+            }
+        }
+
+        private void OpenGearShop()
+        {
+            if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing) return;
+            var acc = CouchSessionService.GetActiveAccount();
+            if (acc != null)
+            {
+                TourDialogs.ShowGearShopDialog(acc, categoryFilter: null, onChanged: MarkDirty, returnToTour: false);
+            }
+            else
+            {
+                ToastManager.ToastWarning("Create or select a Player Account first.");
+            }
+        }
+
+        private static string ShortenCampaignTabName(string name)
+        {
+            if (name.Contains("Rock Band 1", StringComparison.OrdinalIgnoreCase)) return "RB1 World Tour";
+            if (name.Contains("Rock Band 2", StringComparison.OrdinalIgnoreCase)) return "RB2 Challenge";
+            if (name.Contains("Rock Band 3", StringComparison.OrdinalIgnoreCase)) return "RB3 Road";
+            if (name.Contains("Guitar Hero", StringComparison.OrdinalIgnoreCase)) return "GH III Legends";
+            if (name.Contains("Wager", StringComparison.OrdinalIgnoreCase)) return "Wagers";
+            return name;
+        }
+
+        private static string ShortenCampaignKicker(string name)
+        {
+            if (name.Contains("Rock Band 1", StringComparison.OrdinalIgnoreCase)) return "ROCK BAND 1";
+            if (name.Contains("Rock Band 2", StringComparison.OrdinalIgnoreCase)) return "ROCK BAND 2";
+            if (name.Contains("Rock Band 3", StringComparison.OrdinalIgnoreCase)) return "ROCK BAND 3";
+            if (name.Contains("Guitar Hero", StringComparison.OrdinalIgnoreCase)) return "GUITAR HERO III";
+            if (name.Contains("Wager", StringComparison.OrdinalIgnoreCase)) return "PROMOTER WAGER CIRCUIT";
+            return name.ToUpperInvariant();
         }
 
         private static long GetRequiredFansForEra(int era) => era switch
         {
+            <= 1 => 0L,
             2 => 500L,
-            3 => 2_500L,
-            4 => 10_000L,
-            _ => 0L,
+            3 => 2500L,
+            _ => 10000L,
         };
-
-        private static string FormatShortNumber(long val)
-        {
-            if (val >= 10_000 && val % 1000 == 0) return $"{val / 1000}K";
-            if (val >= 1_000) return $"{val / 1000.0:0.#}K";
-            return val.ToString("N0");
-        }
     }
 }

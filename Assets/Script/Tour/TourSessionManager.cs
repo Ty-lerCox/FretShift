@@ -261,6 +261,104 @@ namespace YARG.Tour
             return TourSlotMatcher.RollSetlist(gig, playableCandidates, _rng, avoidPrevious, fullCandidates);
         }
 
+        /// <summary>
+        /// Returns playable non-stock song candidates suitable for substituting into a specific gig slot,
+        /// excluding songs already assigned to other slots in the setlist.
+        /// </summary>
+        public static List<TourSongCandidate> GetSubstituteSongCandidates(
+            List<RolledGigSlot> slots,
+            int slotIndex,
+            out Dictionary<string, SongEntry> byHash,
+            int maxResults = 160)
+        {
+            var playable = BuildSongCandidates(out byHash);
+            var usedOtherHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < slots.Count; i++)
+            {
+                if (i == slotIndex) continue;
+                var assigned = slots[i].AssignedSong;
+                if (assigned != null && !string.IsNullOrWhiteSpace(assigned.SongHash))
+                {
+                    usedOtherHashes.Add(assigned.SongHash);
+                }
+            }
+
+            string sourceHint = slotIndex >= 0 && slotIndex < slots.Count
+                ? slots[slotIndex].Rule.RequiredSourceHint ?? string.Empty
+                : string.Empty;
+
+            return playable
+                .Where(c => !usedOtherHashes.Contains(c.SongHash))
+                .OrderByDescending(c => !string.IsNullOrWhiteSpace(sourceHint) &&
+                    !string.IsNullOrWhiteSpace(c.Source) &&
+                    c.Source.IndexOf(sourceHint, StringComparison.OrdinalIgnoreCase) >= 0)
+                .ThenByDescending(c => c.HasRealGuitar)
+                .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+                .Take(Math.Max(1, maxResults))
+                .ToList();
+        }
+
+        /// <summary>
+        /// Automatically fills any unresolved (missing or switch-instrument) slots in a rolled gig
+        /// using unique playable non-stock songs from the active band's library.
+        /// </summary>
+        public static int AutoSubstituteUnresolvedSlots(
+            List<RolledGigSlot> slots,
+            Dictionary<string, SongEntry> songsByHash)
+        {
+            var playable = BuildSongCandidates(out var liveByHash);
+            if (playable.Count == 0)
+            {
+                return 0;
+            }
+
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var s in slots)
+            {
+                if (s.AssignedSong != null && !string.IsNullOrWhiteSpace(s.AssignedSong.SongHash))
+                {
+                    used.Add(s.AssignedSong.SongHash);
+                }
+            }
+
+            int filled = 0;
+            for (int i = 0; i < slots.Count; i++)
+            {
+                var slot = slots[i];
+                if (slot.AssignedSong != null) continue;
+
+                string hint = slot.Rule.RequiredSourceHint ?? string.Empty;
+                var pick = playable
+                    .Where(c => !used.Contains(c.SongHash))
+                    .OrderByDescending(c => !string.IsNullOrWhiteSpace(hint) &&
+                        !string.IsNullOrWhiteSpace(c.Source) &&
+                        c.Source.IndexOf(hint, StringComparison.OrdinalIgnoreCase) >= 0)
+                    .ThenByDescending(c => c.HasRealGuitar)
+                    .ThenBy(_ => _rng.Next())
+                    .FirstOrDefault();
+
+                if (pick == null) break;
+
+                used.Add(pick.SongHash);
+                slot.AssignedSong = pick;
+                if (slot.Rule.Kind != GigSlotKind.PlayerChoice)
+                {
+                    slot.IsSubstituted = true;
+                }
+                slot.IsMissingRequiredSong = false;
+                slot.InstalledButUnplayableForBand = false;
+
+                if (liveByHash.TryGetValue(pick.SongHash, out var entry))
+                {
+                    songsByHash[pick.SongHash] = entry;
+                }
+
+                filled++;
+            }
+
+            return filled;
+        }
+
         public static bool TryLaunchGig(
             BandRecord band,
             TourGigDefinition gig,
