@@ -32,7 +32,7 @@ namespace YARG.Audio.BASS
         private readonly BassOutputFactory _outputFactory;
         private readonly BassRuntime       _runtime;
         private readonly BassSampleLoader  _sampleLoader;
-        private          BassOutput?       _output;
+        private          volatile BassOutput? _output;
 
         public BassAudioManager()
         {
@@ -130,8 +130,11 @@ namespace YARG.Audio.BASS
             return stream;
         }
 
-        protected override List<InputDeviceInfo> GetAllInputDevices() =>
-            _output == null ? new List<InputDeviceInfo>() : new List<InputDeviceInfo>(_output.GetInputs());
+        protected override List<InputDeviceInfo> GetAllInputDevices()
+        {
+            var output = _output;
+            return output == null ? new List<InputDeviceInfo>() : new List<InputDeviceInfo>(output.GetInputs());
+        }
 
         protected override MicDevice? CreateInputDevice(InputDeviceInfo device) => _output?.CreateInput(device);
 
@@ -209,9 +212,10 @@ namespace YARG.Audio.BASS
 
         protected override void DisposeUnmanagedResources()
         {
-            _router.Dispose();
-            _output?.Dispose();
+            var output = _output;
             _output = null;
+            _router.Dispose();
+            output?.Dispose();
             _outputFactory.Dispose();
             _runtime.Dispose();
         }

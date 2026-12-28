@@ -54,6 +54,20 @@ namespace YARG.Venue.Instruments
         }
 
         /// <summary>
+        /// Whether a custom instrument preference is currently configured for <paramref name="role"/>.
+        /// </summary>
+        public bool HasConfiguredInstrument(VenueCharacter.CharacterType role)
+        {
+            if (role is VenueCharacter.CharacterType.Drums or VenueCharacter.CharacterType.Keys)
+            {
+                return false;
+            }
+
+            return ResolvePreference(role) is { Source: not CustomInstrumentSource.None } info
+                && !string.IsNullOrEmpty(info.Identifier);
+        }
+
+        /// <summary>
         /// Returns the custom instrument that applies to <paramref name="role"/>, or null when nothing custom applies
         /// (the caller then falls back to the default instrument). Never throws.
         /// </summary>

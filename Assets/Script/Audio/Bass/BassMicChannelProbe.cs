@@ -27,6 +27,7 @@ namespace YARG.Audio.BASS
         private readonly ManualResetEventSlim _frameReceived = new(false);
         private readonly int                  _reportedChannelCount;
         private          short[]              _latestFrame = Array.Empty<short>();
+        private          bool                 _receivedAnyFrame;
 
         private BassMicChannelProbe(int reportedChannelCount)
         {
@@ -73,6 +74,12 @@ namespace YARG.Audio.BASS
 
                     if (detectedChannelCount == 0)
                     {
+                        // Stream opened and delivered purely digital-zero frames (muted/virtual input).
+                        // Retrying additional sample rates/channel counts will only time out identically.
+                        if (probe._receivedAnyFrame)
+                        {
+                            break;
+                        }
                         continue;
                     }
 
@@ -149,6 +156,7 @@ namespace YARG.Audio.BASS
             {
                 var samples = new Span<short>((short*) buffer, length / sizeof(short));
                 _latestFrame = samples.ToArray();
+                _receivedAnyFrame = true;
                 _frameReceived.Set();
             }
 

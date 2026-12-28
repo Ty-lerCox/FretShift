@@ -167,9 +167,11 @@ namespace YARG.Song
             ReadSources();
         }
 
-        public static void LoadSprites(LoadingContext context)
+#nullable enable
+        public static void LoadSprites(LoadingContext? context)
+#nullable disable
         {
-            context.SetLoadingText("Loading source icons...");
+            context?.SetLoadingText("Loading source icons...");
 
             _default.LoadSprite();
             foreach (var node in SongContainer.Sources)

@@ -371,9 +371,31 @@ namespace YARG.UI.Material10Ft
             scroll.horizontal = false;
             scroll.vertical = true;
             scroll.movementType = ScrollRect.MovementType.Clamped;
-            scroll.scrollSensitivity = 32f;
+            scroll.scrollSensitivity = 36f;
+
+            scrollRt.gameObject.AddComponent<ScrollWheelHoverGuard>();
 
             return scroll;
+        }
+
+        public static void StepScrollRect(ScrollRect? scroll, int direction, float pixelsPerStep = 104f)
+        {
+            if (scroll == null || scroll.viewport == null || scroll.content == null)
+            {
+                return;
+            }
+
+            float contentHeight = scroll.content.rect.height;
+            float viewportHeight = scroll.viewport.rect.height;
+            float scrollable = contentHeight - viewportHeight;
+            if (scrollable <= 1f)
+            {
+                return;
+            }
+
+            ResetHoverGuardForNewScreen();
+            float deltaNorm = (pixelsPerStep * direction) / scrollable;
+            scroll.verticalNormalizedPosition = Mathf.Clamp01(scroll.verticalNormalizedPosition - deltaNorm);
         }
 
         public static void ScrollIntoView(ScrollRect? scroll, RectTransform? item, float margin = 12f)
@@ -447,6 +469,17 @@ namespace YARG.UI.Material10Ft
         }
 
         public static void ResetHoverGuardForNewScreen() => HoverGuard.ResetForNewMenu();
+
+        private sealed class ScrollWheelHoverGuard : MonoBehaviour, IScrollHandler
+        {
+            public void OnScroll(PointerEventData eventData)
+            {
+                if (Mathf.Abs(eventData.scrollDelta.y) >= 0.01f)
+                {
+                    HoverGuard.ResetForNewMenu();
+                }
+            }
+        }
 
         private sealed class HoverGuard : MonoBehaviour, IPointerEnterHandler, IPointerMoveHandler
         {

@@ -512,6 +512,19 @@ namespace YARG.Tour.UI
             _bandSpine.MoveFocus(delta);
         }
 
+        protected override bool OnMouseWheelScroll(int direction, bool fastModifier)
+        {
+            if (_showingRecentRuns)
+            {
+                MaterialLayout.StepScrollRect(_recentRunsScroll, direction, fastModifier ? 260f : 104f);
+                return true;
+            }
+
+            MaterialLayout.ResetHoverGuardForNewScreen();
+            _bandSpine.MoveFocus(direction);
+            return true;
+        }
+
         protected override void OnFretGreen()
         {
             if (_showingRecentRuns)

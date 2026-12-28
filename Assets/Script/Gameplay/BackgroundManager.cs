@@ -1121,6 +1121,17 @@ namespace YARG.Gameplay
                 var (characterPrefab, characterInfo) = await ResolveCharacter(slotType, vocalHint, vocalGender,
                     bundlePrefabCache);
 
+                // If the player equipped a custom 3D Guitar/Bass (.yarginst) but hasn't manually assigned a
+                // custom character for that slot yet, automatically mount an Addressable humanoid character so
+                // their purchased/equipped 3D instrument appears live on stage!
+                if (characterPrefab == null &&
+                    slotType is VenueCharacter.CharacterType.Guitar or VenueCharacter.CharacterType.Bass &&
+                    _customInstrumentResolver != null &&
+                    _customInstrumentResolver.HasConfiguredInstrument(slotType))
+                {
+                    (characterPrefab, characterInfo) = await GetFallbackCharacterForCustomInstrumentAsync();
+                }
+
                 // Nothing to replace with
                 if (characterPrefab == null)
                 {
@@ -1251,6 +1262,45 @@ namespace YARG.Gameplay
             // Only a singer has a gender to fall back to
             return slotType == VenueCharacter.CharacterType.Vocals
                 ? await GetAddressableCharacter(vocalGender)
+                : (null, null);
+        }
+
+        private async UniTask<(GameObject Prefab, CustomCharacterInfo? Info)> GetFallbackCharacterForCustomInstrumentAsync()
+        {
+            if (!ContentDiscovery.CanUseRemoteContent())
+            {
+                return (null, null);
+            }
+
+            await ContentDiscovery.WaitForCatalogAsync();
+
+            var (preferred, _) = await ContentDiscovery.TryLoadAddressableAsync<GameObject>(
+                PreviewCharacterAssembly.FALLBACK_CHARACTER_ADDRESS, _handles);
+            if (preferred != null)
+            {
+                return (preferred, new CustomCharacterInfo
+                {
+                    Source = CustomCharacterSource.Addressable,
+                    Identifier = PreviewCharacterAssembly.FALLBACK_CHARACTER_ADDRESS,
+                });
+            }
+
+            var locations = await ContentDiscovery.LoadLocationsAsync("character");
+            if (locations == null || locations.Count == 0)
+            {
+                return (null, null);
+            }
+
+            var filtered = RemoveHiddenCharacters(locations);
+            if (filtered.Count == 0)
+            {
+                return (null, null);
+            }
+
+            string key = filtered[0].PrimaryKey;
+            var (fallback, _) = await ContentDiscovery.TryLoadAddressableAsync<GameObject>(key, _handles);
+            return fallback != null
+                ? (fallback, new CustomCharacterInfo { Source = CustomCharacterSource.Addressable, Identifier = key })
                 : (null, null);
         }
 

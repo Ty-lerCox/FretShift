@@ -161,11 +161,12 @@ namespace YARG.Menu.ProfileList
             MaterialLayout.ConfigureOverlayCanvas(_return10FtFloatBtnGo, sortingOrder: 112);
 
             var host = (RectTransform) _return10FtFloatBtnGo.transform;
-            var btn = new FretActionButton(height: 40f, fontSize: 15f, padX: 16);
+            var btn = new FretActionButton(height: 40f, fontSize: 15f, padX: 18);
             btn.Mount(host);
             btn.Root.anchorMin = new Vector2(1f, 1f);
             btn.Root.anchorMax = new Vector2(1f, 1f);
             btn.Root.pivot = new Vector2(1f, 1f);
+            btn.Root.sizeDelta = new Vector2(236f, 40f);
             btn.Root.anchoredPosition = new Vector2(-24f, -18f);
             btn.Bind(new FretActionButtonProps("10-FOOT OVERVIEW", FretButtonVariant.PrimaryCyan, MaterialTokens.Crimson, Show10FtOverlay));
         }

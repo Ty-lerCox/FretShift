@@ -317,6 +317,16 @@ namespace YARG.Settings.Metadata
             return (T) GetLastSelectedBasePreset(customContent);
         }
 
+        public static void SetSelectedPresetForPreview(BasePreset preset)
+        {
+            if (preset == null)
+            {
+                return;
+            }
+
+            _lastSelectedPresetOfType[preset.GetType()] = preset;
+        }
+
         public static void IgnorePathUpdate(string path, string contents)
         {
             _ignoredPathContents[path] = contents;

@@ -298,6 +298,12 @@ namespace YARG.Menu.ProfileList
         // ---- Locked 5-Fret Actions ----
 
         protected override void OnNavigateVertical(int delta) => _profileSpine.MoveFocus(delta);
+        protected override bool OnMouseWheelScroll(int direction, bool fastModifier)
+        {
+            MaterialLayout.ResetHoverGuardForNewScreen();
+            _profileSpine.MoveFocus(direction);
+            return true;
+        }
         protected override void OnFretGreen() => EnterNativeBindingEditor();
         protected override void OnFretYellow() => CycleLinkedAccount();
 

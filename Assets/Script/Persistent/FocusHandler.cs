@@ -20,6 +20,11 @@ namespace YARG
 
         private void OnApplicationFocus(bool hasFocus)
         {
+            if (SettingsManager.Settings == null)
+            {
+                return;
+            }
+
             if (!hasFocus)
             {
                 if (SettingsManager.Settings.MuteOnFocusLoss.Value && !_mutedFromFocusLoss)

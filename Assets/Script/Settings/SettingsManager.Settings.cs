@@ -638,7 +638,13 @@ namespace YARG.Settings
 
             /// <summary>Which channel to read from multi-channel Windows (WASAPI) interfaces (e.g. Scarlett Solo Input 2)</summary>
             public DropdownSetting<RealGuitarWasapiChannelMode> RealGuitarWasapiChannel { get; } =
-                new(RealGuitarWasapiChannelMode.Auto);
+                new(RealGuitarWasapiChannelMode.Auto)
+                {
+                    RealGuitarWasapiChannelMode.Auto,
+                    RealGuitarWasapiChannelMode.Channel1,
+                    RealGuitarWasapiChannelMode.Channel2,
+                    RealGuitarWasapiChannelMode.MonoSum,
+                };
 
             /// <summary>Real Guitar plays your guitar back through the speakers (off: you only hear the song)</summary>
             public ToggleSetting RealGuitarHearGuitar { get; } = new(false);
@@ -1402,9 +1408,25 @@ namespace YARG.Settings
                 }
             }
 
+            private static bool _effectsModeInitialized;
+            private static EffectsMode _lastAppliedEffectsMode;
+
             private static async UniTaskVoid EffectsModeCallback(EffectsMode mode)
             {
                 if (!IsInitialized)
+                {
+                    return;
+                }
+
+                // Skip redundant startup audio reinitialization fired by SettingsManager.LoadSettings() ForceInvokeCallback
+                if (!_effectsModeInitialized)
+                {
+                    _effectsModeInitialized = true;
+                    _lastAppliedEffectsMode = mode;
+                    return;
+                }
+
+                if (mode == _lastAppliedEffectsMode)
                 {
                     return;
                 }
@@ -1418,6 +1440,8 @@ namespace YARG.Settings
                 {
                     return;
                 }
+
+                _lastAppliedEffectsMode = mode;
 
                 BindingsContainer.ReleaseMicrophones();
                 try

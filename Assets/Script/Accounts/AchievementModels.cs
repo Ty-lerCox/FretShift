@@ -70,6 +70,7 @@ namespace YARG.Accounts
         public string ColorHex { get; set; } = "#FACC15";
         public string SourceAchievementId { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
+        public string? IconPath { get; set; }
     }
 
     public sealed class AchievementTrackSummary
