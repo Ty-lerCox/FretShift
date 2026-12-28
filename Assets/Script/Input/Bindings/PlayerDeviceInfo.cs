@@ -1,10 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Switch;
 using UnityEngine.InputSystem.Utilities;
+using YARG.Audio.BASS.Wasapi;
 using YARG.Core;
 using YARG.Core.Audio;
 using YARG.Core.Game;
@@ -22,8 +24,15 @@ namespace YARG.Input
     {
         public YargProfile Profile { get; }
 
+        private VocalBindingMigrationState _vocalBindings;
+
         private readonly List<SerializedMic> _unresolvedMics = new();
         private readonly List<MicDevice> _microphones = new();
+        private readonly HashSet<SerializedMic> _openingMics = new();
+        private int _releaseCount;
+
+        public static event Action<PlayerDeviceInfo> MicrophonesAttached;
+        public static event Action AssignedDevicesChanged;
 
         /// <summary>
         ///     The first microphone, for gameplay that only supports one at a time.
@@ -34,6 +43,7 @@ namespace YARG.Input
         ///     Every microphone assigned to this profile.
         /// </summary>
         public List<MicDevice> Microphones => _microphones;
+        public IReadOnlyList<SerializedMic> UnresolvedMicrophones => _unresolvedMics;
 
         public List<InputDevice> Controllers => _controllers;
         private bool _inputsEnabled;
@@ -41,9 +51,12 @@ namespace YARG.Input
 
         private readonly List<SerializedInputDevice> _unresolvedControllers = new();
         private readonly List<InputDevice> _controllers = new();
+        private readonly HashSet<InputDevice> _sessionControllers = new();
+        private readonly List<SerializedInputDevice> _droppedControllers = new();
         private readonly Dictionary<InputDevice, ReusableBindingSet> _selectedGameplayBindings = new();
         private readonly Dictionary<InputDevice, RuntimeBindingSet> _activeGameplayRuntimeBindings = new();
         private readonly Dictionary<InputDevice, RuntimeBindingSet> _activeMenuRuntimeBindings = new();
+        private readonly List<RuntimeBindingSet> _bindingsToUpdate = new();
         private readonly Dictionary<(GameMode mode, ControllerFamily controllerFamily), ReusableBindingSet> _preferredBindsByContext = new();
         public IEnumerable<ReusableBindingSet> AllPreferredBindingSets => _preferredBindsByContext.Values;
         public IEnumerable<ReusableBindingSet> BindingSetsInUse {
@@ -63,6 +76,7 @@ namespace YARG.Input
 
         public bool HasControllerAssigned => _controllers.Count > 0;
         public bool HasMicrophoneAssigned => _microphones.Count > 0;
+        public int MicrophoneCount => _microphones.Count + _unresolvedMics.Count;
         public bool HasNoDevices => !HasControllerAssigned && !HasMicrophoneAssigned;
 
         public event Action<InputDevice> ControllerAdded;
@@ -83,6 +97,8 @@ namespace YARG.Input
             {
                 return;
             }
+
+            _vocalBindings = serialized.VocalBindings;
 
             foreach (var device in serialized.Controllers)
             {
@@ -145,7 +161,10 @@ namespace YARG.Input
 
             foreach (var device in _controllers)
             {
-                serialized.Controllers.Add(device.Serialize());
+                if (!_sessionControllers.Contains(device))
+                {
+                    serialized.Controllers.Add(device.Serialize());
+                }
             }
 
             foreach (var device in _unresolvedControllers)
@@ -191,6 +210,12 @@ namespace YARG.Input
                 }
             }
 
+            if (Profile != null && VocalBindingMigrationState.ActiveOrigin(Profile) is { } origin)
+            {
+                _vocalBindings ??= VocalBindingMigrationState.Capture(serialized);
+                _vocalBindings.SaveActive(origin, serialized);
+            }
+            serialized.VocalBindings = _vocalBindings;
             return serialized;
         }
 
@@ -208,37 +233,260 @@ namespace YARG.Input
                     OnControllerAdded(device);
             }
 
-            ResolveMicrophones();
+            ResolveMicrophonesInBackground().Forget();
         }
+
+        internal static bool UsesIndependentMicrophones(YargProfile profile) =>
+            profile.GameMode is GameMode.Vocals or GameMode.PartyVocals;
 
         public bool ResolveMicrophones()
         {
             bool resolvedAny = false;
-
-            for (int i = _unresolvedMics.Count - 1; i >= 0; i--)
+            List<InputDeviceInfo> available = null;
+            foreach (var saved in _unresolvedMics.ToList())
             {
-                var mic = _unresolvedMics[i];
-                if (IsClaimedByAnotherPlayer(mic.Id))
+                if (!_unresolvedMics.Contains(saved) || _openingMics.Contains(saved))
                 {
-                    _unresolvedMics.RemoveAt(i);
                     continue;
                 }
 
-                var device = GlobalAudioHandler.GetInputDevice(mic.Id);
-                if (device != null)
+                var request = PlanMicOpen(saved, ref available);
+                if (request != null)
                 {
-                    _unresolvedMics.RemoveAt(i);
-                    AddMicrophone(device);
-                    resolvedAny = true;
+                    resolvedAny |= AttachOpenedMic(OpenMic(request), releasedWhileOpening: false);
                 }
             }
 
+            if (resolvedAny) GetPaneForThisProfile()?.RefreshMicrophones();
             return resolvedAny;
         }
 
-        private bool IsClaimedByAnotherPlayer(MicId id)
+        public async UniTaskVoid ResolveMicrophonesInBackground()
         {
-            return PlayerContainer.Players.Any(p => p.DeviceInfo != this && p.DeviceInfo.ContainsMicrophone(id));
+            var requests = PlanBackgroundMicOpens();
+            if (requests.Count == 0)
+            {
+                return;
+            }
+
+            int releaseCountAtStart = _releaseCount;
+            bool attachedAny = false;
+            try
+            {
+                foreach (var request in requests)
+                {
+                    var opened = await OpenMicAsync(request);
+                    await UniTask.SwitchToMainThread();
+                    bool releasedWhileOpening = _releaseCount != releaseCountAtStart;
+                    attachedAny |= AttachOpenedMic(opened, releasedWhileOpening);
+                }
+            }
+            finally
+            {
+                foreach (var request in requests)
+                {
+                    _openingMics.Remove(request.Saved);
+                }
+            }
+
+            bool releasedDuringResolve = _releaseCount != releaseCountAtStart;
+            if (releasedDuringResolve)
+            {
+                RetryIfReused();
+                return;
+            }
+
+            if (attachedAny)
+            {
+                GetPaneForThisProfile()?.RefreshMicrophones();
+                MicrophonesAttached?.Invoke(this);
+            }
+        }
+
+        private List<MicOpenRequest> PlanBackgroundMicOpens()
+        {
+            var requests = new List<MicOpenRequest>();
+            List<InputDeviceInfo> available = null;
+            foreach (var saved in _unresolvedMics)
+            {
+                if (_openingMics.Contains(saved))
+                {
+                    continue;
+                }
+
+                var request = PlanMicOpen(saved, ref available);
+                if (request != null)
+                {
+                    requests.Add(request);
+                    _openingMics.Add(saved);
+                }
+            }
+
+            return requests;
+        }
+
+        private MicOpenRequest PlanMicOpen(SerializedMic saved, ref List<InputDeviceInfo> available)
+        {
+            var binding = saved.Id;
+            if (binding.EndpointId != null)
+            {
+                var input = new InputDeviceInfo(-1, binding.BaseName, binding.Channel, binding.Channel + 1,
+                    binding.EndpointId);
+                var candidate = new MicOpenCandidate(input, unique: true);
+                return IsFreeForThisPlayer(candidate) ? new MicOpenRequest(saved, new[] { candidate }) : null;
+            }
+
+            // Adopt one free input per old name/channel binding. Leave explicitly bound endpoints reserved.
+            available ??= GlobalAudioHandler.GetAllInputDevices();
+            var candidates = new List<MicOpenCandidate>();
+            foreach (var input in available)
+            {
+                bool isReservedEndpoint = input.Id.EndpointId != null &&
+                    _unresolvedMics.Any(other => other.Id == input.Id);
+                if (!MatchesMicrophoneBinding(binding, input.Id) || HoldsInput(input) || isReservedEndpoint)
+                {
+                    continue;
+                }
+
+                bool unique = input.Id.EndpointId != null || available.Count(other => other.Id == input.Id) == 1;
+                var candidate = new MicOpenCandidate(input, unique);
+                if (IsFreeForThisPlayer(candidate))
+                {
+                    candidates.Add(candidate);
+                }
+            }
+
+            return candidates.Count > 0 ? new MicOpenRequest(saved, candidates) : null;
+        }
+
+        private static OpenedMic OpenMic(MicOpenRequest request)
+        {
+            foreach (var candidate in request.Candidates)
+            {
+                var device = GlobalAudioHandler.CreateInputDevice(candidate.Input);
+                if (device != null)
+                {
+                    return new OpenedMic(request, candidate, device);
+                }
+            }
+
+            return new OpenedMic(request, default, null);
+        }
+
+        private static async UniTask<OpenedMic> OpenMicAsync(MicOpenRequest request)
+        {
+            foreach (var candidate in request.Candidates)
+            {
+                MicDevice device;
+                try
+                {
+                    device = await GlobalAudioHandler.CreateInputDeviceAsync(candidate.Input);
+                }
+                catch (Exception exception)
+                {
+                    YargLogger.LogException(exception, $"Failed to open microphone '{candidate.Input.Name}'");
+                    continue;
+                }
+
+                if (device != null)
+                {
+                    return new OpenedMic(request, candidate, device);
+                }
+            }
+
+            return new OpenedMic(request, default, null);
+        }
+
+        private void RetryIfReused()
+        {
+            bool reused = PlayerContainer.Players.Any(player => player.DeviceInfo == this);
+            if (reused)
+            {
+                ResolveMicrophonesInBackground().Forget();
+            }
+        }
+
+        private bool AttachOpenedMic(OpenedMic opened, bool releasedWhileOpening)
+        {
+            if (opened.Device == null)
+            {
+                return false;
+            }
+
+            bool stillWanted = !releasedWhileOpening && _unresolvedMics.Contains(opened.Request.Saved);
+            if (!stillWanted || HoldsInput(opened.Candidate.Input) || !IsFreeForThisPlayer(opened.Candidate))
+            {
+                opened.Device.Dispose();
+                return false;
+            }
+
+            _unresolvedMics.Remove(opened.Request.Saved);
+            ClaimMicrophone(opened.Device, opened.Candidate.Unique);
+            AssignedDevicesChanged?.Invoke();
+            return true;
+        }
+
+        private bool HoldsInput(InputDeviceInfo input) => _microphones.Any(mic => mic.MatchesInputDevice(input));
+
+        private bool IsFreeForThisPlayer(MicOpenCandidate candidate)
+        {
+            var owner = PlayerContainer.GetMicrophoneUser(candidate.Input, candidate.Unique, out var live);
+            return live == null && (owner == null || owner.DeviceInfo == this);
+        }
+
+        private readonly struct MicOpenCandidate
+        {
+            public readonly InputDeviceInfo Input;
+            public readonly bool Unique;
+
+            public MicOpenCandidate(InputDeviceInfo input, bool unique)
+            {
+                Input = input;
+                Unique = unique;
+            }
+        }
+
+        private sealed class MicOpenRequest
+        {
+            public readonly SerializedMic Saved;
+            public readonly IReadOnlyList<MicOpenCandidate> Candidates;
+
+            public MicOpenRequest(SerializedMic saved, IReadOnlyList<MicOpenCandidate> candidates)
+            {
+                Saved = saved;
+                Candidates = candidates;
+            }
+        }
+
+        private readonly struct OpenedMic
+        {
+            public readonly MicOpenRequest Request;
+            public readonly MicOpenCandidate Candidate;
+            public readonly MicDevice Device;
+
+            public OpenedMic(MicOpenRequest request, MicOpenCandidate candidate, MicDevice device)
+            {
+                Request = request;
+                Candidate = candidate;
+                Device = device;
+            }
+        }
+
+        public bool DisconnectUnavailableMicrophones()
+        {
+            bool changed = MicrophoneConnectionRecovery.DisconnectUnavailable(_microphones, _unresolvedMics);
+            if (changed) GetPaneForThisProfile()?.RefreshMicrophones();
+            return changed;
+        }
+
+        public bool HasSavedMicrophone(MicId input) =>
+            _unresolvedMics.Any(saved => MatchesMicrophoneBinding(saved.Id, input));
+
+        private static bool MatchesMicrophoneBinding(MicId binding, MicId input)
+        {
+            var comparison = BassWasapiOutput.IsWasapiDevice(input.BaseName)
+                ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            return binding.MatchesInput(input, comparison);
         }
 
         public void ReleaseMicrophones()
@@ -304,6 +552,9 @@ namespace YARG.Input
 
         public bool AddController(InputDevice controller)
         {
+            if (IgnoredDevices.IsIgnored(controller))
+                return false;
+
             // Ignore already-added devices
             if (ContainsController(controller))
                 return false;
@@ -313,6 +564,8 @@ namespace YARG.Input
             if (index >= 0)
                 _unresolvedControllers.RemoveAt(index);
 
+            ForgetDropped(controller);
+
             // Add device to bindings
             _controllers.Add(controller);
             NotifyControllerAdded(controller);
@@ -320,13 +573,24 @@ namespace YARG.Input
             return true;
         }
 
+        public bool AddSessionController(InputDevice controller)
+        {
+            if (!AddController(controller))
+                return false;
+
+            _sessionControllers.Add(controller);
+            return true;
+        }
+
         public bool RemoveController(InputDevice controller)
         {
+            ForgetDropped(controller);
+
             // Remove without serializing
             if (!_controllers.Remove(controller))
                 return false;
 
-            _selectedGameplayBindings.Remove(controller);
+            _sessionControllers.Remove(controller);
 
             NotifyControllerRemoved(controller);
             return true;
@@ -452,6 +716,41 @@ namespace YARG.Input
             return _unresolvedControllers.FindIndex((dev) => dev.MatchesDevice(controller));
         }
 
+        private int FindDropped(InputDevice controller)
+        {
+            return _droppedControllers.FindIndex((dev) => dev.MatchesDevice(controller));
+        }
+
+        private void ForgetDropped(InputDevice controller)
+        {
+            _droppedControllers.RemoveAll((dev) => dev.MatchesDevice(controller));
+        }
+
+        public void RememberDropped(InputDevice controller)
+        {
+            if (controller == null)
+            {
+                return;
+            }
+
+            if (ContainsController(controller))
+            {
+                return;
+            }
+
+            if (MatchesController(controller))
+            {
+                return;
+            }
+
+            if (FindDropped(controller) >= 0)
+            {
+                return;
+            }
+
+            _droppedControllers.Add(controller.Serialize());
+        }
+
         public bool MatchesController(InputDevice controller)
         {
             return _unresolvedControllers.Any(dev => dev.MatchesDevice(controller));
@@ -467,10 +766,12 @@ namespace YARG.Input
             // default is null, then we do fall back to that as usual
             ReusableBindingSet GetPreferenceOrDefault(GameMode mode, ReusableBindingSet @default)
             {
-                return _preferredBindsByContext.GetValueOrDefault(
-                    (mode, ControllerFamily.Gamepad),
-                    @default ?? GetBindingSetForControllerFamily(ControllerFamily.Gamepad, mode is GameMode.Menu)
-                );
+                if (_preferredBindsByContext.TryGetValue((mode, ControllerFamily.Gamepad), out var preferred))
+                    return preferred;
+                if (mode == GameMode.PartyVocals &&
+                    _preferredBindsByContext.TryGetValue((GameMode.Vocals, ControllerFamily.Gamepad), out preferred))
+                    return preferred;
+                return @default ?? GetBindingSetForControllerFamily(ControllerFamily.Gamepad, mode is GameMode.Menu);
             }
 
             switch (bindingMode)
@@ -512,15 +813,38 @@ namespace YARG.Input
         {
             // Ignore already-added devices
             if (ContainsController(controller))
+            {
                 return;
+            }
+
+            if (IgnoredDevices.IsIgnored(controller))
+            {
+                return;
+            }
 
             // Ignore devices not registered to this profile
             int serializedIndex = FindSerializedIndex(controller);
-            if (serializedIndex < 0)
-                return;
+            int droppedIndex = FindDropped(controller);
 
-            _unresolvedControllers.RemoveAt(serializedIndex);
+            if (serializedIndex >= 0)
+            {
+                _unresolvedControllers.RemoveAt(serializedIndex);
+            }
+            else if (droppedIndex >= 0)
+            {
+                _droppedControllers.RemoveAt(droppedIndex);
+            }
+            else
+            {
+                return;
+            }
+
             _controllers.Add(controller);
+            if (serializedIndex < 0)
+            {
+                _sessionControllers.Add(controller);
+            }
+
             NotifyControllerAdded(controller);
         }
 
@@ -530,18 +854,26 @@ namespace YARG.Input
             if (!ContainsController(controller))
                 return;
 
-            // Ensure devices aren't serialized twice
-            int serializedIndex = FindSerializedIndex(controller);
-            if (serializedIndex >= 0)
-                return;
-
             _controllers.Remove(controller);
-            _unresolvedControllers.Add(controller.Serialize());
+            if (_sessionControllers.Remove(controller))
+            {
+                _droppedControllers.Add(controller.Serialize());
+            }
+            else
+            {
+                _unresolvedControllers.Add(controller.Serialize());
+            }
+
             NotifyControllerRemoved(controller);
         }
 
         public void RefreshGameMode()
         {
+            foreach (var controller in _selectedGameplayBindings.Keys.Except(_controllers).ToList())
+            {
+                _selectedGameplayBindings.Remove(controller);
+            }
+
             foreach (var controller in _controllers)
             {
                 var newGameplayBindings = GetBindingSetForController(controller, menu: false);
@@ -559,49 +891,45 @@ namespace YARG.Input
 
         public void OnBindingSetDeleted(ReusableBindingSet deleted)
         {
-            var key = (deleted.Mode, deleted.ControllerFamily);
-            if (_preferredBindsByContext.TryGetValue(key, out var existingPreference) && existingPreference == deleted)
+            _vocalBindings?.RemoveBinding(deleted.Guid);
+            foreach (var (context, preferred) in _preferredBindsByContext.ToList())
             {
-                _preferredBindsByContext.Remove(key);
+                if (preferred == deleted)
+                {
+                    _preferredBindsByContext.Remove(context);
+                }
             }
 
-            // If we deleted a binding set that was being used by an actively-connected player, then
-            // we might have some extra work to do, especially if this was a menu binding set since
-            // those are always wired up
-            if (PlayerContainer.IsProfileTaken(Profile))
+            foreach (var (controller, selected) in _selectedGameplayBindings.ToList())
             {
-                if (deleted.Mode is GameMode.Menu)
+                if (selected == deleted)
                 {
-                    foreach (var controller in Controllers)
-                    {
-                        if (_activeMenuRuntimeBindings.ContainsKey(controller) && _activeMenuRuntimeBindings[controller].Source == deleted)
-                        {
-                            var layout = LayoutHelper.LayoutStringToControllerFamily(controller.layout);
-                            var newMenuBindings = BindingsContainer.GetBindingSetsForControllerInMode(layout, GameMode.Menu).FirstOrDefault();
-
-                            if (newMenuBindings is not null)
-                            {
-                                SetActiveMenuBindingsForController(controller, newMenuBindings);
-                            }
-                        }
-                    }
+                    RevertToDefaultGameplayBindings(controller);
                 }
-                else if (deleted.Mode == Profile.GameMode)
+            }
+
+            foreach (var (controller, runtimeBindings) in _activeMenuRuntimeBindings.ToList())
+            {
+                if (runtimeBindings.Source == deleted)
                 {
-                    foreach (var controller in Controllers)
-                    {
-                        if (_selectedGameplayBindings.ContainsKey(controller) && _selectedGameplayBindings[controller] == deleted)
-                        {
-                            var layout = LayoutHelper.LayoutStringToControllerFamily(controller.layout);
-                            var newGameplayBindings = BindingsContainer.GetBindingSetsForControllerInMode(layout, Profile.GameMode).FirstOrDefault();
-
-                            if (newGameplayBindings is not null)
-                            {
-                                _selectedGameplayBindings[controller] = newGameplayBindings;
-                            }
-                        }
-                    }
+                    SetActiveMenuBindingsForController(controller, GetDefaultBindingSetForController(controller, GameMode.Menu));
                 }
+            }
+        }
+
+        private void RevertToDefaultGameplayBindings(InputDevice controller)
+        {
+            var defaultBindings = ContainsController(controller)
+                ? GetDefaultBindingSetForController(controller, Profile.GameMode)
+                : null;
+
+            if (defaultBindings is null)
+            {
+                _selectedGameplayBindings.Remove(controller);
+            }
+            else
+            {
+                _selectedGameplayBindings[controller] = defaultBindings;
             }
         }
 
@@ -625,12 +953,15 @@ namespace YARG.Input
             }
 
             ControllerAdded?.Invoke(controller);
+            AssignedDevicesChanged?.Invoke();
 
             GetPaneForThisProfile()?.RefreshControllers();
         }
 
         private void NotifyControllerRemoved(InputDevice controller)
         {
+            _selectedGameplayBindings.Remove(controller);
+
             if (_activeGameplayRuntimeBindings.Remove(controller, out var gameplayBindings))
             {
                 _gameplayInputAggregator.Remove(gameplayBindings);
@@ -645,6 +976,7 @@ namespace YARG.Input
             }
 
             ControllerRemoved?.Invoke(controller);
+            AssignedDevicesChanged?.Invoke();
 
             GetPaneForThisProfile()?.RefreshControllers();
         }
@@ -681,6 +1013,27 @@ namespace YARG.Input
             SetActiveMenuBindingsForController(controller, bindingSet);
         }
 
+        public bool IsMenuActionPressedOnController(int action)
+        {
+            foreach (var (device, bindings) in _activeMenuRuntimeBindings)
+            {
+                if (device is Keyboard)
+                {
+                    continue;
+                }
+
+                foreach (var binding in bindings)
+                {
+                    if (binding is RuntimeButtonBinding { State: true } button && button.Action == action)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         public void SuppressDummyControllerMenuInputs(InputDevice controller)
         {
             _menuInputAggregator.SuppressController(controller);
@@ -691,16 +1044,46 @@ namespace YARG.Input
             _menuInputAggregator.UnsuppressController();
         }
 
+        public bool HasGameplayBindingsForMode(GameMode mode)
+        {
+            foreach (var controller in _controllers)
+            {
+                if (GetBindingSetForController(controller, mode) is not null)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private ReusableBindingSet GetBindingSetForController(InputDevice controller, bool menu)
         {
+            return GetBindingSetForController(controller, menu ? GameMode.Menu : Profile.GameMode);
+        }
+
+        private ReusableBindingSet GetBindingSetForController(InputDevice controller, GameMode mode)
+        {
             var family = LayoutHelper.InputDeviceToControllerFamily(controller);
-            var mode = menu ? GameMode.Menu : Profile.GameMode;
 
             if (_preferredBindsByContext.TryGetValue((mode, family), out var preferredBindingSet))
             {
                 return preferredBindingSet;
             }
 
+            // Migrated Free Harmonies profiles retain their existing vocal controller preference.
+            if (mode == GameMode.PartyVocals &&
+                _preferredBindsByContext.TryGetValue((GameMode.Vocals, family), out preferredBindingSet))
+            {
+                return preferredBindingSet;
+            }
+
+            return GetDefaultBindingSetForController(controller, mode);
+        }
+
+        private static ReusableBindingSet GetDefaultBindingSetForController(InputDevice controller, GameMode mode)
+        {
+            var family = LayoutHelper.InputDeviceToControllerFamily(controller);
             var defaults = BindingsContainer.GetBindingSetsForControllerInMode(family, mode);
             if (defaults.Count > 0)
             {
@@ -713,7 +1096,7 @@ namespace YARG.Input
                             return ReusableBindingSetDefaults.DefaultSwitchGamepadMenu;
                         }
                         break;
-                    case (ControllerFamily.Gamepad, GameMode.Vocals):
+                    case (ControllerFamily.Gamepad, GameMode.Vocals or GameMode.PartyVocals):
                         if (controller is SwitchProControllerHID)
                         {
                             return ReusableBindingSetDefaults.DefaultSwitchGamepadVocalGameplay;
@@ -748,6 +1131,13 @@ namespace YARG.Input
                 return preferredBindingSet;
             }
 
+            // Migrated Free Harmonies profiles retain their existing vocal controller preference.
+            if (mode == GameMode.PartyVocals &&
+                _preferredBindsByContext.TryGetValue((GameMode.Vocals, family), out preferredBindingSet))
+            {
+                return preferredBindingSet;
+            }
+
             var defaults = BindingsContainer.GetBindingSetsForControllerInMode(family, mode);
             if (defaults.Count > 0)
             {
@@ -759,43 +1149,64 @@ namespace YARG.Input
 
         public void UpdateBindingsForFrame(double updateTime)
         {
-            foreach (var bindings in _activeGameplayRuntimeBindings.Values)
+            _bindingsToUpdate.Clear();
+            _bindingsToUpdate.AddRange(_activeGameplayRuntimeBindings.Values);
+            _bindingsToUpdate.AddRange(_activeMenuRuntimeBindings.Values);
+
+            foreach (var bindings in _bindingsToUpdate)
             {
                 bindings.UpdateBindingsForFrame(updateTime);
             }
 
-            foreach (var bindings in _activeMenuRuntimeBindings.Values)
-            {
-                bindings.UpdateBindingsForFrame(updateTime);
-            }
+            _bindingsToUpdate.Clear();
 
             _gameplayInputAggregator.UpdateForFrame(updateTime);
             _menuInputAggregator.UpdateForFrame(updateTime);
         }
 
-        public void AddMicrophone(MicDevice microphone)
+        public void AddMicrophone(MicDevice microphone, bool unique = false)
         {
-            if (_microphones.Contains(microphone))
-            {
-                return;
-            }
+            if (_microphones.Contains(microphone)) return;
 
+            var id = microphone.Id;
+            int saved = _unresolvedMics.FindIndex(m => m.Id == id);
+            if (saved < 0) saved = _unresolvedMics.FindIndex(m => MatchesMicrophoneBinding(m.Id, id));
+            if (saved >= 0) _unresolvedMics.RemoveAt(saved);
+            ClaimMicrophone(microphone, unique);
+            AssignedDevicesChanged?.Invoke();
+        }
+
+        private void ClaimMicrophone(MicDevice microphone, bool unique)
+        {
             _microphones.Add(microphone);
+            // Without a persistent ID, another copy of the same saved binding can be a different mic.
+            if (!unique && microphone.Id.EndpointId == null) return;
+            if (microphone.Id.EndpointId != null)
+                _unresolvedMics.RemoveAll(m => m.Id == microphone.Id);
+            foreach (var player in PlayerContainer.Players)
+            {
+                if (!player.IsReplay && player.DeviceInfo != this)
+                    player.DeviceInfo._unresolvedMics.RemoveAll(m => m.Id == microphone.Id);
+            }
+        }
 
-            _unresolvedMics.RemoveAll(m => m.Id == microphone.Id);
+        public bool TransferMicrophoneTo(MicDevice microphone, PlayerDeviceInfo recipient, bool unique = false)
+        {
+            if (!_microphones.Remove(microphone)) return false;
+
+            recipient.AddMicrophone(microphone, unique);
+            GetPaneForThisProfile()?.RefreshMicrophones();
+            return true;
         }
 
         public void OnMicrophoneAdded(MicId id)
         {
-            if (!_unresolvedMics.Any(m => m.Id == id))
+            if (!_unresolvedMics.Any(m => MatchesMicrophoneBinding(m.Id, id)))
             {
                 return;
             }
 
-            if (ResolveMicrophones())
-            {
-                GetPaneForThisProfile()?.RefreshMicrophones();
-            }
+            ResolveMicrophonesInBackground().Forget();
         }
 
         public void OnMicrophoneRemoved(MicId id)
@@ -809,6 +1220,7 @@ namespace YARG.Input
             _microphones.Remove(mic);
             _unresolvedMics.Add(mic.Serialize());
             mic.Dispose();
+            AssignedDevicesChanged?.Invoke();
 
             GetPaneForThisProfile()?.RefreshMicrophones();
         }
@@ -827,10 +1239,24 @@ namespace YARG.Input
                 _microphones[index].Dispose();
                 _microphones.RemoveAt(index);
                 removed = true;
+                AssignedDevicesChanged?.Invoke();
             }
 
             return removed;
         }
+
+        public void RemoveMicrophone(MicDevice microphone)
+        {
+            if (!_microphones.Remove(microphone))
+            {
+                return;
+            }
+
+            microphone.Dispose();
+            AssignedDevicesChanged?.Invoke();
+        }
+
+        public void RemoveMicrophone(SerializedMic microphone) => _unresolvedMics.Remove(microphone);
 
         public void RemoveAllMicrophones()
         {
@@ -845,6 +1271,7 @@ namespace YARG.Input
 
         public void Dispose()
         {
+            _releaseCount++;
             ControllerAdded = null;
             ControllerRemoved = null;
 
@@ -863,7 +1290,27 @@ namespace YARG.Input
             }
             _activeMenuRuntimeBindings.Clear();
 
+            ReleaseControllers();
             ReleaseMicrophones();
+        }
+
+        private void ReleaseControllers()
+        {
+            foreach (var controller in _controllers)
+            {
+                if (_sessionControllers.Contains(controller))
+                {
+                    _selectedGameplayBindings.Remove(controller);
+                }
+                else
+                {
+                    _unresolvedControllers.Add(controller.Serialize());
+                }
+            }
+
+            _controllers.Clear();
+            _sessionControllers.Clear();
+            _droppedControllers.Clear();
         }
 
 #nullable enable

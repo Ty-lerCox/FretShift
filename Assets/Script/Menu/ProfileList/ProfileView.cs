@@ -1,3 +1,4 @@
+﻿using System.Linq;
 using Cysharp.Threading.Tasks;
 using System;
 using System.Collections.Generic;
@@ -6,9 +7,12 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.XInput;
 using UnityEngine.UI;
+using YARG.Core;
 using YARG.Core.Audio;
+using YARG.Core.Engine.Vocals;
 using YARG.Core.Game;
 using YARG.Core.Logging;
+using YARG.Helpers;
 using YARG.Helpers.Extensions;
 using YARG.Input;
 using YARG.Localization;
@@ -49,6 +53,8 @@ namespace YARG.Menu.ProfileList
         private Sprite _profileGenericSprite;
         [SerializeField]
         private Sprite _profileBotSprite;
+
+        private Sprite _avatarSprite;
 
         public YargProfile Profile { get; private set; }
 
@@ -94,8 +100,27 @@ namespace YARG.Menu.ProfileList
             _profilePicture.sprite = _profileGenericSprite;
         }
 
+        protected override void OnDestroy()
+        {
+            ReleaseAvatar();
+            base.OnDestroy();
+        }
+
+        private void ReleaseAvatar()
+        {
+            if (_avatarSprite == null)
+            {
+                return;
+            }
+
+            Destroy(_avatarSprite.texture);
+            Destroy(_avatarSprite);
+            _avatarSprite = null;
+        }
+
         public void UpdateDisplay(YargProfile profile)
         {
+            ReleaseAvatar();
             Profile = profile;
             _profileName.text = profile.Name;
 
@@ -136,10 +161,10 @@ namespace YARG.Menu.ProfileList
             if (profile.Avatar != null && profile.Avatar.IsValid)
             {
                 var texture = profile.Avatar.LoadTexture(false);
-                var sprite = Sprite.Create(texture,
+                _avatarSprite = Sprite.Create(texture,
                     new Rect(0f, 0f, texture.width, texture.height),
                     new Vector2(0.5f, 0.5f));
-                _profilePicture.sprite = sprite;
+                _profilePicture.sprite = _avatarSprite;
                 _profilePicture.rectTransform.localScale = new Vector3(1f, -1f);
             }
             else if (profile.IsBot)
@@ -253,20 +278,41 @@ namespace YARG.Menu.ProfileList
                 armDelaySeconds: 2f);
         }
 
-        public async UniTask<bool> PromptAddController()
+        public UniTask<bool> PromptAddController()
         {
-            var dialog = DialogManager.Instance.ShowList("Add Controller\n" +
+            var dialog = ShowControllerList("Add Controller");
+            return PickController(dialog, PlayerContainer.GetPlayerFromProfile(Profile));
+        }
+
+        private async UniTask<bool> PromptAddFirstDevice()
+        {
+            var dialog = ShowControllerList("Add Controller or Microphone");
+            var player = PlayerContainer.GetPlayerFromProfile(Profile);
+            var pickingController = PickController(dialog, player);
+
+            bool selectedMicrophone = false;
+            PopulateMicsAsync(dialog, player, (mic, matchSavedBinding) =>
+                selectedMicrophone = TryAssignMicrophone(player, mic, matchSavedBinding)).Forget();
+
+            bool selectedController = await pickingController;
+            return selectedController || selectedMicrophone;
+        }
+
+        private static ListDialog ShowControllerList(string title) =>
+            DialogManager.Instance.ShowList(title + "\n" +
                 "<alpha=#44><size=65%><line-height=50%>\nIf your controller does not show up, try hitting a button/pad on " +
                 "it first, and then retry.</size>");
-            var player = PlayerContainer.GetPlayerFromProfile(Profile);
 
+        private static async UniTask<bool> PickController(ListDialog dialog, YargPlayer player)
+        {
             bool selectedController = false;
             bool xinputDialogShowing = false;
+            var listButtons = new List<(InputDevice controller, YARG.Menu.ColoredButton button, string text)>();
 
             // Add InputSystem devices immediately — fast, no probe
             foreach (var controller in InputSystem.devices)
             {
-                if (!controller.enabled)
+                if (!controller.enabled || IgnoredDevices.IsIgnored(controller))
                 {
                     continue;
                 }
@@ -277,44 +323,51 @@ namespace YARG.Menu.ProfileList
                     continue;
                 }
 
-                var text = (existingUser is null) ?
-                    controller.displayName :
-                    Localize.KeyFormat("Menu.ProfileList.StealDevice", controller.displayName, existingUser.Profile.Name);
-
-                // Only Windows awaits the XInput mode prompt. Non-Windows omits async to prevent CS1998 warning.
-#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
-                dialog.AddListButton(text, async () =>
-#else
-                dialog.AddListButton(text, () =>
-#endif
+                if (MidiPortHelper.OverlapsPlayerDevice(controller, player))
                 {
-                    if (existingUser is not null)
-                    {
-                        existingUser.DeviceInfo.RemoveController(controller);
-                    }
+                    continue;
+                }
 
-                    player.DeviceInfo.AddController(controller);
+                var text = (existingUser is null) ?
+                    DeviceIdentity.GetName(controller) :
+                    Localize.KeyFormat("Menu.ProfileList.StealDevice", DeviceIdentity.GetName(controller), existingUser.Profile.Name);
+
 #if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
-                    if (controller is XInputController xinput)
-                    {
-                        xinputDialogShowing = true;
-                        var mode = await PromptGamepadMode(xinput);
-                        if (!mode.HasValue || !xinput.added)
-                        {
-                            return;
-                        }
-
-                        var (gameplay, menu) = player.DeviceInfo.GetBindingSetsForGamepad(mode.Value, Profile.GameMode);
-                        player.DeviceInfo.SetGameplayBindingsForController(controller, gameplay);
-                        player.DeviceInfo.SetMenuBindingsForController(controller, menu);
-                    }
+                bool needsGamepadMode = controller is XInputController;
+#else
+                bool needsGamepadMode = false;
 #endif
-
-                    selectedController = true;
+                var listButton = dialog.AddListButton(text, async () =>
+                {
+                    xinputDialogShowing = needsGamepadMode;
+                    selectedController = await TryAssignController(
+                        player,
+                        controller,
+                        needsGamepadMode,
+                        () => PromptGamepadMode((XInputController) controller));
                 });
+                listButtons.Add((controller, listButton, text));
             }
 
-            await dialog.WaitUntilClosed();
+            // While the list is up, a controller's entry lights up when a button is pressed on it, so
+            // that two of the same kind can be told apart
+            bool open = true;
+            dialog.WaitUntilClosed().ContinueWith(() => open = false).Forget();
+            while (open)
+            {
+                foreach (var (controller, listButton, text) in listButtons)
+                {
+                    if (listButton == null)
+                    {
+                        continue;
+                    }
+
+                    bool pressed = controller.added && DeviceIdentity.IsAnyButtonPressed(controller);
+                    listButton.Text.text = pressed ? $"<color=#2DD9FE>\u25ba {text} \u25c4</color>" : text;
+                }
+
+                await UniTask.Yield();
+            }
 
             if (xinputDialogShowing)
             {
@@ -328,42 +381,47 @@ namespace YARG.Menu.ProfileList
             return selectedController;
         }
 
+        internal static async UniTask<bool> TryAssignController(
+            YargPlayer player,
+            InputDevice controller,
+            bool needsGamepadMode,
+            Func<UniTask<GamepadBindingMode?>> promptGamepadMode)
+        {
+            GamepadBindingMode? mode = null;
+            if (needsGamepadMode)
+            {
+                mode = await promptGamepadMode();
+                if (!mode.HasValue || !controller.added)
+                {
+                    return false;
+                }
+            }
+
+            var currentUser = PlayerContainer.GetControllerUser(controller);
+            if (currentUser is not null)
+            {
+                currentUser.DeviceInfo.RemoveController(controller);
+            }
+
+            player.DeviceInfo.AddController(controller);
+            if (mode.HasValue)
+            {
+                var (gameplay, menu) = player.DeviceInfo.GetBindingSetsForGamepad(mode.Value, player.Profile.GameMode);
+                player.DeviceInfo.SetGameplayBindingsForController(controller, gameplay);
+                player.DeviceInfo.SetMenuBindingsForController(controller, menu);
+            }
+
+            return true;
+        }
+
         public async UniTask<bool> PromptAddMicrophone()
         {
             var dialog = DialogManager.Instance.ShowList("Add Microphone");
             var player = PlayerContainer.GetPlayerFromProfile(Profile);
 
             bool selectedMicrophone = false;
-
-            bool TryAddMicrophone(InputDeviceInfo device)
-            {
-                var created = GlobalAudioHandler.CreateInputDevice(device);
-                if (created is null)
-                {
-                    YargLogger.LogFormatWarning("Failed to initialize microphone `{0}`.", device.DisplayName);
-                    DialogManager.Instance.ClearDialog();
-                    DialogManager.Instance.ShowMessage("Microphone Error",
-                        $"Failed to initialize microphone:\n\n{device.DisplayName}\n\nPlease try again or choose a different microphone.");
-                    return false;
-                }
-
-                player.DeviceInfo.AddMicrophone(created);
-                return true;
-            }
-
-            PopulateMicsAsync(dialog, player, mic =>
-            {
-                var claimant = PlayerContainer.GetMicrophoneUser(mic.Id);
-                if (claimant is not null && claimant != player)
-                {
-                    claimant.DeviceInfo.RemoveMicrophone(mic.Id);
-                }
-
-                if (TryAddMicrophone(mic))
-                {
-                    selectedMicrophone = true;
-                }
-            }).Forget();
+            PopulateMicsAsync(dialog, player, (mic, matchSavedBinding) =>
+                selectedMicrophone = TryAssignMicrophone(player, mic, matchSavedBinding)).Forget();
 
             await dialog.WaitUntilClosed();
 
@@ -372,10 +430,39 @@ namespace YARG.Menu.ProfileList
             return selectedMicrophone;
         }
 
+        private static bool TryAssignMicrophone(YargPlayer player, InputDeviceInfo device, bool matchSavedBinding)
+        {
+            switch (MicrophoneClaim.TryClaim(player, device, matchSavedBinding))
+            {
+                case MicrophoneClaimResult.Claimed:
+                    return true;
+                case MicrophoneClaimResult.LimitReached:
+                    ShowMicrophoneLimitMessage();
+                    return false;
+                case MicrophoneClaimResult.Failed:
+                    ShowMicrophoneErrorMessage(device);
+                    return false;
+                default:
+                    return false;
+            }
+        }
+
+        private static void ShowMicrophoneLimitMessage()
+        {
+            DialogManager.Instance.ShowMessage(GameMode.Vocals.ToLocalizedName(),
+                Localize.Key("Menu.DifficultySelect.PartyMicLimit"));
+        }
+
+        private static void ShowMicrophoneErrorMessage(InputDeviceInfo device)
+        {
+            DialogManager.Instance.ShowMessage("Microphone Error",
+                $"Failed to initialize microphone:\n\n{device.DisplayName}\n\nPlease try again or choose a different microphone.");
+        }
+
         private static async UniTask PopulateMicsAsync(
             ListDialog dialog,
             YargPlayer player,
-            Action<InputDeviceInfo> onMicSelected)
+            Action<InputDeviceInfo, bool> onMicSelected)
         {
             var placeholderButton = dialog.AddListButton("Scanning microphones...", () => { }, closeOnClick: false);
             placeholderButton.DisableButton();
@@ -404,27 +491,34 @@ namespace YARG.Menu.ProfileList
                 return;
             }
 
+            var inputsBySavedId = mics.ToLookup(mic => mic.Id);
+            var connectedIds = mics.Select(m => m.Id).ToArray();
             int addedCount = 0;
             foreach (var mic in mics)
             {
-                var existingUser = PlayerContainer.GetMicrophoneUser(mic.Id);
+                bool matchSavedBinding = inputsBySavedId[mic.Id].Count() == 1;
+                var existingUser = PlayerContainer.GetMicrophoneUser(mic, matchSavedBinding, out _);
                 if (existingUser == player)
                 {
                     continue;
                 }
 
+                string name = MicrophoneWatcher.GetDisplayName(mic.DisplayName, mic.Id, connectedIds);
                 var text = (existingUser is null)
-                    ? mic.DisplayName
-                    : Localize.KeyFormat("Menu.ProfileList.StealDevice", mic.DisplayName, existingUser.Profile.Name);
+                    ? name
+                    : Localize.KeyFormat("Menu.ProfileList.StealDevice", name, existingUser.Profile.Name);
 
-                var localMic = mic;
-                dialog.AddListButton(text, () => onMicSelected(localMic));
+                dialog.AddListButton(text, () =>
+                {
+                    DialogManager.Instance.ClearDialog();
+                    onMicSelected(mic, matchSavedBinding);
+                }, closeOnClick: false);
                 addedCount++;
             }
 
             if (addedCount == 0)
             {
-                var btn = dialog.AddListButton("No devices found", () => { }, closeOnClick: false);
+                var btn = dialog.AddListButton("No microphones found", () => { }, closeOnClick: false);
                 btn.DisableButton();
             }
         }
@@ -494,7 +588,7 @@ namespace YARG.Menu.ProfileList
             if (!Profile.IsBot && player.DeviceInfo.HasNoDevices)
             {
                 // Prompt the user to select a device
-                if (!await PromptAddController())
+                if (!await PromptAddFirstDevice())
                 {
                     // Don't leak player when cancelling
                     PlayerContainer.DisposePlayer(player);

@@ -1,3 +1,4 @@
+using YARG.Core;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -69,7 +70,7 @@ namespace YARG.Gameplay
 
         [SerializeField]
         private UnisonDisplay _unisonDisplay;
-        
+
         public UnisonDisplay UnisonDisplay => _unisonDisplay;
 
         [SerializeField]
@@ -90,6 +91,7 @@ namespace YARG.Gameplay
 
         public bool IsSongStarted { get; private set; } = false;
 
+        private bool _censorshipEnabled;
         private SongRunner _songRunner;
         private float _appliedSongSpeed = float.NaN;
 
@@ -189,6 +191,8 @@ namespace YARG.Gameplay
 
         public bool IsHudEditing => _draggableHud.EditMode;
 
+        private int? _pauseInputHandledFrame;
+
         public int StarPowerActivations { get; private set; } = 0;
 
         private bool _isReplaySaved;
@@ -216,12 +220,15 @@ namespace YARG.Gameplay
         private        bool HasBots            => ActivePlayers.Any(player => player.IsBot);
         private static bool SaveScoresWithBots => SettingsManager.Settings.SaveScoresWithBots.Value;
 
+        private Action<EngineManager.EngineContainer, double> _updateUnisonParticipant;
+
         private void Awake()
         {
             // Set references
             PracticeManager = GetComponent<PracticeManager>();
             BackgroundManager = GetComponent<BackgroundManager>();
             EngineManager = new EngineManager();
+            _updateUnisonParticipant = UpdateUnisonParticipant;
 
             YargPlayers = PlayerContainer.Players;
 
@@ -279,10 +286,12 @@ namespace YARG.Gameplay
 
             _volumeTween?.Kill();
 
-            // Restore stem volumes to their original state while the mixer is still valid.
+            // Restore stem volumes and effects to their original state while the mixer is still valid.
             foreach (var (stem, state) in _stemStates)
             {
                 GlobalAudioHandler.SetVolumeSetting(stem, state.Volume);
+                GlobalAudioHandler.SetReverbSetting(stem, false);
+                GlobalAudioHandler.SetWhammyPitchSetting(stem, 0f);
             }
 
             DisposeDebug();
@@ -305,6 +314,22 @@ namespace YARG.Gameplay
 
             // Reset sleep timeout setting
             Screen.sleepTimeout = _originalSleepTimeout;
+        }
+
+        public void AwardUnisonBonuses(double inputTime)
+        {
+            EngineManager.AwardUnisonBonuses(inputTime, _updateUnisonParticipant);
+        }
+
+        private void UpdateUnisonParticipant(EngineManager.EngineContainer engineContainer, double decisionInputTime)
+        {
+            foreach (var player in _players)
+            {
+                if (player.EngineContainer == engineContainer)
+                {
+                    player.UpdateEngine(decisionInputTime);
+                }
+            }
         }
 
         private void Update()
@@ -339,10 +364,19 @@ namespace YARG.Gameplay
             CrowdEventHandler?.Update(_songRunner.SongTime);
 
             // Update players
-            int totalScore = 0;
+            if (Started && !Paused && !Rewinding)
+            {
+                AwardUnisonBonuses(InputTime);
+            }
+
             foreach (var player in _players)
             {
                 player.GameplayUpdate();
+            }
+
+            int totalScore = 0;
+            foreach (var player in _players)
+            {
                 totalScore += player.Score;
                 totalScore += player.BandBonusScore;
             }
@@ -372,9 +406,10 @@ namespace YARG.Gameplay
             ApplySongSpeed();
 
             BeatEventHandler.Reset();
-            BackgroundManager.SetTime(_songRunner.GetAudioPlaybackTime(_songRunner.SongTime));
+            BackgroundManager.SetTime(GetVideoPlaybackTime());
             VenueCameraManager?.ResetTime(time);
             VenueCharacterManager?.ResetTime(time);
+            SongTimeSet?.Invoke(time);
             if (_lyricBar.gameObject.activeSelf)
             {
                 _lyricBar.SetSongTime(time);
@@ -475,12 +510,12 @@ namespace YARG.Gameplay
 
             // Pause the background/venue
             Time.timeScale = 0f;
-            BackgroundManager.SetPaused(true);
             GameStateFetcher.SetPaused(true);
 
             // This uses the raw input update time because it keeps running during the pause
             // allowing us to accurately calculate the length of the pause later
-            if (!Rewinding && !IsReplay && !overridePause)
+            bool recordsPause = !Rewinding && !IsReplay && !overridePause;
+            if (recordsPause)
             {
                 // Save state about the pause
                 _pauseTime = InputManager.InputUpdateTime;
@@ -495,6 +530,13 @@ namespace YARG.Gameplay
                 var rewindTime = Math.Max(SongTime - PAUSE_REWIND_LENGTH, _rewindLimit);
                 _rewindLimit = rewindTime;
             }
+
+            // Where the resume's rewind will put the video. Practice and replays resume without
+            // rewinding.
+            double? videoParkTime = recordsPause && !IsPractice
+                ? GetVideoPlaybackTime(_songRunner.GetVisualTime(_rewindLimit))
+                : null;
+            BackgroundManager.SetPaused(true, videoParkTime);
 
             _autoCalibrateVideoOnPause = SettingsManager.Settings.AutoCalibrateVideo.Value;
 
@@ -512,6 +554,7 @@ namespace YARG.Gameplay
             // We don't rewind in practice mode or in replay, so we can skip all the BS
             if (IsPractice || IsReplay)
             {
+                _pauseInputHandledFrame = Time.frameCount;
                 _pauseMenu.PopAllMenus();
                 _songRunner.Resume();
                 CloseAllPlayerMenus();
@@ -665,6 +708,21 @@ namespace YARG.Gameplay
         public double GetAudioPlaybackTime(double songTime)
             => _songRunner.GetAudioPlaybackTime(songTime);
 
+        /// <summary>
+        /// Converts a gameplay visual time to a position in the background video file.
+        /// </summary>
+        /// <remarks>
+        /// VisualTime, not SongTime: the video is watched, so it shares the highway's clock.
+        /// SongTime carries AudioCalibration (and with it device output latency), which would
+        /// offset the video from the rest of the screen and leave VideoCalibration no effect.
+        /// </remarks>
+        public double GetVideoPlaybackTime(double visualTime)
+            => _songRunner.GetAudioPlaybackTime(visualTime);
+
+        /// <inheritdoc cref="GetVideoPlaybackTime(double)"/>
+        public double GetVideoPlaybackTime()
+            => _songRunner.GetAudioPlaybackTime(_songRunner.VisualTime);
+
         private bool EndSong()
         {
             _crowdClapScheduler?.Dispose();
@@ -705,7 +763,7 @@ namespace YARG.Gameplay
             {
                 PlayerScores = _players.Select(player => new PlayerScoreCard
                 {
-                    IsHighScore = player.IsActive && player.Score > player.LastHighScore,
+                    IsHighScore = !player.Player.IsReplay && player.IsActive && player.Score > player.LastHighScore,
                     Player = player.Player,
                     Stats = player.BaseStats,
                     IsReplay = player.Player.IsReplay
@@ -742,7 +800,7 @@ namespace YARG.Gameplay
 
             // Get all of the individual player score entries
             var playerEntries = new List<PlayerScoreRecord>();
-            var starScoreCutoffsList = new List<int[]>();
+            var realPlayerEngineContainers = new List<EngineManager.EngineContainer>();
             foreach (var player in ActivePlayers)
             {
                 var profile = player.Player.Profile;
@@ -753,11 +811,15 @@ namespace YARG.Gameplay
                     continue;
                 }
 
+                var vocalSession = player.Player.VocalSession;
+                var scoreInstrument = vocalSession?.ScoreInstrument ?? profile.CurrentInstrument;
                 playerEntries.Add(new PlayerScoreRecord
                 {
-                    PlayerId = profile.Id,
+                    PlayerId = player.Player.IsReplay ? Guid.Empty : profile.Id,
 
-                    Instrument = profile.CurrentInstrument,
+                    Instrument = scoreInstrument,
+                    VocalChartSource = scoreInstrument == Instrument.PartyVocals ? vocalSession?.SourceInstrument : null,
+                    VocalChartSelection = scoreInstrument == Instrument.PartyVocals ? vocalSession?.EffectiveSelection : null,
                     Difficulty = profile.CurrentDifficulty,
 
                     EnginePresetId = profile.EnginePreset,
@@ -773,10 +835,10 @@ namespace YARG.Gameplay
                     Percent = player.BaseStats.Percent
                 });
 
-                starScoreCutoffsList.Add(player.BaseEngine.StarScoreThresholds);
+                realPlayerEngineContainers.Add(player.EngineContainer);
             }
 
-            var validScoreCount = ActivePlayers.Count(player => ScoreContainer.IsSoloScoreValid(SongSpeed, player.Player));
+            var validScoreCount = playerEntries.Count(entry => !entry.IsReplay);
             if (validScoreCount == 0)
             {
                 return;
@@ -798,7 +860,7 @@ namespace YARG.Gameplay
                 {
                     humanBandScore += result.ResultStats.TotalScore + result.ResultStats.BandBonusScore;
                 }
-                var humanStarScoreCutoffs = EngineManager.GetStarScoreCutoffs(starScoreCutoffsList);
+                var humanStarScoreCutoffs = EngineManager.GetStarScoreCutoffs(realPlayerEngineContainers);
                 // Determine where in the cutoffs humanBandScore is
                 // Iterating backwards is slightly faster assuming people are good at the game
                 for (int i = humanStarScoreCutoffs.Length - 1; i >= 0; i--)
@@ -876,6 +938,7 @@ namespace YARG.Gameplay
             else
             {
                 _draggableHud.SetEditHUD(false);
+                _pauseInputHandledFrame = Time.frameCount;
                 _pauseMenu.gameObject.SetActive(true);
             }
         }
@@ -907,7 +970,7 @@ namespace YARG.Gameplay
                 var (frame, stats) = player.ConstructReplayData();
                 frames.Add(frame);
                 replayStats.Add(stats);
-                bandScore += player.Score;
+                bandScore += player.Score + player.BandBonusScore;
 
                 if (!player.Player.ColorProfile.DefaultPreset)
                 {
@@ -934,7 +997,7 @@ namespace YARG.Gameplay
             var stars = StarAmountHelper.GetStarsFromInt(Mathf.FloorToInt(bandStars));
             ReplayData = new ReplayData(colorProfiles, cameraPresets, rockMeterPresets, noFail, frames.ToArray(), _frameTimes.ToArray());
 
-            (bool success, var replayInfo) = ReplayIO.TrySerialize(directory, Song, SongSpeed, length, bandScore, stars, PauseInfo.ToArray(), SettingsManager.Settings.CensorMatureContent.Value, replayStats.ToArray(), ReplayData);
+            (bool success, var replayInfo) = ReplayIO.TrySerialize(directory, Song, SongSpeed, length, bandScore, stars, PauseInfo.ToArray(), _censorshipEnabled, replayStats.ToArray(), ReplayData);
             if (!success)
             {
                 return null;
@@ -970,14 +1033,31 @@ namespace YARG.Gameplay
                 return;
             }
 
-            if (IsHudEditing)
+            if (IsHudEditing && !DialogManager.Instance.IsDialogShowing)
             {
                 SetEditHUD(on: false);
             }
 
-            if ((!IsPractice || PracticeManager.HasSelectedSection) &&
+            bool wasPressAlreadyHandled = _pauseInputHandledFrame == Time.frameCount;
+            if (wasPressAlreadyHandled)
+            {
+                return;
+            }
+
+            bool canTogglePause = (!IsPractice || PracticeManager.HasSelectedSection) &&
                 !DialogManager.Instance.IsDialogShowing &&
-                !PlayerHasFailed)
+                !PlayerHasFailed;
+            if (!canTogglePause)
+            {
+                return;
+            }
+
+            bool shouldOpenPauseMenuAtReplayEnd = IsReplay && _songRunner.Paused && _songRunner.SongTime >= SongLength && !_pauseMenu.IsOpen;
+            if (shouldOpenPauseMenuAtReplayEnd)
+            {
+                Pause();
+            }
+            else
             {
                 SetPaused(!_songRunner.Paused);
             }
@@ -1059,7 +1139,7 @@ namespace YARG.Gameplay
             InvalidateScores("Menu.Toast.NoFailScore");
 
             EngineManager.NoFailChanged(mode != NoFailMode.Off);
-            _failMeter.SetActive(mode != NoFailMode.NoMeter);
+            _failMeter.SetActive(mode != NoFailMode.NoMeter && !IsPractice);
         }
 
         internal void InvalidateScores(string toastKey)
@@ -1132,6 +1212,12 @@ namespace YARG.Gameplay
                 targetTime = PauseInfo[^1].PauseTime;
             }
 
+            // The awaited call below keeps the song paused through the visual tween, then resumes it
+            // at the rewound position and plays forward before returning. Re-align the video at the
+            // moment the song resumes, not when this returns: the parked frame is the rewound
+            // position, and by the time this returns the song is a second past it.
+            BackgroundManager.ResyncVideoWhenSongResumes();
+
             var canceled = await _songRunner.RewindAndResume(seconds, targetTime);
 
             if (canceled)
@@ -1159,6 +1245,11 @@ namespace YARG.Gameplay
 
         public void StartCoda(CodaSection _)
         {
+            ShowCodaBox();
+        }
+
+        public void ShowCodaBox()
+        {
             _breBox.StartCoda(EngineManager);
         }
 
@@ -1175,7 +1266,7 @@ namespace YARG.Gameplay
 
         public void DifficultyChanged(BasePlayer player)
         {
-            EngineManager.StarScoreThresholds = EngineManager.GetStarScoreCutoffs(_players.ConvertAll(p => p.BaseEngine.StarScoreThresholds));
+            EngineManager.StarScoreThresholds = EngineManager.GetStarScoreCutoffs(_players.ConvertAll(p => p.EngineContainer));
             EngineManager.ResetStars();
             if (_unisonDisplay.enabled)
             {

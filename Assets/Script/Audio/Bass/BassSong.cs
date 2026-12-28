@@ -41,6 +41,7 @@ namespace YARG.Audio.BASS
         private int            _songEndHandle;
         private float          _songSpeed = 1f;
         private float          _speed     = 1f;
+        private float          _pitch     = 1f;
         private double         _outputLatency;
 
         private double _volume = 1;
@@ -240,8 +241,7 @@ namespace YARG.Audio.BASS
 
         private double TotalStreamDelay => AlignmentDelay + _playbackDelay;
 
-        public double PlaybackStartOffset =>
-            _outputLatency + (_connection?.PlaybackStartDelay ?? 0) + AlignmentDelay;
+        private double HeardStartDelay => _outputLatency + (_connection?.PlaybackStartDelay ?? 0);
 
         protected override double GetPosition_Internal() => GetSongPosition();
 
@@ -283,15 +283,22 @@ namespace YARG.Audio.BASS
         protected override void SetPlaybackSpeed_Internal(float songSpeed, float syncAdjustment, bool shiftPitch)
         {
             float effectiveSpeed = Math.Clamp(songSpeed + syncAdjustment, MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED);
+            float pitch = _pitch;
+            if (shiftPitch)
+            {
+                pitch = GlobalAudioHandler.IsChipmunkSpeedup ? songSpeed : 1f;
+            }
+
             _songSpeed = songSpeed;
 
-            if (_speed == effectiveSpeed)
+            if (_speed == effectiveSpeed && _pitch == pitch)
             {
                 return;
             }
 
             _speed = effectiveSpeed;
-            _stemPipeline.SetSpeed(effectiveSpeed, shiftPitch);
+            _pitch = pitch;
+            _stemPipeline.SetSpeed(effectiveSpeed, pitch);
 
             RefreshToneChannels();
 
@@ -306,7 +313,7 @@ namespace YARG.Audio.BASS
             bool wasPlaying = IsOutputPlaying;
             Pause_Internal();
 
-            double playbackOffset = PlaybackStartOffset * _songSpeed;
+            double playbackOffset = (HeardStartDelay * _songSpeed) + AlignmentDelay;
             double preparedPosition = position + playbackOffset;
             double seekPosition = Math.Clamp(preparedPosition, 0, _length);
             double playbackDelay = Math.Max(0, -preparedPosition);

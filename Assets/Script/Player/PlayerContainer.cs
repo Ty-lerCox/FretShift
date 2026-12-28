@@ -1,10 +1,11 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine.InputSystem;
+using YARG.Core;
 using YARG.Core.Audio;
 using YARG.Core.Game;
 using YARG.Core.IO;
@@ -36,16 +37,19 @@ namespace YARG.Player
 
         private static readonly List<YargProfile> _profiles = new();
         private static readonly List<YargPlayer>  _players  = new();
+        private static readonly List<YargPlayer>  _placeholderPlayers = new();
         private static readonly List<UnloadedProfile> _unloadedProfiles = new();
 
         private static readonly Dictionary<Guid, YargProfile>       _profilesById     = new();
         private static readonly Dictionary<YargProfile, YargPlayer> _playersByProfile = new();
+        private static readonly HashSet<YargProfile>                _guestProfiles    = new();
 
         public delegate void OnPlayerAdded(YargPlayer player);
         public delegate void OnPlayerRemoved(YargPlayer player);
 
         public static event OnPlayerAdded PlayerAdded;
         public static event OnPlayerRemoved PlayerRemoved;
+        public static event Action PlayerOrderChanged;
 
         /// <summary>
         /// A list of all of the profiles (taken or not).
@@ -81,6 +85,13 @@ namespace YARG.Player
         /// An enumerator over the list of all of the active players.
         /// </summary>
         public static List<YargPlayer>.Enumerator PlayerEnumerator => _players.GetEnumerator();
+
+        public static PartyVocalsChartPreference GetPartyVocalsChartPreference()
+        {
+            return _players.FirstOrDefault(player => !player.SittingOut &&
+                !player.IsReplay && PlayerDeviceInfo.UsesIndependentMicrophones(player.Profile))?.Profile.PartyVocalsChartPreference
+                ?? PartyVocalsChartPreference.Harmony;
+        }
 
         private static bool _isInitialized;
 
@@ -123,6 +134,7 @@ namespace YARG.Player
 
             _profiles.Remove(profile);
             _profilesById.Remove(profile.Id);
+            BindingsContainer.ForgetDeviceInfoForProfile(profile);
             RemoveAvatar(profile);
             ActiveProfilesChanged();
             return true;
@@ -133,12 +145,43 @@ namespace YARG.Player
             return _profilesById.GetValueOrDefault(id);
         }
 
+        /// <summary>
+        /// Returns <paramref name="profileName"/>, or that name with the lowest free number appended if a profile
+        /// already uses it.
+        /// </summary>
+        public static string GetUniqueProfileName(string profileName)
+        {
+            var existingNames = Profiles.Select(p => p.Name);
+
+            if (!existingNames.Contains(profileName))
+            {
+                return profileName;
+            }
+
+            int count = 1;
+            string newName;
+            do
+            {
+                newName = $"{profileName} {count}";
+                count++;
+            } while (existingNames.Contains(newName));
+
+            return newName;
+        }
+
         public static bool IsProfileTaken(YargProfile profile)
         {
             return _playersByProfile.ContainsKey(profile);
         }
 
-        public static YargPlayer CreatePlayerFromProfile(YargProfile profile, bool resolveDevices)
+        public static bool IsGuestProfile(YargProfile profile) =>
+            profile != null && _guestProfiles.Contains(profile);
+
+        public static bool IsUnassignedProfile(YargProfile profile) =>
+            profile != null && _placeholderPlayers.Exists(player => player.Profile == profile);
+
+        public static YargPlayer CreatePlayerFromProfile(YargProfile profile, bool resolveDevices,
+            bool claimProfile = true)
         {
             if (!_profiles.Contains(profile))
             {
@@ -159,14 +202,50 @@ namespace YARG.Player
             SurrenderClaimedDevices(deviceInfo);
 
             var player = new YargPlayer(profile, deviceInfo);
-            player.EnableInputs();
-            _players.Add(player);
-            _playersByProfile.Add(profile, player);
-            ActiveProfilesChanged();
             player.RefreshPresets();
-            profile.ClaimProfile();
+            player.EnableInputs();
+            TrackPlayer(player);
+            if (claimProfile)
+            {
+                profile.ClaimProfile();
+            }
+
             PlayerAdded?.Invoke(player);
             return player;
+        }
+
+        public static YargPlayer CreateGuestPlayer(YargProfile profile)
+        {
+            if (IsProfileTaken(profile))
+            {
+                return null;
+            }
+
+            var player = new YargPlayer(profile, new PlayerDeviceInfo(profile));
+            player.RefreshPresets();
+            player.EnableInputs();
+            _guestProfiles.Add(profile);
+            TrackPlayer(player);
+            PlayerAdded?.Invoke(player);
+            return player;
+        }
+
+        public static YargPlayer CreatePlaceholderPlayer(YargProfile profile)
+        {
+            var player = new YargPlayer(profile, new PlayerDeviceInfo(profile));
+            player.RefreshPresets();
+            _placeholderPlayers.Add(player);
+            return player;
+        }
+
+        public static void UntrackPlaceholderPlayer(YargPlayer player) =>
+            _placeholderPlayers.Remove(player);
+
+        private static void TrackPlayer(YargPlayer player)
+        {
+            _players.Add(player);
+            _playersByProfile.Add(player.Profile, player);
+            ActiveProfilesChanged();
         }
 
         public static bool DisposePlayer(YargPlayer player)
@@ -178,6 +257,7 @@ namespace YARG.Player
 
             _players.Remove(player);
             _playersByProfile.Remove(player.Profile);
+            _guestProfiles.Remove(player.Profile);
 
             PlayerRemoved?.Invoke(player);
             player.Dispose();
@@ -198,18 +278,20 @@ namespace YARG.Player
             }
 
             _playersByProfile.Remove(player.Profile);
+            _guestProfiles.Remove(player.Profile);
             _playersByProfile.Add(newProfile, player);
 
             var deviceInfo = BindingsContainer.GetDeviceInfoForProfile(newProfile);
             SurrenderClaimedDevices(deviceInfo, excludePlayer: player);
 
-            player.SwapToProfile(newProfile, deviceInfo, true);
+            player.SwapToProfile(newProfile, deviceInfo, resolveDevices: true);
             ActiveProfilesChanged();
             return true;
         }
 
         private static void SurrenderClaimedDevices(PlayerDeviceInfo deviceInfo, YargPlayer excludePlayer = null)
         {
+            List<InputDeviceInfo> inputs = null;
             foreach (var player in _players)
             {
                 if (player == excludePlayer)
@@ -224,7 +306,14 @@ namespace YARG.Player
 
                 foreach (var claimedMic in player.DeviceInfo.Microphones)
                 {
-                    deviceInfo.RemoveMicrophone(claimedMic.Id);
+                    var id = claimedMic.Id;
+                    if (!deviceInfo.UnresolvedMicrophones.Any(saved => saved.Id == id)) continue;
+                    if (id.EndpointId == null)
+                    {
+                        inputs ??= GlobalAudioHandler.GetAllInputDevices();
+                        if (inputs.Count(input => input.Id == id) != 1) continue;
+                    }
+                    deviceInfo.RemoveMicrophone(id);
                 }
             }
         }
@@ -286,23 +375,14 @@ namespace YARG.Player
             return candidateProfiles.OrderByDescending(e => e.LastUsed).FirstOrDefault();
         }
 
-        public static bool IsControllerTaken(InputDevice device)
-        {
-            foreach (var player in _players)
-            {
-                if (player.DeviceInfo.ContainsController(device))
-                {
-                    return true;
-                }
-            }
+        private static IEnumerable<YargPlayer> PlayersIncludingPlaceholders => _placeholderPlayers.Concat(_players);
 
-            return false;
-        }
+        public static bool IsControllerTaken(InputDevice device) => GetControllerUser(device) != null;
 
 #nullable enable
         public static YargPlayer? GetControllerUser(InputDevice controller)
         {
-            foreach (var player in _players)
+            foreach (var player in PlayersIncludingPlaceholders)
             {
                 if (player.DeviceInfo.ContainsController(controller))
                 {
@@ -313,31 +393,41 @@ namespace YARG.Player
             return null;
         }
 
-        public static YargPlayer? GetMicrophoneUser(MicId id)
+        public static YargPlayer? GetMicrophoneUser(InputDeviceInfo input, bool matchSavedBinding, out MicDevice? microphone)
         {
             foreach (var player in _players)
             {
-                if (player.DeviceInfo.ContainsMicrophone(id))
+                if (player.IsReplay) continue;
+                microphone = player.DeviceInfo.Microphones.Find(device => device.MatchesInputDevice(input));
+                if (microphone != null)
                 {
                     return player;
                 }
             }
 
-            return null;
+            // Without an endpoint ID, a saved name and channel can refer to several inputs.
+            microphone = null;
+            return matchSavedBinding ? _players.Find(player => !player.IsReplay &&
+                player.DeviceInfo.UnresolvedMicrophones.Any(saved => saved.Id == input.Id)) : null;
         }
 #nullable disable
 
         private static void OnDeviceAdded(InputDevice device)
         {
-            foreach (var player in _players)
+            foreach (var player in PlayersIncludingPlaceholders)
             {
+                if (IsControllerTaken(device))
+                {
+                    break;
+                }
+
                 player.DeviceInfo.OnControllerAdded(device);
             }
         }
 
         private static void OnDeviceRemoved(InputDevice device)
         {
-            foreach (var player in _players)
+            foreach (var player in PlayersIncludingPlaceholders)
             {
                 player.DeviceInfo.OnControllerRemoved(device);
             }
@@ -361,6 +451,11 @@ namespace YARG.Player
 
         public static bool TryConnectProfile(InputDevice device)
         {
+            if (IgnoredDevices.IsIgnored(device))
+            {
+                return false;
+            }
+
             if (IsControllerTaken(device))
             {
                 return false;
@@ -419,42 +514,35 @@ namespace YARG.Player
             // Players must be disposed
             _players.ForEach(i => i.Dispose());
             _players.Clear();
+            _guestProfiles.Clear();
+            _placeholderPlayers.Clear();
 
             var main = LoadProfileFile(ProfilesPath, "profiles.json");
-            bool fileMissing = ReferenceEquals(main, ProfileFileResult.Missing);
             bool usedBackup = false;
-            ProfileFileResult source = null;
-
-            if (!fileMissing && main.StructurallyReadable)
+            ProfileFileResult source = main.StructurallyReadable ? main : null;
+            if (source is null)
             {
-                source = main;
-            }
-            else if (!fileMissing)
-            {
-                // The main file is unreadable or not a JSON array, so recover from the backup
                 var backup = LoadProfileFile(ProfilesBackupPath, "profiles.json.bak");
-                YargLogger.LogWarning("Failed to parse the main profiles file, attempting recovery from the backup.");
-
                 if (backup.StructurallyReadable)
                 {
                     source = backup;
                     usedBackup = true;
                 }
-
-                // If neither source is usable, continue with zero profiles rather than aborting
             }
 
             // Register profiles one at a time so a single bad record can't abort the
             // rest; records this version can't load are set aside, never deleted
             int rejectedByThisVersion = 0;
+            bool normalizedVocals = false;
 
             if (source is not null)
             {
                 string sourceName = usedBackup ? "profiles.json.bak" : "profiles.json";
                 foreach (var token in source.Tokens)
                 {
-                    if (TryRegisterProfileToken(token, out _, out string error, out bool setAside))
+                    if (TryRegisterProfileToken(token, out _, out string error, out bool setAside, out bool normalized))
                     {
+                        normalizedVocals |= normalized;
                         continue;
                     }
 
@@ -488,14 +576,13 @@ namespace YARG.Player
                 CopyAsideFailedSource(ProfilesPath, ProfilesPath + ".invalid");
             }
 
-            if (usedBackup || rejectedByThisVersion > 0 || promotedCount > 0)
+            if (usedBackup || rejectedByThisVersion > 0 || promotedCount > 0 || normalizedVocals)
             {
                 // Rewrite the active files from the sanitized set; set-aside records
                 // live on in the sidecar, so nothing is lost
-                SaveProfiles(false);
-                SaveBackupProfiles();
+                SaveProfiles();
             }
-            else if (!fileMissing)
+            else if (source is not null)
             {
                 // Loading was good, so refresh the backup as usual
                 SaveBackupProfiles();
@@ -523,8 +610,9 @@ namespace YARG.Player
         /// message instead of throwing. Duplicate IDs also return false, but with
         /// <paramref name="setAside"/> cleared since retrying them cannot help.
         /// </summary>
-        private static bool TryRegisterProfileToken(JToken token, out YargProfile profile, out string error, out bool setAside)
+        private static bool TryRegisterProfileToken(JToken token, out YargProfile profile, out string error, out bool setAside, out bool normalizedVocals)
         {
+            normalizedVocals = false;
             profile = null;
             error = string.Empty;
             setAside = true;
@@ -550,6 +638,7 @@ namespace YARG.Player
             try
             {
                 profile.GrandfatherIn();
+                normalizedVocals = VocalProfileMigration.NormalizeLive(profile);
             }
             catch (Exception ex)
             {
@@ -584,6 +673,10 @@ namespace YARG.Player
             promotedCount = 0;
             retriedFailedCount = 0;
 
+            if (_unloadedProfiles.Count == 0)
+            {
+                return;
+            }
             string currentVersion = GlobalVariables.Instance.CurrentVersion;
 
             for (int i = _unloadedProfiles.Count - 1; i >= 0; i--)
@@ -602,7 +695,7 @@ namespace YARG.Player
                     continue;
                 }
 
-                if (TryRegisterProfileToken(record.Record, out var profile, out string error, out bool setAside))
+                if (TryRegisterProfileToken(record.Record, out var profile, out string error, out bool setAside, out _))
                 {
                     YargLogger.LogInfo($"Profile '{profile.Name}' loaded after being set aside by version {record.LastTriedVersion}.");
                     _unloadedProfiles.RemoveAt(i);
@@ -758,7 +851,7 @@ namespace YARG.Player
             }
         }
 
-        public static int SaveProfiles(bool updateOrder = true)
+        public static int SaveProfiles()
         {
             if (!_isInitialized)
             {
@@ -766,46 +859,25 @@ namespace YARG.Player
                 return 0;
             }
 
-            if (updateOrder)
-            {
-                UpdateProfileOrder();
-            }
-
             string profilesJson = JsonConvert.SerializeObject(_profiles, Formatting.Indented);
-
-            // We do this dance with the temporary file to avoid the possibility of corruption during saving
-            string tempPath = Path.Combine(ProfilesDirectory, Path.GetRandomFileName());
-
-            try
+            bool written = AtomicDataFile.TryWrite(
+                path: ProfilesPath,
+                json: profilesJson,
+                verify: HoldsAllProfiles,
+                backupPath: ProfilesBackupPath,
+                isExistingValid: IsReadableProfileFile);
+            if (!written)
             {
-                File.WriteAllText(tempPath, profilesJson);
-            }
-            catch (Exception e)
-            {
-                YargLogger.LogFormatError("Failed to write profiles to file: {0}", e.Message);
                 return 0;
             }
 
-            // Verify that the newly written file is valid before replacing the old one
-            int? profileCount = VerifyProfileFile(tempPath);
-            if (profileCount is null || profileCount != _profiles.Count)
-            {
-                YargLogger.LogFormatError("Failed to verify new profiles file: {0} profiles were expected, but {1} were found", _profiles.Count, profileCount ?? -1);
-                File.Delete(tempPath);
-                return 0;
-            }
-
-            if (File.Exists(ProfilesPath))
-            {
-                File.Delete(ProfilesPath);
-            }
-
-            File.Move(tempPath, ProfilesPath);
-
-            BindingsContainer.SaveBindings();
-
-            return _profiles.Count;
+            bool bindingsSaved = BindingsContainer.SaveBindings() >= 0;
+            return bindingsSaved ? _profiles.Count : 0;
         }
+
+        private static bool HoldsAllProfiles(string path) => VerifyProfileFile(path) == _profiles.Count;
+
+        private static bool IsReadableProfileFile(string path) => VerifyProfileFile(path).HasValue;
 
         private static bool SaveBackupProfiles()
         {
@@ -816,9 +888,10 @@ namespace YARG.Player
             }
 
             string profilesJson = JsonConvert.SerializeObject(_profiles, Formatting.Indented);
-            File.WriteAllText(ProfilesBackupPath, profilesJson);
-
-            return true;
+            return AtomicDataFile.TryWrite(
+                path: ProfilesBackupPath,
+                json: profilesJson,
+                verify: HoldsAllProfiles);
         }
 
         private static int? VerifyProfileFile(string path)
@@ -841,7 +914,7 @@ namespace YARG.Player
                 return null;
             }
 
-            return profiles.Count;
+            return profiles?.Count;
         }
 
         public static void SelectAvatar(YargProfile profile, Action callback = null)
@@ -958,6 +1031,7 @@ namespace YARG.Player
 
             _players.RemoveAt(index);
             _players.Insert(index - 1, player);
+            PlayerOrderChanged?.Invoke();
         }
 
         public static void MoveDown(YargPlayer player)
@@ -970,32 +1044,22 @@ namespace YARG.Player
 
             _players.RemoveAt(index);
             _players.Insert(index + 1, player);
+            PlayerOrderChanged?.Invoke();
         }
 
-        public static void UpdateProfileOrder()
+        public static void SetPlayerOrder(List<YargPlayer> order)
         {
-            ClearProfileOrder();
-
-            for (int i = 0; i < _players.Count; i++)
+            var sorted = _players
+                .OrderBy(player => order.IndexOf(player) is var index and >= 0 ? index : int.MaxValue)
+                .ToList();
+            if (sorted.SequenceEqual(_players))
             {
-                _players[i].Profile.AutoConnectOrder = i;
+                return;
             }
-        }
 
-        public static void ClearProfileOrder()
-        {
-            foreach (var profile in Profiles)
-            {
-                profile.AutoConnectOrder = null;
-            }
-        }
-
-        public static void AutoConnectProfiles()
-        {
-            foreach (var profile in Profiles.Where(e => e.AutoConnectOrder != null).OrderBy(e => e.AutoConnectOrder))
-            {
-                CreatePlayerFromProfile(profile, true);
-            }
+            _players.Clear();
+            _players.AddRange(sorted);
+            PlayerOrderChanged?.Invoke();
         }
     }
 }

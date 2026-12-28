@@ -51,6 +51,8 @@ namespace YARG.Menu.Dialogs
         protected CancellationTokenSource _bindingTokenSource;
         protected State                   _state;
 
+        private bool IsBinding => _state is not State.Starting and not State.Done;
+
         protected bool _lefty;
 
         protected abstract (string initial, string complete) BindingMessages { get; set; }
@@ -99,7 +101,7 @@ namespace YARG.Menu.Dialogs
             button.image.color = Color.gray;
 
             _cancelButton.Text.text = Localize.Key("Menu.Dialog.FriendlyBindingDialog.Skip");
-            bool success;
+            bool success = false;
             try
             {
                 success = await BindingLoop(gameMode);
@@ -111,6 +113,11 @@ namespace YARG.Menu.Dialogs
             finally
             {
                 ControlText.text = "";
+            }
+
+            if (!success)
+            {
+                return;
             }
 
             // TODO: if failed, we should show an error message of some sort
@@ -148,7 +155,7 @@ namespace YARG.Menu.Dialogs
                     continue;
                 }
 
-                var highlight = GetHighlightByName(mode, key);
+                var highlight = GetHighlightByName(mode, action.Key);
                 if (highlight is null)
                 {
                     continue;
@@ -167,7 +174,14 @@ namespace YARG.Menu.Dialogs
                 }
                 catch (OperationCanceledException)
                 {
-                    return false;
+                    bool wasClosed = _state == State.Done;
+                    if (wasClosed)
+                    {
+                        return false;
+                    }
+
+                    highlight.gameObject.SetActive(false);
+                    continue;
                 }
 
                 if (possibleControls.Count == 0 && !_bindingTokenSource.IsCancellationRequested)
@@ -181,20 +195,20 @@ namespace YARG.Menu.Dialogs
                     // For now we just take the first thing actuated
                     // TODO: Make that more robust; the Record interface allows for selecting from multiple options
 
-                    var path = BindingSetHelper.TrimControllerName(possibleControls[0], Controller);
+                    var control = possibleControls[0];
 
                     switch (action.Type)
                     {
-                        case BindingType.Button or BindingType.Impulse:
+                        case BindingType.Button or BindingType.Impulse or BindingType.Retrigger:
                             var buttonBinding = _bindingSet.Bindings[action.Key] as ReusableButtonBinding;
                             buttonBinding.ClearBindings();
-                            var buttonConfig = new ReusableSingleButtonBindingConfig(_controllerFamily, path);
+                            var buttonConfig = CreateButtonConfig(control);
                             buttonBinding.AddBinding(new ReusableSingleButtonBinding(buttonConfig));
                             break;
                         case BindingType.Axis:
                             var axisBinding = _bindingSet.Bindings[action.Key] as ReusableAxisBinding;
                             axisBinding.ClearBindings();
-                            var axisConfig = new ReusableSingleAxisBindingConfig(_controllerFamily, path);
+                            var axisConfig = CreateAxisConfig(control);
                             axisBinding.AddBinding(new ReusableSingleAxisBinding(axisConfig));
                             break;
                         case BindingType.Integer:
@@ -218,6 +232,40 @@ namespace YARG.Menu.Dialogs
 
             _state = State.Done;
             return true;
+        }
+
+        private ReusableSingleButtonBindingConfig CreateButtonConfig(InputControl control)
+        {
+            var path = BindingSetHelper.TrimControllerName(control, Controller);
+
+            if (_controllerFamily is not ControllerFamily.Other)
+            {
+                return new ReusableSingleButtonBindingConfig(_controllerFamily, path);
+            }
+
+            return new ReusableSingleButtonBindingConfig
+            {
+                ControlPath = path,
+                DisplayName = control.displayName,
+                SourceLayout = Controller.layout
+            };
+        }
+
+        private ReusableSingleAxisBindingConfig CreateAxisConfig(InputControl control)
+        {
+            var path = BindingSetHelper.TrimControllerName(control, Controller);
+
+            if (_controllerFamily is not ControllerFamily.Other)
+            {
+                return new ReusableSingleAxisBindingConfig(_controllerFamily, path);
+            }
+
+            return new ReusableSingleAxisBindingConfig
+            {
+                ControlPath = path,
+                DisplayName = control.displayName,
+                SourceLayout = Controller.layout
+            };
         }
 
         protected virtual bool IsKeyValid(GameMode mode, string key)
@@ -306,7 +354,7 @@ namespace YARG.Menu.Dialogs
 
         public void OnCancelButtonPressed()
         {
-            if (_state is not State.Starting and not State.Done)
+            if (IsBinding)
             {
                 _bindingTokenSource?.Cancel();
                 return;
@@ -316,9 +364,17 @@ namespace YARG.Menu.Dialogs
             DialogManager.Instance.ClearDialog();
         }
 
+        protected override void Cancel()
+        {
+            if (!IsBinding)
+            {
+                base.Cancel();
+            }
+        }
+
         protected override void OnBeforeClose()
         {
-            if (_state is not State.Starting and not State.Done)
+            if (IsBinding)
             {
                 _bindingTokenSource?.Cancel();
             }
