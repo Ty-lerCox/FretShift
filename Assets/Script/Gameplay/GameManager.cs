@@ -1015,59 +1015,115 @@ namespace YARG.Gameplay
                 }
 
                 var rewardsList = AccountContainer.RecordSongCompletion(ctx, out var bandResult);
-                foreach (var reward in rewardsList)
-                {
-                    if (reward.SongCurrencyEarned > 0)
-                    {
-                        ToastManager.ToastSuccess(
-                            $"{reward.AccountName} earned +${reward.SongCurrencyEarned:N0} (Wallet: ${reward.NewBalance:N0})");
-                    }
 
-                    foreach (var ach in reward.NewlyUnlocked)
-                    {
-                        string badgeSuffix = !string.IsNullOrWhiteSpace(ach.RewardBadgeTag)
-                            ? $", Badge: [{ach.RewardBadgeTag}]"
-                            : string.Empty;
-                        ToastManager.ToastSuccess(
-                            $"Achievement Unlocked ({reward.AccountName}): {ach.Name} (+${ach.RewardCurrency:N0}{badgeSuffix})");
-                    }
-                }
-
-                if (bandResult != null)
-                {
-                    string xpDetail = bandResult.ArenaXpEarned > 0 && bandResult.SessionProXpEarned > 0
-                        ? $"Arena +{bandResult.ArenaXpEarned} XP, Session Pro +{bandResult.SessionProXpEarned} XP"
-                        : bandResult.SessionProXpEarned > 0
-                            ? $"Session Pro +{bandResult.SessionProXpEarned} XP"
-                            : $"Arena +{bandResult.ArenaXpEarned} XP";
-
-                    ToastManager.ToastSuccess(
-                        $"{bandResult.BandName}: +{bandResult.FansEarned:N0} Fans ({xpDetail})");
-
-                    if (bandResult.EraUpgraded)
-                    {
-                        ToastManager.ToastSuccess(
-                            $"ERA UNLOCKED! {bandResult.BandName} reached Era {bandResult.NewEra}: {bandResult.NewEraName} ({bandResult.NewTransportName})!");
-                    }
-
-                    if (bandResult.ArenaRankedUp)
-                    {
-                        ToastManager.ToastSuccess(
-                            $"Arena Tour Rank Up ({bandResult.BandName}): Rank {bandResult.NewArenaRank} — {bandResult.ArenaRankTitle}!");
-                    }
-
-                    if (bandResult.SessionProRankedUp)
-                    {
-                        ToastManager.ToastSuccess(
-                            $"Session Pro Rank Up ({bandResult.BandName}): Rank {bandResult.NewSessionProRank} — {bandResult.SessionProRankTitle}!");
-                    }
-                }
-
+                string tourSummary = null;
+                bool tourFailed = false;
                 if (TourSessionManager.HasActiveGig)
                 {
                     float avgHumanPercent = (float) humanPlayers.Average(p => Mathf.Clamp01(p.BaseStats.Percent));
                     var participantIds = ctx.Seats.Select(s => s.AccountId).Where(id => id != Guid.Empty).Distinct();
-                    TourSessionManager.OnGameplaySongCompleted(Song, humanBandStars, avgHumanPercent, participantIds);
+                    tourSummary = TourSessionManager.OnGameplaySongCompleted(
+                        Song,
+                        humanBandStars,
+                        avgHumanPercent,
+                        participantIds,
+                        out tourFailed,
+                        suppressToasts: true);
+                }
+
+                // Condense all post-song notifications to at most 2 compact toasts (prevents 4-player toast spam!)
+                // Toast 1: Player Cash + Achievement / Badge Unlocks
+                var playerParts = new List<string>();
+                var unlockHighlights = new List<string>();
+                int totalUnlocked = 0;
+
+                foreach (var reward in rewardsList)
+                {
+                    if (reward.SongCurrencyEarned > 0)
+                    {
+                        playerParts.Add(rewardsList.Count == 1
+                            ? $"{reward.AccountName} +${reward.SongCurrencyEarned:N0} (${reward.NewBalance:N0})"
+                            : $"{reward.AccountName} +${reward.SongCurrencyEarned:N0}");
+                    }
+
+                    foreach (var ach in reward.NewlyUnlocked)
+                    {
+                        totalUnlocked++;
+                        if (unlockHighlights.Count < 2)
+                        {
+                            string badgeSuffix = !string.IsNullOrWhiteSpace(ach.RewardBadgeTag)
+                                ? $" [{ach.RewardBadgeTag}]"
+                                : string.Empty;
+                            string ownerPrefix = rewardsList.Count > 1 ? $"{reward.AccountName}: " : string.Empty;
+                            unlockHighlights.Add($"{ownerPrefix}{ach.Name}{badgeSuffix}");
+                        }
+                    }
+                }
+
+                if (playerParts.Count > 0 || totalUnlocked > 0)
+                {
+                    var segments = new List<string>();
+                    if (playerParts.Count > 0)
+                    {
+                        segments.Add(string.Join(", ", playerParts));
+                    }
+
+                    if (totalUnlocked > 0)
+                    {
+                        string extra = totalUnlocked > unlockHighlights.Count
+                            ? $" +{totalUnlocked - unlockHighlights.Count} more"
+                            : string.Empty;
+                        string label = totalUnlocked == 1 ? "Unlocked" : $"{totalUnlocked} Unlocked";
+                        segments.Add($"{label}: {string.Join(", ", unlockHighlights)}{extra}");
+                    }
+
+                    ToastManager.ToastSuccess(string.Join(" | ", segments));
+                }
+
+                // Toast 2: Band Fans + Rank/Era Ups + Tour Gig Progress / Clear
+                var bandSegments = new List<string>();
+                if (bandResult != null)
+                {
+                    string xpDetail = bandResult.ArenaXpEarned > 0 && bandResult.SessionProXpEarned > 0
+                        ? $"Arena +{bandResult.ArenaXpEarned}, Pro +{bandResult.SessionProXpEarned} XP"
+                        : bandResult.SessionProXpEarned > 0
+                            ? $"Pro +{bandResult.SessionProXpEarned} XP"
+                            : $"Arena +{bandResult.ArenaXpEarned} XP";
+
+                    bandSegments.Add($"{bandResult.BandName}: +{bandResult.FansEarned:N0} Fans ({xpDetail})");
+
+                    if (bandResult.EraUpgraded)
+                    {
+                        bandSegments.Add($"ERA {bandResult.NewEra}: {bandResult.NewTransportName}!");
+                    }
+
+                    if (bandResult.ArenaRankedUp)
+                    {
+                        bandSegments.Add($"Arena Rank {bandResult.NewArenaRank}: {bandResult.ArenaRankTitle}!");
+                    }
+
+                    if (bandResult.SessionProRankedUp)
+                    {
+                        bandSegments.Add($"Pro Rank {bandResult.NewSessionProRank}: {bandResult.SessionProRankTitle}!");
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(tourSummary))
+                {
+                    bandSegments.Add(tourSummary);
+                }
+
+                if (bandSegments.Count > 0)
+                {
+                    string combinedBandToast = string.Join(" | ", bandSegments);
+                    if (tourFailed)
+                    {
+                        ToastManager.ToastWarning(combinedBandToast);
+                    }
+                    else
+                    {
+                        ToastManager.ToastSuccess(combinedBandToast);
+                    }
                 }
             }
             catch (Exception ex)

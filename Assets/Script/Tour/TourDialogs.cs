@@ -65,42 +65,24 @@ namespace YARG.Tour
                 lastRow.SetBackgroundAndTextColor(last.Passed ? CLEARED_COLOR : WAGER_COLOR);
             }
 
-            // 4 Eras
-            var eraNames = new[]
+            // Classic Rock Band & Guitar Hero Tour Campaigns
+            var campaigns = TourSessionManager.TourCatalog.GetCampaigns(includeWagers: false);
+            foreach (var campaign in campaigns)
             {
-                (1, "Era 1: Analog & Garage", 0L),
-                (2, "Era 2: Club & Indie Circuit", 500L),
-                (3, "Era 3: Arena & Festival Rock", 2_500L),
-                (4, "Era 4: Stadium & Future Legends", 10_000L),
-            };
+                var capturedCampaign = campaign;
+                var campaignGigs = TourSessionManager.TourCatalog.GetGigsForCampaign(campaign.Id);
+                int cleared = campaignGigs.Count(g => passedIds.Contains(g.Id));
+                int unlockedCount = campaignGigs.Count(g => band.CurrentEra >= g.RequiredEra);
 
-            foreach (var (eraNum, eraTitle, minFans) in eraNames)
-            {
-                var eraGigs = TourSessionManager.TourCatalog.GetStandardGigsForEra(eraNum);
-                int cleared = eraGigs.Count(g => passedIds.Contains(g.Id));
-                bool unlocked = band.CurrentEra >= eraNum;
-
-                if (unlocked)
-                {
-                    int capturedEra = eraNum;
-                    string capturedTitle = eraTitle;
-                    var btn = dialog.AddListButton(
-                        $"{eraTitle}  —  {cleared}/{eraGigs.Count} Gigs Cleared ->",
-                        () =>
-                        {
-                            DialogManager.Instance.ClearDialog();
-                            ShowEraGigsDialog(band, capturedEra, capturedTitle, onChanged);
-                        },
-                        closeOnClick: false);
-                    btn.SetBackgroundAndTextColor(cleared == eraGigs.Count && eraGigs.Count > 0 ? CLEARED_COLOR : ACTION_COLOR);
-                }
-                else
-                {
-                    var locked = dialog.AddListButton(
-                        $"[LOCKED] {eraTitle}  (Reach {minFans:N0} Band Fans to unlock)",
-                        closeOnClick: false);
-                    locked.DisableButton();
-                }
+                var btn = dialog.AddListButton(
+                    $"{campaign.Name} [{campaign.BandFormat}]  —  {cleared}/{campaignGigs.Count} Gigs Cleared ({unlockedCount} Unlocked) ->",
+                    () =>
+                    {
+                        DialogManager.Instance.ClearDialog();
+                        ShowCampaignGigsDialog(band, capturedCampaign, onChanged);
+                    },
+                    closeOnClick: false);
+                btn.SetBackgroundAndTextColor(cleared == campaignGigs.Count && campaignGigs.Count > 0 ? CLEARED_COLOR : ACTION_COLOR);
             }
 
             // Milestone 5: Promoter Wager Gigs
@@ -138,6 +120,93 @@ namespace YARG.Tour
                 },
                 closeOnClick: false);
             bandBtn.SetBackgroundAndTextColor(SUMMARY_COLOR);
+        }
+
+        public static void ShowCampaignGigsDialog(BandRecord band, TourCampaignSummary campaign, Action? onChanged = null)
+        {
+            if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
+            {
+                return;
+            }
+
+            var gigs = TourSessionManager.TourCatalog.GetGigsForCampaign(campaign.Id);
+            var passedIds = AccountContainer.GetPassedGigIds(band.Id);
+            var playablePool = TourSessionManager.BuildSongCandidates(out _);
+            var fullPool = TourSessionManager.BuildFullLibraryCandidates(out _);
+
+            var dialog = DialogManager.Instance.ShowList(
+                $"{campaign.Name} [{campaign.BandFormat}] — {band.BandName} (Era {band.CurrentEra})");
+
+            var backBtn = dialog.AddListButton(
+                "<- Back to Tour Hub",
+                () =>
+                {
+                    DialogManager.Instance.ClearDialog();
+                    ShowTourHubDialog(onChanged);
+                },
+                closeOnClick: false);
+            backBtn.SetBackgroundAndTextColor(SUMMARY_COLOR);
+
+            foreach (var gig in gigs)
+            {
+                var capturedGig = gig;
+                bool unlocked = band.CurrentEra >= gig.RequiredEra;
+                bool cleared = passedIds.Contains(gig.Id);
+                var readiness = TourSlotMatcher.EvaluateGigReadiness(gig, playablePool, fullPool);
+
+                string readyTag;
+                if (readiness.RequiredSlots == 0 || readiness.IsFullyReady)
+                {
+                    readyTag = "[READY]";
+                }
+                else if (readiness.MissingRequired > 0)
+                {
+                    readyTag = $"[{readiness.MissingRequired} MISSING]";
+                }
+                else
+                {
+                    readyTag = $"[SWITCH INSTRUMENTS {readiness.InstalledPlayable}/{readiness.RequiredSlots}]";
+                }
+
+                if (!unlocked)
+                {
+                    long reqFans = gig.RequiredEra switch
+                    {
+                        2 => 500L,
+                        3 => 2_500L,
+                        4 => 10_000L,
+                        _ => 0L,
+                    };
+                    var locked = dialog.AddListButton(
+                        $"[ERA {gig.RequiredEra} — {reqFans:N0} FANS] {gig.Name} ({gig.VenueName}, {gig.Slots.Count} songs) {readyTag}",
+                        closeOnClick: false);
+                    locked.DisableButton();
+                    continue;
+                }
+
+                string prefix = cleared ? "[CLEARED] " : gig.IsHeadliner ? "[HEADLINER] " : string.Empty;
+                string tokenPart = gig.ForgeTokenReward > 0 ? $" | +{gig.ForgeTokenReward} Forge Token" : string.Empty;
+                string modPart = TourCatalog.FormatModifierSummary(gig);
+
+                var btn = dialog.AddListButton(
+                    $"{prefix}[Era {gig.RequiredEra}] {gig.Name} ({gig.VenueName}) {readyTag}  |  +${gig.BonusCash:N0}, +{gig.BonusFans:N0} Fans{tokenPart}  [{modPart}]",
+                    () =>
+                    {
+                        DialogManager.Instance.ClearDialog();
+                        var rolled = TourSessionManager.RollSlotsForGig(capturedGig, out var byHash);
+                        ShowGigContractDialog(band, capturedGig, rolled, byHash, rerollUsed: false, onChanged: onChanged);
+                    },
+                    closeOnClick: false);
+
+                if (cleared)
+                {
+                    btn.SetBackgroundAndTextColor(CLEARED_COLOR);
+                }
+                else if (gig.IsHeadliner)
+                {
+                    btn.SetBackgroundAndTextColor(PRESTIGE_COLOR);
+                }
+            }
         }
 
         public static void ShowEraGigsDialog(BandRecord band, int eraNumber, string eraTitle, Action? onChanged = null)
@@ -294,6 +363,61 @@ namespace YARG.Tour
             {
                 var slot = rolledSlots[i];
                 int slotIdx = i;
+
+                if (slot.Rule.Kind == GigSlotKind.RequiredSong)
+                {
+                    string expectedLabel = $"{slot.Rule.RequiredTitle} — {slot.Rule.RequiredArtist}";
+                    string packTag = !string.IsNullOrWhiteSpace(slot.Rule.RequiredSourceHint)
+                        ? slot.Rule.RequiredSourceHint!.ToUpperInvariant()
+                        : "CLASSIC";
+
+                    if (slot.AssignedSong != null && !slot.IsSubstituted)
+                    {
+                        var okBtn = dialog.AddListButton(
+                            $"Song {i + 1} [INSTALLED — {packTag}]: {slot.AssignedSong.Name} — {slot.AssignedSong.Artist}",
+                            closeOnClick: false);
+                        okBtn.SetBackgroundAndTextColor(CLEARED_COLOR);
+                    }
+                    else if (slot.AssignedSong != null && slot.IsSubstituted)
+                    {
+                        var subBtn = dialog.AddListButton(
+                            $"Song {i + 1} [SUBSTITUTE — Click to Change]: {slot.AssignedSong.Name} — {slot.AssignedSong.Artist}",
+                            () =>
+                            {
+                                DialogManager.Instance.ClearDialog();
+                                ShowPlayerChoiceSongPicker(band, gig, rolledSlots, songsByHash, slotIdx, rerollUsed, onChanged, isSubstitute: true);
+                            },
+                            closeOnClick: false);
+                        subBtn.SetBackgroundAndTextColor(ACTION_COLOR);
+                    }
+                    else if (slot.InstalledButUnplayableForBand)
+                    {
+                        var switchBtn = dialog.AddListButton(
+                            $"Song {i + 1} [SWITCH INSTRUMENTS or Click to Substitute]: {slot.InstalledUnplayableLabel ?? expectedLabel} ({gig.BandFormat})",
+                            () =>
+                            {
+                                DialogManager.Instance.ClearDialog();
+                                ShowPlayerChoiceSongPicker(band, gig, rolledSlots, songsByHash, slotIdx, rerollUsed, onChanged, isSubstitute: true);
+                            },
+                            closeOnClick: false);
+                        switchBtn.SetBackgroundAndTextColor(PRESTIGE_COLOR);
+                    }
+                    else
+                    {
+                        var missingBtn = dialog.AddListButton(
+                            $"Song {i + 1} [MISSING — Needs {packTag} Import | Click to Substitute]: {expectedLabel}",
+                            () =>
+                            {
+                                DialogManager.Instance.ClearDialog();
+                                ShowPlayerChoiceSongPicker(band, gig, rolledSlots, songsByHash, slotIdx, rerollUsed, onChanged, isSubstitute: true);
+                            },
+                            closeOnClick: false);
+                        missingBtn.SetBackgroundAndTextColor(WAGER_COLOR);
+                    }
+
+                    continue;
+                }
+
                 string songTitle = slot.AssignedSong != null
                     ? $"{slot.AssignedSong.Name} — {slot.AssignedSong.Artist}"
                     : "(No playable songs found!)";
@@ -305,7 +429,7 @@ namespace YARG.Tour
                         () =>
                         {
                             DialogManager.Instance.ClearDialog();
-                            ShowPlayerChoiceSongPicker(band, gig, rolledSlots, songsByHash, slotIdx, rerollUsed, onChanged);
+                            ShowPlayerChoiceSongPicker(band, gig, rolledSlots, songsByHash, slotIdx, rerollUsed, onChanged, isSubstitute: false);
                         },
                         closeOnClick: false);
                     pickBtn.SetBackgroundAndTextColor(ACTION_COLOR);
@@ -317,56 +441,79 @@ namespace YARG.Tour
                 }
             }
 
-            // 1 Free Reroll button
-            if (!rerollUsed)
+            // 1 Free Reroll button (only shown when the gig includes dynamic or blind slots)
+            bool hasDynamicSlots = rolledSlots.Any(s =>
+                s.Rule.Kind == GigSlotKind.DynamicRule || s.Rule.Kind == GigSlotKind.BlindAudition);
+            if (hasDynamicSlots)
             {
-                var rerollBtn = dialog.AddListButton(
-                    "Reroll Dynamic Slots (1 Free Reroll)",
-                    () =>
-                    {
-                        var prevHashes = rolledSlots
-                            .Where(s => s.AssignedSong != null)
-                            .Select(s => s.AssignedSong!.SongHash)
-                            .ToList();
-                        var newRoll = TourSessionManager.RollSlotsForGig(gig, out var newMap, prevHashes);
-                        // Preserve any PlayerChoice songs the user already picked
-                        for (int idx = 0; idx < Math.Min(newRoll.Count, rolledSlots.Count); idx++)
+                if (!rerollUsed)
+                {
+                    var rerollBtn = dialog.AddListButton(
+                        "Reroll Dynamic Slots (1 Free Reroll)",
+                        () =>
                         {
-                            if (rolledSlots[idx].Rule.Kind == GigSlotKind.PlayerChoice && rolledSlots[idx].AssignedSong != null)
+                            var prevHashes = rolledSlots
+                                .Where(s => s.AssignedSong != null)
+                                .Select(s => s.AssignedSong!.SongHash)
+                                .ToList();
+                            var newRoll = TourSessionManager.RollSlotsForGig(gig, out var newMap, prevHashes);
+                            // Preserve any PlayerChoice or substituted songs the user already picked
+                            for (int idx = 0; idx < Math.Min(newRoll.Count, rolledSlots.Count); idx++)
                             {
-                                newRoll[idx].AssignedSong = rolledSlots[idx].AssignedSong;
+                                if ((rolledSlots[idx].Rule.Kind == GigSlotKind.PlayerChoice || rolledSlots[idx].IsSubstituted) &&
+                                    rolledSlots[idx].AssignedSong != null)
+                                {
+                                    newRoll[idx].AssignedSong = rolledSlots[idx].AssignedSong;
+                                    newRoll[idx].IsSubstituted = rolledSlots[idx].IsSubstituted;
+                                    newRoll[idx].IsMissingRequiredSong = false;
+                                    newRoll[idx].InstalledButUnplayableForBand = false;
+                                }
                             }
-                        }
 
-                        DialogManager.Instance.ClearDialog();
-                        ShowGigContractDialog(band, gig, newRoll, newMap, rerollUsed: true, onChanged: onChanged);
-                    },
-                    closeOnClick: false);
-                rerollBtn.SetBackgroundAndTextColor(ACTION_COLOR);
-            }
-            else
-            {
-                var spent = dialog.AddListButton("Free Reroll Used for This Contract", closeOnClick: false);
-                spent.DisableButton();
+                            DialogManager.Instance.ClearDialog();
+                            ShowGigContractDialog(band, gig, newRoll, newMap, rerollUsed: true, onChanged: onChanged);
+                        },
+                        closeOnClick: false);
+                    rerollBtn.SetBackgroundAndTextColor(ACTION_COLOR);
+                }
+                else
+                {
+                    var spent = dialog.AddListButton("Free Reroll Used for This Contract", closeOnClick: false);
+                    spent.DisableButton();
+                }
             }
 
             // START GIG button
             var resolvedSongs = new List<SongEntry>();
+            int unresolvedCount = 0;
             foreach (var slot in rolledSlots)
             {
                 if (slot.AssignedSong != null && songsByHash.TryGetValue(slot.AssignedSong.SongHash, out var entry))
                 {
                     resolvedSongs.Add(entry);
                 }
+                else
+                {
+                    unresolvedCount++;
+                }
             }
 
-            string startLabel = gig.IsWager
-                ? $"PAY ${gig.WagerBuyIn:N0} BUY-IN & START WAGER GIG! ({resolvedSongs.Count} Songs)"
-                : $"START GIG! ({resolvedSongs.Count} Songs)";
+            string startLabel = unresolvedCount > 0
+                ? $"MISSING {unresolvedCount} SONG(S) — Import Required Track or Click Slot to Substitute"
+                : gig.IsWager
+                    ? $"PAY ${gig.WagerBuyIn:N0} BUY-IN & START WAGER GIG! ({resolvedSongs.Count} Songs)"
+                    : $"START GIG! ({resolvedSongs.Count} Songs)";
             var startBtn = dialog.AddListButton(
                 startLabel,
                 () =>
                 {
+                    if (unresolvedCount > 0)
+                    {
+                        ToastManager.ToastWarning(
+                            $"Cannot start yet: {unresolvedCount} required song(s) are missing or need a different band instrument. Click any highlighted slot to substitute.");
+                        return;
+                    }
+
                     if (resolvedSongs.Count == 0)
                     {
                         ToastManager.ToastWarning("No playable songs found for your active band. Scan songs or adjust instruments.");
@@ -384,7 +531,7 @@ namespace YARG.Tour
                     }
                 },
                 closeOnClick: false);
-            startBtn.SetBackgroundAndTextColor(MenuData.Colors.ConfirmButton);
+            startBtn.SetBackgroundAndTextColor(unresolvedCount > 0 ? WAGER_COLOR : MenuData.Colors.ConfirmButton);
 
             var backBtn = dialog.AddListButton(
                 "<- Back to Tour Hub",
@@ -404,7 +551,8 @@ namespace YARG.Tour
             Dictionary<string, SongEntry> songsByHash,
             int slotIndex,
             bool rerollUsed,
-            Action? onChanged)
+            Action? onChanged,
+            bool isSubstitute = false)
         {
             if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
             {
@@ -426,7 +574,10 @@ namespace YARG.Tour
                 .Take(80)
                 .ToList();
 
-            var dialog = DialogManager.Instance.ShowList($"Pick Player's Choice Song (Slot {slotIndex + 1})");
+            string pickerTitle = isSubstitute
+                ? $"Substitute Local Song (Slot {slotIndex + 1})"
+                : $"Pick Player's Choice Song (Slot {slotIndex + 1})";
+            var dialog = DialogManager.Instance.ShowList(pickerTitle);
 
             var backBtn = dialog.AddListButton(
                 "<- Back to Gig Contract",
@@ -452,6 +603,13 @@ namespace YARG.Tour
                     () =>
                     {
                         rolledSlots[slotIndex].AssignedSong = captured;
+                        if (isSubstitute)
+                        {
+                            rolledSlots[slotIndex].IsSubstituted = true;
+                            rolledSlots[slotIndex].IsMissingRequiredSong = false;
+                            rolledSlots[slotIndex].InstalledButUnplayableForBand = false;
+                        }
+
                         if (freshMap.TryGetValue(captured.SongHash, out var entry))
                         {
                             songsByHash[captured.SongHash] = entry;

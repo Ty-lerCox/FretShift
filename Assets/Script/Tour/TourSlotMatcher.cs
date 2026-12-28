@@ -1,63 +1,417 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace YARG.Tour
 {
     /// <summary>
-    /// Pure C# dynamic gig setlist generator and gig completion evaluator.
-    /// Blends Official Setlist tracks and custom local songs via flexible slot rules with graceful fallback,
-    /// guaranteeing every rolled setlist is playable and deduplicated.
+    /// Pure C# Tour setlist matcher, YARG stock-song detector, normalized RequiredSong resolver,
+    /// and gig completion evaluator.
     /// </summary>
     public static class TourSlotMatcher
     {
+        private static readonly HashSet<string> YargStockSources = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "yarg",
+            "yargdlc",
+            "yarn",
+        };
+
+        private static readonly Regex TrailingBracketRegex =
+            new(@"\s*(\([^)]*\)|\[[^\]]*\])\s*$", RegexOptions.Compiled);
+
+        private static readonly Regex ArtistCoverTagRegex =
+            new(@"\s*\((wavegroup|steve ouimette|harmonix|neversoft|cover|live|rb\d.*|gh\d.*)\)\s*",
+                RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        private static readonly string[] DisqualifiedTitleMarkers =
+        {
+            "2017 edition",
+            "mute test",
+            "4 ch test",
+            "basic 2 playing notes",
+            "basic 3 different notes",
+            "basic 4 durations",
+            "basic 5 chords",
+            "starpower 2 combos",
+            "starpower 3 whammy",
+            "starpower 4 wail",
+            "starpower 5 hammer",
+            "starpower 6 pull",
+            "whammy time",
+        };
+
+        /// <summary>
+        /// Returns true when the song's <c>source</c> / <c>icon</c> identifies a stock YARG / YARN setlist track.
+        /// </summary>
+        public static bool IsYargStockSong(string? source)
+        {
+            if (source == null || string.IsNullOrWhiteSpace(source))
+            {
+                return false;
+            }
+
+            return YargStockSources.Contains(source.Trim());
+        }
+
+        public static string NormalizeCore(string? text)
+        {
+            if (text == null || string.IsNullOrWhiteSpace(text))
+            {
+                return string.Empty;
+            }
+
+            string decomposed = text.Trim().Normalize(NormalizationForm.FormD);
+            var sb = new StringBuilder(decomposed.Length + 8);
+            bool lastWasSpace = true;
+
+            for (int i = 0; i < decomposed.Length; i++)
+            {
+                char c = decomposed[i];
+                var cat = CharUnicodeInfo.GetUnicodeCategory(c);
+                if (cat == UnicodeCategory.NonSpacingMark)
+                {
+                    continue;
+                }
+
+                if (c == '&')
+                {
+                    if (!lastWasSpace)
+                    {
+                        sb.Append(' ');
+                    }
+                    sb.Append("and ");
+                    lastWasSpace = true;
+                    continue;
+                }
+
+                if (c == '\'' || c == '\u2019' || c == '`')
+                {
+                    // Drop apostrophes inside contractions ("Ain't" -> "aint", "Don't" -> "dont")
+                    continue;
+                }
+
+                if (char.IsLetterOrDigit(c))
+                {
+                    sb.Append(char.ToLowerInvariant(c));
+                    lastWasSpace = false;
+                }
+                else if (!lastWasSpace)
+                {
+                    sb.Append(' ');
+                    lastWasSpace = true;
+                }
+            }
+
+            return sb.ToString().Trim();
+        }
+
+        public static string StripTrailingQualifiers(string? text)
+        {
+            if (text == null || string.IsNullOrWhiteSpace(text))
+            {
+                return string.Empty;
+            }
+
+            string current = text.Trim();
+            while (TrailingBracketRegex.IsMatch(current))
+            {
+                string next = TrailingBracketRegex.Replace(current, string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(next) || next.Length == current.Length)
+                {
+                    break;
+                }
+
+                current = next;
+            }
+
+            return current;
+        }
+
+        public static string NormalizeArtist(string? artist)
+        {
+            if (artist == null || string.IsNullOrWhiteSpace(artist))
+            {
+                return string.Empty;
+            }
+
+            string cleaned = ArtistCoverTagRegex.Replace(artist, " ");
+            cleaned = StripTrailingQualifiers(cleaned);
+            string norm = NormalizeCore(cleaned);
+            if (norm.StartsWith("the ", StringComparison.Ordinal) && norm.Length > 4)
+            {
+                norm = norm.Substring(4);
+            }
+
+            return norm;
+        }
+
+        private static bool IsDisqualifiedCandidate(TourSongCandidate cand)
+        {
+            if (IsYargStockSong(cand.Source))
+            {
+                return true;
+            }
+
+            if (!string.IsNullOrWhiteSpace(cand.Genre) &&
+                string.Equals(cand.Genre.Trim(), "Meme", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            string name = cand.Name ?? string.Empty;
+            for (int i = 0; i < DisqualifiedTitleMarkers.Length; i++)
+            {
+                if (name.IndexOf(DisqualifiedTitleMarkers[i], StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Resolves a classic game <see cref="GigSlotKind.RequiredSong"/> against installed songs using
+        /// diacritic/punctuation-insensitive Title + Artist matching and smart preference scoring.
+        /// Never returns a YARG stock song or meme/demo/mute-test variant when a real chart exists.
+        /// </summary>
+        public static TourSongCandidate? MatchRequiredSong(
+            GigSlotRule rule,
+            IReadOnlyList<TourSongCandidate> pool,
+            HashSet<string>? usedHashes = null)
+        {
+            if (rule == null || pool == null || pool.Count == 0 || string.IsNullOrWhiteSpace(rule.RequiredTitle))
+            {
+                return null;
+            }
+
+            string reqExactTitle = NormalizeCore(rule.RequiredTitle);
+            string reqStrippedTitle = NormalizeCore(StripTrailingQualifiers(rule.RequiredTitle));
+            string reqArtist = NormalizeArtist(rule.RequiredArtist);
+            bool hasArtistReq = !string.IsNullOrWhiteSpace(reqArtist);
+            string sourceHint = (rule.RequiredSourceHint ?? string.Empty).Trim();
+
+            TourSongCandidate? best = null;
+            int bestScore = int.MinValue;
+
+            for (int i = 0; i < pool.Count; i++)
+            {
+                var cand = pool[i];
+                if (usedHashes != null && usedHashes.Contains(cand.SongHash))
+                {
+                    continue;
+                }
+
+                if (IsDisqualifiedCandidate(cand))
+                {
+                    continue;
+                }
+
+                string candExactTitle = NormalizeCore(cand.Name);
+                string candStrippedTitle = NormalizeCore(StripTrailingQualifiers(cand.Name));
+
+                int score = 0;
+                if (candExactTitle == reqExactTitle)
+                {
+                    score += 140;
+                }
+                else if (!string.IsNullOrWhiteSpace(reqStrippedTitle) &&
+                         (candStrippedTitle == reqStrippedTitle ||
+                          candExactTitle == reqStrippedTitle ||
+                          candStrippedTitle == reqExactTitle))
+                {
+                    score += 100;
+                }
+                else
+                {
+                    continue;
+                }
+
+                if (hasArtistReq)
+                {
+                    string candArtist = NormalizeArtist(cand.Artist);
+                    if (candArtist == reqArtist)
+                    {
+                        score += 140;
+                    }
+                    else if (!string.IsNullOrWhiteSpace(candArtist) &&
+                             (candArtist.StartsWith(reqArtist, StringComparison.Ordinal) ||
+                              reqArtist.StartsWith(candArtist, StringComparison.Ordinal)))
+                    {
+                        score += 75;
+                    }
+                    else
+                    {
+                        continue;
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(sourceHint) &&
+                    string.Equals((cand.Source ?? string.Empty).Trim(), sourceHint, StringComparison.OrdinalIgnoreCase))
+                {
+                    score += 80;
+                }
+
+                // Prefer standard master charts over special/co-op/demo/convert variants
+                string rawName = cand.Name ?? string.Empty;
+                if (rawName.IndexOf("vocal version", StringComparison.OrdinalIgnoreCase) >= 0) score -= 120;
+                if (rawName.IndexOf("(co-op)", StringComparison.OrdinalIgnoreCase) >= 0) score -= 60;
+                if (rawName.IndexOf("demo)", StringComparison.OrdinalIgnoreCase) >= 0) score -= 150;
+                if (rawName.IndexOf("convert)", StringComparison.OrdinalIgnoreCase) >= 0) score -= 25;
+
+                if (cand.BandDifficulty >= 0) score += 20;
+                if (cand.HasRealGuitar) score += 5;
+
+                if (best == null || score > bestScore ||
+                    (score == bestScore && rawName.Length < (best.Name?.Length ?? int.MaxValue)))
+                {
+                    best = cand;
+                    bestScore = score;
+                }
+            }
+
+            return best;
+        }
+
+        public static TourGigReadiness EvaluateGigReadiness(
+            TourGigDefinition gig,
+            IReadOnlyList<TourSongCandidate> playablePool,
+            IReadOnlyList<TourSongCandidate>? fullLibraryPool = null)
+        {
+            var readiness = new TourGigReadiness
+            {
+                TotalSlots = gig.Slots.Count,
+            };
+
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var rule in gig.Slots)
+            {
+                if (rule.Kind != GigSlotKind.RequiredSong)
+                {
+                    continue;
+                }
+
+                readiness.RequiredSlots++;
+                var playableMatch = MatchRequiredSong(rule, playablePool, used);
+                if (playableMatch != null)
+                {
+                    used.Add(playableMatch.SongHash);
+                    readiness.InstalledPlayable++;
+                    continue;
+                }
+
+                if (fullLibraryPool != null)
+                {
+                    var installedElsewhere = MatchRequiredSong(rule, fullLibraryPool, used);
+                    if (installedElsewhere != null)
+                    {
+                        readiness.InstalledWrongInstrument++;
+                        continue;
+                    }
+                }
+
+                readiness.MissingRequired++;
+            }
+
+            return readiness;
+        }
+
         public static List<RolledGigSlot> RollSetlist(
             TourGigDefinition gig,
             IReadOnlyList<TourSongCandidate> playablePool,
             Random rng,
-            IReadOnlyCollection<string>? avoidHashesFromPreviousRoll = null)
+            IReadOnlyCollection<string>? avoidHashesFromPreviousRoll = null,
+            IReadOnlyList<TourSongCandidate>? fullLibraryPool = null)
         {
             var rolled = new List<RolledGigSlot>(gig.Slots.Count);
-            if (playablePool == null || playablePool.Count == 0)
+            if (gig.Slots.Count == 0)
             {
                 return rolled;
             }
 
+            // Exclude YARG stock songs & meme/tutorial entries from Tour rolling whenever non-stock songs exist
+            var rawPool = playablePool ?? Array.Empty<TourSongCandidate>();
+            var nonStockPool = rawPool.Where(c => !IsDisqualifiedCandidate(c)).ToList();
+            var dynamicPool = nonStockPool.Count > 0 ? nonStockPool : rawPool.ToList();
+
             var usedHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // First pass: resolve fixed RequiredSong slots so Dynamic/PlayerChoice slots never collide with them
+            var preResolved = new TourSongCandidate?[gig.Slots.Count];
+            var missingFlags = new bool[gig.Slots.Count];
+            var wrongInstFlags = new bool[gig.Slots.Count];
+            var wrongInstLabels = new string?[gig.Slots.Count];
 
             for (int i = 0; i < gig.Slots.Count; i++)
             {
                 var rule = gig.Slots[i];
-                if (rule.Kind == GigSlotKind.PlayerChoice)
+                if (rule.Kind != GigSlotKind.RequiredSong)
                 {
-                    // Pre-fill with a smart default suggestion that the player can freely swap before starting!
-                    var pick = PickCandidate(
-                        playablePool,
-                        usedHashes,
-                        avoidHashesFromPreviousRoll,
-                        rule,
-                        rng,
-                        out bool matchedAll,
-                        out bool usedFallback);
-                    if (pick != null)
-                    {
-                        usedHashes.Add(pick.SongHash);
-                    }
+                    continue;
+                }
 
+                var match = MatchRequiredSong(rule, nonStockPool, usedHashes);
+                if (match != null)
+                {
+                    usedHashes.Add(match.SongHash);
+                    preResolved[i] = match;
+                }
+                else
+                {
+                    var installedOther = fullLibraryPool != null
+                        ? MatchRequiredSong(rule, fullLibraryPool, usedHashes)
+                        : null;
+                    if (installedOther != null)
+                    {
+                        wrongInstFlags[i] = true;
+                        wrongInstLabels[i] = $"{installedOther.Name} — {installedOther.Artist}";
+                    }
+                    else
+                    {
+                        missingFlags[i] = true;
+                    }
+                }
+            }
+
+            for (int i = 0; i < gig.Slots.Count; i++)
+            {
+                var rule = gig.Slots[i];
+                if (rule.Kind == GigSlotKind.RequiredSong)
+                {
                     rolled.Add(new RolledGigSlot
                     {
                         SlotIndex = i,
                         Rule = rule,
-                        AssignedSong = pick,
-                        MatchedAllPreferences = matchedAll,
-                        UsedFallback = usedFallback,
+                        AssignedSong = preResolved[i],
+                        MatchedAllPreferences = preResolved[i] != null,
+                        UsedFallback = false,
+                        IsMissingRequiredSong = missingFlags[i],
+                        InstalledButUnplayableForBand = wrongInstFlags[i],
+                        InstalledUnplayableLabel = wrongInstLabels[i],
+                    });
+                    continue;
+                }
+
+                if (dynamicPool.Count == 0)
+                {
+                    rolled.Add(new RolledGigSlot
+                    {
+                        SlotIndex = i,
+                        Rule = rule,
+                        AssignedSong = null,
+                        MatchedAllPreferences = false,
+                        UsedFallback = true,
                     });
                     continue;
                 }
 
                 var song = PickCandidate(
-                    playablePool,
+                    dynamicPool,
                     usedHashes,
                     avoidHashesFromPreviousRoll,
                     rule,

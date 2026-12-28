@@ -13,6 +13,7 @@ namespace YARG.Tour
         DynamicRule,
         BlindAudition,
         PlayerChoice,
+        RequiredSong,
     }
 
     [JsonConverter(typeof(StringEnumConverter))]
@@ -30,6 +31,9 @@ namespace YARG.Tour
     {
         public GigSlotKind Kind { get; set; } = GigSlotKind.DynamicRule;
         public string Label { get; set; } = "Dynamic Pick";
+        public string? RequiredTitle { get; set; }
+        public string? RequiredArtist { get; set; }
+        public string? RequiredSourceHint { get; set; }
         public List<string>? PreferredGenres { get; set; }
         public int? YearMin { get; set; }
         public int? YearMax { get; set; }
@@ -39,9 +43,23 @@ namespace YARG.Tour
         public bool PreferOfficialSetlist { get; set; }
     }
 
+    public sealed class TourCampaignSummary
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string BandFormat { get; set; } = "Full Band";
+        public bool IsWager { get; set; }
+        public int GigCount { get; set; }
+        public int MinEra { get; set; } = 1;
+        public int MaxEra { get; set; } = 4;
+    }
+
     public sealed class TourGigDefinition
     {
         public string Id { get; set; } = string.Empty;
+        public string CampaignId { get; set; } = "rb1_world_tour";
+        public string CampaignName { get; set; } = "Rock Band 1 — World Tour";
+        public string BandFormat { get; set; } = "Full Band";
         public string VenueId { get; set; } = string.Empty;
         public string VenueName { get; set; } = string.Empty;
         public int RequiredEra { get; set; } = 1;
@@ -89,6 +107,21 @@ namespace YARG.Tour
         public TourSongCandidate? AssignedSong { get; set; }
         public bool MatchedAllPreferences { get; set; }
         public bool UsedFallback { get; set; }
+        public bool IsMissingRequiredSong { get; set; }
+        public bool InstalledButUnplayableForBand { get; set; }
+        public string? InstalledUnplayableLabel { get; set; }
+        public bool IsSubstituted { get; set; }
+    }
+
+    public sealed class TourGigReadiness
+    {
+        public int TotalSlots { get; set; }
+        public int RequiredSlots { get; set; }
+        public int InstalledPlayable { get; set; }
+        public int InstalledWrongInstrument { get; set; }
+        public int MissingRequired { get; set; }
+
+        public bool IsFullyReady => MissingRequired == 0 && InstalledWrongInstrument == 0;
     }
 
     public sealed class TourGigSongOutcome

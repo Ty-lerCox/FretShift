@@ -25,6 +25,7 @@ using YARG.Playlists;
 using YARG.Song;
 using YARG.Settings;
 using YARG.Settings.Types;
+using YARG.Tour;
 
 namespace YARG.Menu.Filters
 {
@@ -195,6 +196,69 @@ namespace YARG.Menu.Filters
         private static Func<SongEntry, bool> _activeFilterPredicate;
         private static bool _activeFilterPredicateBuilt;
 
+        private const string HideYargStockPref = "YARG_HideYargStockSongs";
+        private static int _cachedStockCountRevision = -1;
+        private static int _cachedStockSongCount;
+        private static bool _cachedHasNonStockSongs;
+
+        /// <summary>
+        /// When enabled (default ON), hides stock YARG/YARN setlist tracks from Quickplay
+        /// whenever any non-stock (Rock Band, Guitar Hero, or custom) songs are installed.
+        /// </summary>
+        public static bool HideYargStockSongs
+        {
+            get => PlayerPrefs.GetInt(HideYargStockPref, 1) != 0;
+            set
+            {
+                PlayerPrefs.SetInt(HideYargStockPref, value ? 1 : 0);
+                PlayerPrefs.Save();
+                RefreshActiveFilterPredicate();
+            }
+        }
+
+        private static void EnsureStockSongCountsCached()
+        {
+            if (_cachedStockCountRevision == SongContainer.LibraryRevision)
+            {
+                return;
+            }
+
+            _cachedStockCountRevision = SongContainer.LibraryRevision;
+            int stockCount = 0;
+            bool hasNonStock = false;
+            foreach (var song in SongContainer.Songs)
+            {
+                if (TourSlotMatcher.IsYargStockSong(song.Source.Original))
+                {
+                    stockCount++;
+                }
+                else
+                {
+                    hasNonStock = true;
+                }
+            }
+
+            _cachedStockSongCount = stockCount;
+            _cachedHasNonStockSongs = hasNonStock;
+        }
+
+        public static int GetYargStockSongCount()
+        {
+            EnsureStockSongCountsCached();
+            return _cachedStockSongCount;
+        }
+
+        public static bool ShouldHideYargStockSongs()
+        {
+            if (!HideYargStockSongs)
+            {
+                return false;
+            }
+
+            EnsureStockSongCountsCached();
+            return _cachedHasNonStockSongs && _cachedStockSongCount > 0;
+        }
+
         /// <summary>
         /// The songs the library shows. Until the filters have been built this session, the Real Guitar
         /// choice (which is always remembered) still applies, so it holds from the moment YARG opens.
@@ -211,23 +275,39 @@ namespace YARG.Menu.Filters
 
         private static Func<SongEntry, bool> BuildStartupPredicate()
         {
+            var predicates = new List<Func<SongEntry, bool>>();
+
+            if (ShouldHideYargStockSongs())
+            {
+                predicates.Add(entry => !TourSlotMatcher.IsYargStockSong(entry.Source.Original));
+            }
+
             var realGuitarPred = RememberedRealGuitarPredicate();
+            if (realGuitarPred != null)
+            {
+                predicates.Add(realGuitarPred);
+            }
+
             bool onlyPlayable = SettingsManager.Settings?.OnlyShowPlayableSongs.Value == true;
-            if (!onlyPlayable)
+            if (onlyPlayable)
             {
-                return realGuitarPred;
+                var playableSongs = SongContainer.GetSortedCategory(SortAttribute.Playable)
+                    .SelectMany(category => category.Songs)
+                    .ToHashSet();
+                predicates.Add(playableSongs.Contains);
             }
 
-            var playableSongs = SongContainer.GetSortedCategory(SortAttribute.Playable)
-                .SelectMany(category => category.Songs)
-                .ToHashSet();
-
-            if (realGuitarPred == null)
+            if (predicates.Count == 0)
             {
-                return playableSongs.Contains;
+                return null;
             }
 
-            return entry => playableSongs.Contains(entry) && realGuitarPred(entry);
+            if (predicates.Count == 1)
+            {
+                return predicates[0];
+            }
+
+            return entry => predicates.All(p => p(entry));
         }
 
         private static bool _hasSavedFilters;
@@ -674,7 +754,11 @@ namespace YARG.Menu.Filters
         public static void RefreshActiveFilterPredicate()
         {
             var menu = GetMenuInstance();
-            if (menu == null) return;
+            if (menu == null)
+            {
+                _activeFilterPredicateBuilt = false;
+                return;
+            }
 
             menu.RestoreSavedFilters();
             menu.EnsureAllDefaults();
@@ -1421,6 +1505,11 @@ namespace YARG.Menu.Filters
         private Func<SongEntry, bool> BuildFilterPredicate()
         {
             var predicates = new List<Func<SongEntry, bool>>();
+
+            if (ShouldHideYargStockSongs())
+            {
+                predicates.Add(entry => !TourSlotMatcher.IsYargStockSong(entry.Source.Original));
+            }
 
             if (SettingsManager.Settings.OnlyShowPlayableSongs.Value)
             {

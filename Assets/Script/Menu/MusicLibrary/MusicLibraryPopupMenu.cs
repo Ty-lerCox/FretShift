@@ -28,7 +28,7 @@ namespace YARG.Menu.MusicLibrary
         private static readonly string[] POPUP_ITEM_ORDER =
         {
             "RandomSong", "BackToTop", "ScanSongs", "SortBy", "GoToSection", "StartTheSet", "Filters",
-            "ActiveBandFilter", "TourMode", "GearShop", "BandHub", "PlayShow",
+            "ActiveBandFilter", "HideStockSongs", "TourMode", "GearShop", "BandHub", "PlayShow",
             "AddToFavorites", "AddToSetlist", "AddToPlaylist", "AddPlaylistToSetlist",
             "SaveSetlistToPlaylist", "RemoveFromFavorites", "RemoveFromSetlist", "RemoveFromPlaylist",
             "CreateNewPlaylist", "RenamePlaylist", "DeleteSetlist", "DeletePlaylist", "CollapseAll", "ExpandAll",
@@ -428,6 +428,30 @@ namespace YARG.Menu.MusicLibrary
                             $"Active Band Filter OFF: showing all {updated.TotalCount:N0} songs");
                     }
                 });
+
+                int stockCount = YARG.Menu.Filters.FiltersMenu.GetYargStockSongCount();
+                if (stockCount > 0)
+                {
+                    bool hideStock = YARG.Menu.Filters.FiltersMenu.HideYargStockSongs;
+                    string stockLabel = hideStock
+                        ? $"Hide YARG Stock Songs: ON ({stockCount:N0} hidden)"
+                        : $"Hide YARG Stock Songs: OFF ({stockCount:N0} shown)";
+                    AddItem("HideStockSongs", stockLabel, () =>
+                    {
+                        bool nextHide = !YARG.Menu.Filters.FiltersMenu.HideYargStockSongs;
+                        YARG.Menu.Filters.FiltersMenu.HideYargStockSongs = nextHide;
+                        _musicLibrary.Refresh();
+                        Close();
+                        if (nextHide)
+                        {
+                            ToastManager.ToastSuccess($"Hidden {stockCount:N0} YARG stock songs from library.");
+                        }
+                        else
+                        {
+                            ToastManager.ToastInformation($"Showing {stockCount:N0} YARG stock songs in library.");
+                        }
+                    });
+                }
 
                 if (AccountContainer.IsInitialized)
                 {

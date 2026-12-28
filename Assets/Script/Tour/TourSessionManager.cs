@@ -161,8 +161,29 @@ namespace YARG.Tour
 
         public static List<TourSongCandidate> BuildSongCandidates(out Dictionary<string, SongEntry> byHash)
         {
+            return BuildCandidatesFromEntries(GetPlayableSongsForActiveBand(), out byHash);
+        }
+
+        public static List<TourSongCandidate> BuildFullLibraryCandidates(out Dictionary<string, SongEntry> byHash)
+        {
+            var all = new List<SongEntry>();
+            var seen = new HashSet<HashWrapper>();
+            foreach (var song in SongContainer.Songs)
+            {
+                if (seen.Add(song.Hash))
+                {
+                    all.Add(song);
+                }
+            }
+
+            return BuildCandidatesFromEntries(all, out byHash);
+        }
+
+        private static List<TourSongCandidate> BuildCandidatesFromEntries(
+            List<SongEntry> sourceSongs,
+            out Dictionary<string, SongEntry> byHash)
+        {
             byHash = new Dictionary<string, SongEntry>(StringComparer.OrdinalIgnoreCase);
-            var playableSongs = GetPlayableSongsForActiveBand();
 
             var activeAccountIds = new List<Guid>();
             foreach (var player in PlayerContainer.Players)
@@ -179,10 +200,17 @@ namespace YARG.Tour
             }
 
             var playCounts = AccountContainer.GetSongPlayCounts(activeAccountIds);
-            var candidates = new List<TourSongCandidate>(playableSongs.Count);
+            bool hasNonStock = sourceSongs.Any(s => !TourSlotMatcher.IsYargStockSong(s.Source.Original));
+            var candidates = new List<TourSongCandidate>(sourceSongs.Count);
 
-            foreach (var song in playableSongs)
+            foreach (var song in sourceSongs)
             {
+                string sourceStr = song.Source.Original ?? string.Empty;
+                if (hasNonStock && TourSlotMatcher.IsYargStockSong(sourceStr))
+                {
+                    continue;
+                }
+
                 string hashStr = song.Hash.ToString();
                 if (byHash.ContainsKey(hashStr))
                 {
@@ -191,9 +219,7 @@ namespace YARG.Tour
 
                 byHash[hashStr] = song;
 
-                string sourceStr = song.Source.Original ?? string.Empty;
-                bool isOfficial = sourceStr.IndexOf("yarg", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    sourceStr.IndexOf("official", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isOfficial = TourSlotMatcher.IsYargStockSong(sourceStr);
 
                 bool hasRealGuitar = song.HasInstrument(Instrument.ProGuitar_22Fret) ||
                     song.HasInstrument(Instrument.ProGuitar_17Fret) ||
@@ -230,8 +256,9 @@ namespace YARG.Tour
             out Dictionary<string, SongEntry> byHash,
             IReadOnlyCollection<string>? avoidPrevious = null)
         {
-            var candidates = BuildSongCandidates(out byHash);
-            return TourSlotMatcher.RollSetlist(gig, candidates, _rng, avoidPrevious);
+            var playableCandidates = BuildSongCandidates(out byHash);
+            var fullCandidates = BuildFullLibraryCandidates(out _);
+            return TourSlotMatcher.RollSetlist(gig, playableCandidates, _rng, avoidPrevious, fullCandidates);
         }
 
         public static bool TryLaunchGig(
@@ -310,16 +337,19 @@ namespace YARG.Tour
             return true;
         }
 
-        public static void OnGameplaySongCompleted(
+        public static string? OnGameplaySongCompleted(
             SongEntry song,
             int bandStars,
             float avgHumanPercent,
-            IEnumerable<Guid> participatingAccounts)
+            IEnumerable<Guid> participatingAccounts,
+            out bool isFailureWarning,
+            bool suppressToasts = false)
         {
+            isFailureWarning = false;
             var session = ActiveSession;
             if (session == null)
             {
-                return;
+                return null;
             }
 
             foreach (var id in participatingAccounts)
@@ -333,7 +363,7 @@ namespace YARG.Tour
             session.Outcomes.Add(new TourGigSongOutcome
             {
                 SongHash = song.Hash.ToString(),
-                SongName = song.Name,
+                SongName = song.Name.Original ?? string.Empty,
                 BandStars = bandStars,
                 AverageHumanPercent = avgHumanPercent,
                 Failed = false,
@@ -345,9 +375,12 @@ namespace YARG.Tour
             if (done < total)
             {
                 string starText = bandStars >= 6 ? "GOLD*" : $"{bandStars}*";
-                ToastManager.ToastInformation(
-                    $"Tour Gig [{done}/{total}]: {song.Name} ({starText}, {avgHumanPercent * 100f:0}%) — {total - done} song(s) left!");
-                return;
+                string progressMsg = $"Gig [{done}/{total}] ({starText}, {avgHumanPercent * 100f:0}%) — {total - done} left";
+                if (!suppressToasts)
+                {
+                    ToastManager.ToastInformation($"Tour {progressMsg}");
+                }
+                return progressMsg;
             }
 
             // Final song of the Tour Gig finished — settle bonuses, Forge Tokens, and Era progression!
@@ -361,10 +394,39 @@ namespace YARG.Tour
             LastCompletedResult = result;
             ActiveSession = null;
 
-            if (result != null)
+            if (result == null)
             {
-                EmitGigCompletionToasts(result);
+                return null;
             }
+
+            isFailureWarning = !result.Passed;
+            string summary = FormatCompactGigResult(result);
+            if (!suppressToasts)
+            {
+                if (result.Passed) ToastManager.ToastSuccess(summary);
+                else ToastManager.ToastWarning(summary);
+            }
+
+            return summary;
+        }
+
+        public static string FormatCompactGigResult(TourGigCompletionResult result)
+        {
+            if (result.Passed)
+            {
+                string tokenText = result.ForgeTokensAwarded > 0
+                    ? $", +{result.ForgeTokensAwarded} Forge Token"
+                    : string.Empty;
+                string eraText = result.EraUpgraded
+                    ? $" | ERA {result.NewEra}: {result.NewTransportName}!"
+                    : string.Empty;
+                return $"GIG CLEARED! {result.GigName} ({result.AverageStars:0.0}*) +${result.BonusCashAwardedPerAccount:N0}, +{result.BonusFansAwarded:N0} Fans{tokenText}{eraText}";
+            }
+
+            string wagerNote = result.IsWager && result.WagerBuyIn > 0
+                ? $" (Lost ${result.WagerBuyIn:N0})"
+                : string.Empty;
+            return $"Gig Failed: {result.GigName} — {result.FailureReason}{wagerNote}";
         }
 
         public static void AbortActiveGig(string reason)
