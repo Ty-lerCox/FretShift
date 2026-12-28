@@ -489,8 +489,33 @@ namespace YARG.Tour
                 if (accId.HasValue) return accId.Value;
             }
 
-            var first = AccountContainer.GetAllAccounts().FirstOrDefault();
-            return first?.Id ?? Guid.Empty;
+            // When no player is seated yet, prefer the active band's founder / primary member
+            var activeBand = AccountContainer.GetActiveBand();
+            if (activeBand != null)
+            {
+                var members = AccountContainer.GetBandMembers(activeBand.Id);
+                var preferredMember = members
+                    .Select(m => (Member: m, Account: AccountContainer.GetAccount(m.AccountId)))
+                    .Where(x => x.Account != null)
+                    .OrderByDescending(x => x.Member.RoleLabel != null &&
+                        x.Member.RoleLabel.IndexOf("Founder", StringComparison.OrdinalIgnoreCase) >= 0)
+                    .ThenByDescending(x => x.Account!.LifetimeCurrencyEarned)
+                    .ThenByDescending(x => x.Account!.CurrencyBalance)
+                    .FirstOrDefault();
+
+                if (preferredMember.Account != null)
+                {
+                    return preferredMember.Account.Id;
+                }
+            }
+
+            var best = AccountContainer.GetAllAccounts()
+                .OrderByDescending(a => a.LifetimeCurrencyEarned)
+                .ThenByDescending(a => a.CurrencyBalance)
+                .ThenByDescending(a => a.LastPlayedAt)
+                .ThenBy(a => a.CreatedAt)
+                .FirstOrDefault();
+            return best?.Id ?? Guid.Empty;
         }
     }
 }

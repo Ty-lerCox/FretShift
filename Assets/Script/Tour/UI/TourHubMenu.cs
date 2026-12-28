@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using YARG.Accounts;
@@ -34,7 +35,7 @@ namespace YARG.Tour.UI
 
         private sealed class FilterTab
         {
-            public string Id = string.Empty; // "all" or campaignId
+            public string Id = string.Empty;
             public string Label = string.Empty;
             public string CountText = string.Empty;
             public bool IsWager;
@@ -98,8 +99,6 @@ namespace YARG.Tour.UI
 
         private void OnEnable()
         {
-            // If player backed out of DifficultySelect before starting Song #1, end the unstarted Setlist
-            // so TourSessionManager cancels cleanly and refunds any escrowed Wager buy-in.
             if (Setlist.IsPlaying)
             {
                 Setlist.EndShow();
@@ -152,6 +151,21 @@ namespace YARG.Tour.UI
                 RebuildAll();
             }
         }
+
+#if UNITY_EDITOR || YARG_DEV_BUILD
+        internal void CaptureSelectFilter(string filterId)
+        {
+            _activeFilterId = filterId;
+            _selectedGigId = null;
+            _isSongPickerOpen = false;
+            RebuildAll();
+        }
+
+        internal void CaptureOpenSongPicker()
+        {
+            OpenSongPickerForBestSlot();
+        }
+#endif
 
         private void OnAccountsChanged()
         {
@@ -392,7 +406,6 @@ namespace YARG.Tour.UI
 
             var roll = GetOrCreateRoll(gig);
 
-            // Priority 1: first unresolved (missing or wrong-instrument) slot
             int unresolvedIdx = roll.Slots.FindIndex(s => s.AssignedSong == null);
             if (unresolvedIdx >= 0)
             {
@@ -400,7 +413,6 @@ namespace YARG.Tour.UI
                 return;
             }
 
-            // Priority 2: first Player's Choice or already-substituted slot
             int choiceIdx = roll.Slots.FindIndex(s => s.Rule.Kind == GigSlotKind.PlayerChoice || s.IsSubstituted);
             if (choiceIdx >= 0)
             {
@@ -408,7 +420,6 @@ namespace YARG.Tour.UI
                 return;
             }
 
-            // Priority 3: allow substituting Slot 01 directly
             OpenSongPickerForSlot(0);
         }
 
@@ -544,7 +555,6 @@ namespace YARG.Tour.UI
 
             ToastManager.ToastSuccess($"Slot {_pickerSlotIndex + 1:00}: {chosen.Name} — {chosen.Artist}");
 
-            // If another slot is still unresolved, advance to it automatically; otherwise close picker
             int nextUnresolved = roll.Slots.FindIndex(s => s.AssignedSong == null);
             if (nextUnresolved >= 0 && nextUnresolved != _pickerSlotIndex)
             {
@@ -647,9 +657,8 @@ namespace YARG.Tour.UI
             var band = AccountContainer.GetActiveBand();
             if (band == null)
             {
-                // Auto-route to Band Select if somehow no active band exists
                 var frameEmpty = TourUiTheme.CreateScreenFrame(transform, "EmptyTourFrame");
-                TourUiTheme.CreateText(frameEmpty, "Select or create a Band to begin your Tour...", 22f, TourUiTheme.TextSecondary, TMPro.FontWeight.SemiBold, TMPro.TextAlignmentOptions.Center);
+                TourUiTheme.CreateText(frameEmpty, "Select or create a Band to begin your Tour...", 22f, TourUiTheme.TextSecondary, FontWeight.SemiBold, TextAlignmentOptions.Center);
                 OpenBandSelect();
                 return;
             }
@@ -660,28 +669,18 @@ namespace YARG.Tour.UI
 
             var frame = TourUiTheme.CreateScreenFrame(transform, "TourHubFrame");
 
-            // 1. Top Hero Bar (70px)
+            // 1. Top Hero Bar (70px fixed!)
             BuildTopHeroBar(frame, band, primaryAcc, dot);
 
-            // 2. Live 5-Campaign Filter Chips Bar (44px)
+            // 2. Live 5-Campaign Filter Chips Bar (44px fixed!)
             BuildCampaignFilterBar(frame, band, passedIds);
 
-            // 3. Material-You List-Detail Body
+            // 3. Material-You List-Detail Body (flex height 1!)
             var listDetail = TourUiTheme.CreateChild(frame, "ListDetailBody");
-            var ldLe = listDetail.gameObject.AddComponent<LayoutElement>();
-            ldLe.flexibleWidth = 1f;
-            ldLe.flexibleHeight = 1f;
-            ldLe.minHeight = 0f;
+            TourUiTheme.SetLayout(listDetail, flexW: 1f, flexH: 1f, minH: 0f);
+            TourUiTheme.AddHLayout(listDetail, spacing: 16f, padding: new RectOffset(24, 24, 12, 12), align: TextAnchor.UpperLeft, expandWidth: false, expandHeight: true);
 
-            var ldHlg = listDetail.gameObject.AddComponent<HorizontalLayoutGroup>();
-            ldHlg.padding = new RectOffset(24, 24, 11, 11);
-            ldHlg.spacing = 16f;
-            ldHlg.childControlWidth = true;
-            ldHlg.childControlHeight = true;
-            ldHlg.childForceExpandWidth = false;
-            ldHlg.childForceExpandHeight = true;
-
-            // Left Pane (488px fixed)
+            // Left Pane (488px fixed width)
             BuildLeftGigListPane(listDetail, band, passedIds, dot);
 
             // Right Pane (flex 1)
@@ -692,23 +691,13 @@ namespace YARG.Tour.UI
                 radius: 14,
                 borderColor: TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.26f),
                 borderThickness: 1);
-            var detailLe = _detailHost.gameObject.AddComponent<LayoutElement>();
-            detailLe.flexibleWidth = 1f;
-            detailLe.flexibleHeight = 1f;
-            detailLe.minWidth = 400f;
-            detailLe.minHeight = 0f;
-
-            var detailVlg = _detailHost.gameObject.AddComponent<VerticalLayoutGroup>();
-            detailVlg.childControlWidth = true;
-            detailVlg.childControlHeight = true;
-            detailVlg.childForceExpandWidth = true;
-            detailVlg.childForceExpandHeight = false;
-            detailVlg.spacing = 0f;
+            TourUiTheme.SetLayout(_detailHost, flexW: 1f, flexH: 1f, minW: 400f, minH: 0f);
+            TourUiTheme.AddVLayout(_detailHost, spacing: 0f, expandWidth: true, expandHeight: false);
 
             RebuildDetailPane();
             RefreshGigListFocus();
 
-            // 4. Persistent 46px 5-Fret Footer Dock
+            // 4. Persistent 46px 5-Fret Footer Dock (fixed!)
             TourUiTheme.CreateFooterDock(
                 frame,
                 new[]
@@ -730,9 +719,7 @@ namespace YARG.Tour.UI
             var session = SplitCareerCalculator.GetSessionProRank(band.SessionProXp);
 
             var hero = TourUiTheme.CreatePanel(parent, "TopHeroBar", TourUiTheme.Hex("#0B101B", 0.94f), radius: 0);
-            var heroLe = hero.gameObject.AddComponent<LayoutElement>();
-            heroLe.preferredHeight = 70f;
-            heroLe.minHeight = 70f;
+            TourUiTheme.SetLayout(hero, height: 78f, flexW: 1f, flexH: 0f);
 
             var divider = TourUiTheme.CreateChild(hero, "BottomDivider");
             divider.anchorMin = new Vector2(0f, 0f);
@@ -742,24 +729,12 @@ namespace YARG.Tour.UI
             divider.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
             divider.gameObject.AddComponent<Image>().color = TourUiTheme.BorderSubtle;
 
-            var hlg = hero.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(24, 24, 8, 8);
-            hlg.spacing = 14f;
-            hlg.childAlignment = TextAnchor.MiddleLeft;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = false;
+            TourUiTheme.AddHLayout(hero, spacing: 12f, padding: new RectOffset(24, 24, 0, 0), align: TextAnchor.MiddleLeft);
 
             // Left: Band Identity + Era + Fans Bar
             var bandBlock = TourUiTheme.CreateChild(hero, "BandBlock");
-            var bbHlg = bandBlock.gameObject.AddComponent<HorizontalLayoutGroup>();
-            bbHlg.spacing = 12f;
-            bbHlg.childAlignment = TextAnchor.MiddleLeft;
-            bbHlg.childControlWidth = true;
-            bbHlg.childControlHeight = true;
-            bbHlg.childForceExpandWidth = false;
-            bandBlock.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            TourUiTheme.SetLayout(bandBlock, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(bandBlock, spacing: 12f, align: TextAnchor.MiddleLeft);
 
             var avatar = TourUiTheme.CreatePanel(
                 bandBlock,
@@ -767,31 +742,21 @@ namespace YARG.Tour.UI
                 TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.22f),
                 radius: 10,
                 borderColor: TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.45f));
-            var avLe = avatar.gameObject.AddComponent<LayoutElement>();
-            avLe.preferredWidth = 44f;
-            avLe.preferredHeight = 44f;
-            var avHlg = avatar.gameObject.AddComponent<HorizontalLayoutGroup>();
-            avHlg.childAlignment = TextAnchor.MiddleCenter;
-            avHlg.childControlWidth = true;
-            avHlg.childControlHeight = true;
-            TourUiTheme.CreateText(avatar, TourUiTheme.BuildMonogram(band.BandName), 19.5f, TourUiTheme.Cyan, TMPro.FontWeight.Heavy, TMPro.TextAlignmentOptions.Center);
+            TourUiTheme.SetLayout(avatar, width: 44f, height: 44f, flexW: 0f, flexH: 0f);
+            TourUiTheme.AddHLayout(avatar, align: TextAnchor.MiddleCenter);
+            TourUiTheme.CreateText(avatar, TourUiTheme.BuildMonogram(band.BandName), 19.5f, TourUiTheme.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center);
 
             var infoCol = TourUiTheme.CreateChild(bandBlock, "BandInfo");
-            var icVlg = infoCol.gameObject.AddComponent<VerticalLayoutGroup>();
-            icVlg.spacing = 4f;
-            icVlg.childControlWidth = true;
-            icVlg.childControlHeight = true;
-            icVlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(infoCol, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddVLayout(infoCol, spacing: 5f, align: TextAnchor.MiddleLeft);
 
             var nameRow = TourUiTheme.CreateChild(infoCol, "NameRow");
-            var nrHlg = nameRow.gameObject.AddComponent<HorizontalLayoutGroup>();
-            nrHlg.spacing = 8f;
-            nrHlg.childAlignment = TextAnchor.MiddleLeft;
-            nrHlg.childControlWidth = true;
-            nrHlg.childControlHeight = true;
-            nrHlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(nameRow, height: 32f, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(nameRow, spacing: 8f, align: TextAnchor.MiddleLeft);
 
-            TourUiTheme.CreateText(nameRow, band.BandName, 24f, TourUiTheme.TextPrimary, TMPro.FontWeight.Heavy, uppercase: true);
+            var bNameTxt = TourUiTheme.CreateText(nameRow, band.BandName, 23f, TourUiTheme.TextPrimary, FontWeight.Heavy, uppercase: true);
+            bNameTxt.overflowMode = TextOverflowModes.Overflow;
+            TourUiTheme.SetLayout(bNameTxt, height: 32f, flexW: 0f, flexH: 0f);
             TourUiTheme.CreatePill(
                 nameRow,
                 $"ERA {era.EraNumber} {dot} {era.TransportName.ToUpperInvariant()}",
@@ -800,35 +765,23 @@ namespace YARG.Tour.UI
                 TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.35f),
                 fontSize: 9.5f,
                 padX: 8,
-                padY: 2);
+                padY: 3);
 
             var fansRow = TourUiTheme.CreateChild(infoCol, "FansRow");
-            var frHlg = fansRow.gameObject.AddComponent<HorizontalLayoutGroup>();
-            frHlg.spacing = 8f;
-            frHlg.childAlignment = TextAnchor.MiddleLeft;
-            frHlg.childControlWidth = true;
-            frHlg.childControlHeight = true;
-            frHlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(fansRow, height: 16f, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(fansRow, spacing: 8f, align: TextAnchor.MiddleLeft);
 
             float fanRatio = era.IsMaxEra
                 ? 1f
                 : Mathf.Clamp01((float) (band.TotalFans - era.MinFans) / Math.Max(1L, era.NextEraMinFans - era.MinFans));
-            var barWrap = TourUiTheme.CreateChild(fansRow, "BarWrap");
-            var bwLe = barWrap.gameObject.AddComponent<LayoutElement>();
-            bwLe.preferredWidth = 128f;
-            bwLe.preferredHeight = 6f;
-            var bwLayout = barWrap.gameObject.AddComponent<HorizontalLayoutGroup>();
-            bwLayout.childControlWidth = true;
-            bwLayout.childControlHeight = true;
-            bwLayout.childForceExpandWidth = true;
-            TourUiTheme.CreateProgressBar(barWrap, fanRatio, TourUiTheme.Cyan, height: 6f);
+            TourUiTheme.CreateProgressBar(fansRow, fanRatio, TourUiTheme.Cyan, height: 6f, fixedWidth: 132f);
 
             string fansCap = era.IsMaxEra
                 ? $"<color=#E2E8F0><b>{band.TotalFans:N0}</b></color> Fans (Max Era)"
                 : $"<color=#E2E8F0><b>{band.TotalFans:N0} / {era.NextEraMinFans:N0}</b></color> Fans to Era {era.EraNumber + 1}";
-            TourUiTheme.CreateText(fansRow, fansCap, 11f, TourUiTheme.TextSecondary, TMPro.FontWeight.Medium);
+            TourUiTheme.CreateText(fansRow, fansCap, 11f, TourUiTheme.TextSecondary, FontWeight.Medium);
 
-            // Center: Split Career Pills
+            // Center: Split Career Pills (compact fixed height!)
             BuildHeroRankPill(hero, $"ARENA TOUR {dot} PLASTIC", $"Rank {arena.Rank} {dot} {arena.Title}", TourUiTheme.Cyan);
             BuildHeroRankPill(hero, $"SESSION PRO {dot} REAL", $"Rank {session.Rank} {dot} {session.Title}", TourUiTheme.Emerald);
 
@@ -853,7 +806,7 @@ namespace YARG.Tour.UI
                 onClick: OpenBandSelect,
                 padX: 12,
                 radius: 8,
-                weight: TMPro.FontWeight.SemiBold);
+                weight: FontWeight.SemiBold);
 
             TourUiTheme.CreateActionButton(
                 hero,
@@ -866,45 +819,37 @@ namespace YARG.Tour.UI
                 onClick: OpenGearShop,
                 padX: 12,
                 radius: 8,
-                weight: TMPro.FontWeight.SemiBold);
+                weight: FontWeight.SemiBold);
         }
 
         private static void BuildHeroRankPill(Transform parent, string kicker, string value, Color accent)
         {
             var box = TourUiTheme.CreatePanel(parent, "HeroRank", TourUiTheme.BgSurface, radius: 8, borderColor: TourUiTheme.BorderSubtle);
-            var le = box.gameObject.AddComponent<LayoutElement>();
-            le.preferredHeight = 42f;
+            TourUiTheme.SetLayout(box, height: 46f, flexW: 0f, flexH: 0f);
+            TourUiTheme.AddVLayout(box, spacing: 1f, padding: new RectOffset(11, 11, 5, 5), align: TextAnchor.MiddleLeft, expandWidth: false);
 
-            var vlg = box.gameObject.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(11, 11, 4, 4);
-            vlg.spacing = 0f;
-            vlg.childAlignment = TextAnchor.MiddleLeft;
-            vlg.childControlWidth = true;
-            vlg.childControlHeight = true;
-            vlg.childForceExpandWidth = false;
-
-            var k = TourUiTheme.CreateText(box, kicker, 8.5f, accent, TMPro.FontWeight.Bold, uppercase: true);
-            k.characterSpacing = 2.5f;
-            TourUiTheme.CreateText(box, value, 14.5f, TourUiTheme.TextPrimary, TMPro.FontWeight.Bold, uppercase: true);
+            var k = TourUiTheme.CreateText(box, kicker, 8.5f, accent, FontWeight.Bold, uppercase: true);
+            k.characterSpacing = 2f;
+            k.overflowMode = TextOverflowModes.Overflow;
+            TourUiTheme.SetLayout(k, height: 13f, flexW: 0f, flexH: 0f);
+            var v = TourUiTheme.CreateText(box, value, 14f, TourUiTheme.TextPrimary, FontWeight.Bold, uppercase: true);
+            v.overflowMode = TextOverflowModes.Overflow;
+            TourUiTheme.SetLayout(v, height: 19f, flexW: 0f, flexH: 0f);
         }
 
         private static RectTransform BuildHeroEconBox(Transform parent, string kicker, string value, Color valueColor)
         {
             var box = TourUiTheme.CreatePanel(parent, $"Econ_{kicker}", TourUiTheme.BgSurface, radius: 8, borderColor: TourUiTheme.BorderSubtle, raycastTarget: true);
-            var le = box.gameObject.AddComponent<LayoutElement>();
-            le.preferredHeight = 42f;
+            TourUiTheme.SetLayout(box, height: 46f, flexW: 0f, flexH: 0f);
+            TourUiTheme.AddVLayout(box, spacing: 1f, padding: new RectOffset(11, 11, 5, 5), align: TextAnchor.MiddleLeft, expandWidth: false);
 
-            var vlg = box.gameObject.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(11, 11, 4, 4);
-            vlg.spacing = 0f;
-            vlg.childAlignment = TextAnchor.MiddleLeft;
-            vlg.childControlWidth = true;
-            vlg.childControlHeight = true;
-            vlg.childForceExpandWidth = false;
-
-            var k = TourUiTheme.CreateText(box, kicker, 8.5f, TourUiTheme.TextMuted, TMPro.FontWeight.Bold, uppercase: true);
-            k.characterSpacing = 2f;
-            TourUiTheme.CreateText(box, value, 13.5f, valueColor, TMPro.FontWeight.Bold);
+            var k = TourUiTheme.CreateText(box, kicker, 8.5f, TourUiTheme.TextMuted, FontWeight.Bold, uppercase: true);
+            k.characterSpacing = 1.5f;
+            k.overflowMode = TextOverflowModes.Overflow;
+            TourUiTheme.SetLayout(k, height: 13f, flexW: 0f, flexH: 0f);
+            var v = TourUiTheme.CreateText(box, value, 13.5f, valueColor, FontWeight.Bold);
+            v.overflowMode = TextOverflowModes.Overflow;
+            TourUiTheme.SetLayout(v, height: 19f, flexW: 0f, flexH: 0f);
             return box;
         }
 
@@ -940,10 +885,8 @@ namespace YARG.Tour.UI
                 _activeFilterId = "all";
             }
 
-            var bar = TourUiTheme.CreatePanel(parent, "CampaignFilterBar", TourUiTheme.Hex("#101726", 0.80f), radius: 0);
-            var barLe = bar.gameObject.AddComponent<LayoutElement>();
-            barLe.preferredHeight = 44f;
-            barLe.minHeight = 44f;
+            var bar = TourUiTheme.CreatePanel(parent, "CampaignFilterBar", TourUiTheme.Hex("#101726", 0.84f), radius: 0);
+            TourUiTheme.SetLayout(bar, height: 44f, flexW: 1f, flexH: 0f);
 
             var divider = TourUiTheme.CreateChild(bar, "BottomDivider");
             divider.anchorMin = new Vector2(0f, 0f);
@@ -953,13 +896,7 @@ namespace YARG.Tour.UI
             divider.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
             divider.gameObject.AddComponent<Image>().color = TourUiTheme.BorderSubtle;
 
-            var hlg = bar.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(24, 24, 6, 6);
-            hlg.spacing = 7f;
-            hlg.childAlignment = TextAnchor.MiddleLeft;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = false;
+            TourUiTheme.AddHLayout(bar, spacing: 7f, padding: new RectOffset(24, 24, 0, 0), align: TextAnchor.MiddleLeft);
 
             foreach (var tab in _filters)
             {
@@ -976,23 +913,16 @@ namespace YARG.Tour.UI
                 string countHex = active ? (tab.IsWager ? "#FECACA" : "#00D3FF") : "#94A3B8";
 
                 var chip = TourUiTheme.CreatePanel(bar, $"Chip_{tab.Id}", bg, radius: 14, borderColor: border, borderThickness: active ? 2 : 1, raycastTarget: true);
-                var chipLe = chip.gameObject.AddComponent<LayoutElement>();
-                chipLe.preferredHeight = 29f;
+                TourUiTheme.SetLayout(chip, height: 28f, flexW: 0f, flexH: 0f);
+                TourUiTheme.AddHLayout(chip, padding: new RectOffset(11, 11, 0, 0), align: TextAnchor.MiddleCenter);
 
-                var chipHlg = chip.gameObject.AddComponent<HorizontalLayoutGroup>();
-                chipHlg.padding = new RectOffset(11, 11, 0, 0);
-                chipHlg.spacing = 5f;
-                chipHlg.childAlignment = TextAnchor.MiddleCenter;
-                chipHlg.childControlWidth = true;
-                chipHlg.childControlHeight = true;
-                chipHlg.childForceExpandWidth = false;
-
-                TourUiTheme.CreateText(
+                var chipTxt = TourUiTheme.CreateText(
                     chip,
                     $"{tab.Label}  <size=88%><color={countHex}><b>{tab.CountText}</b></color></size>",
                     11f,
                     txtCol,
-                    active ? TMPro.FontWeight.Bold : TMPro.FontWeight.SemiBold);
+                    active ? FontWeight.Bold : FontWeight.SemiBold);
+                chipTxt.overflowMode = TextOverflowModes.Overflow;
 
                 string capturedId = tab.Id;
                 TourUiTheme.MakeInteractive(chip, () =>
@@ -1007,8 +937,7 @@ namespace YARG.Tour.UI
                 });
             }
 
-            var spacer = TourUiTheme.CreateChild(bar, "Spacer");
-            spacer.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            TourUiTheme.CreateSpacer(bar, flexW: true);
 
             var last = TourSessionManager.LastCompletedResult;
             if (last != null)
@@ -1027,31 +956,19 @@ namespace YARG.Tour.UI
             }
             else
             {
-                TourUiTheme.CreateText(
-                    bar,
-                    $"<color=#22C55E>{TourUiTheme.BulletDot()}</color> 0 YARG Stock Songs",
-                    10.5f,
-                    TourUiTheme.TextSecondary,
-                    TMPro.FontWeight.SemiBold,
-                    TMPro.TextAlignmentOptions.MidlineRight);
+                var stockWrap = TourUiTheme.CreateChild(bar, "StockMeta");
+                TourUiTheme.SetLayout(stockWrap, flexW: 0f, flexH: 0f);
+                TourUiTheme.AddHLayout(stockWrap, spacing: 6f, align: TextAnchor.MiddleRight);
+                TourUiTheme.CreateStatusDot(stockWrap, TourUiTheme.Emerald, 7f);
+                TourUiTheme.CreateText(stockWrap, "0 YARG Stock Songs", 10.5f, TourUiTheme.TextSecondary, FontWeight.SemiBold, TextAlignmentOptions.MidlineRight);
             }
         }
 
         private void BuildLeftGigListPane(RectTransform parent, BandRecord band, HashSet<string> passedIds, string dot)
         {
             var pane = TourUiTheme.CreatePanel(parent, "LeftListPane", TourUiTheme.BgPane, radius: 14, borderColor: TourUiTheme.BorderSubtle);
-            var paneLe = pane.gameObject.AddComponent<LayoutElement>();
-            paneLe.preferredWidth = 486f;
-            paneLe.minWidth = 486f;
-            paneLe.flexibleHeight = 1f;
-
-            var paneVlg = pane.gameObject.AddComponent<VerticalLayoutGroup>();
-            paneVlg.padding = new RectOffset(12, 12, 10, 10);
-            paneVlg.spacing = 6f;
-            paneVlg.childControlWidth = true;
-            paneVlg.childControlHeight = true;
-            paneVlg.childForceExpandWidth = true;
-            paneVlg.childForceExpandHeight = false;
+            TourUiTheme.SetLayout(pane, width: 486f, flexW: 0f, flexH: 1f, minH: 0f);
+            TourUiTheme.AddVLayout(pane, spacing: 6f, padding: new RectOffset(12, 12, 10, 10));
 
             var filteredGigs = GetFilteredGigs(band, passedIds, out string? recommendedNextId);
 
@@ -1059,31 +976,27 @@ namespace YARG.Tour.UI
             string seatsText = humanSeats > 0 ? $"{humanSeats} Seat{(humanSeats == 1 ? "" : "s")}" : "Solo Ready";
 
             var headRow = TourUiTheme.CreateChild(pane, "PaneHeader");
-            var headHlg = headRow.gameObject.AddComponent<HorizontalLayoutGroup>();
-            headHlg.padding = new RectOffset(4, 4, 1, 3);
-            headHlg.childControlWidth = true;
-            headHlg.childControlHeight = true;
-            headHlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(headRow, height: 18f, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(headRow, padding: new RectOffset(4, 4, 0, 0), align: TextAnchor.MiddleLeft);
 
             string leftHead = string.Equals(_activeFilterId, "all", StringComparison.OrdinalIgnoreCase)
                 ? $"5 CLASSIC CAMPAIGNS {dot} {filteredGigs.Count} GIGS"
                 : $"{filteredGigs.Count} GIGS IN CAMPAIGN";
-            var lh = TourUiTheme.CreateText(headRow, leftHead, 9.5f, TourUiTheme.TextMuted, TMPro.FontWeight.Bold, uppercase: true);
+            var lh = TourUiTheme.CreateText(headRow, leftHead, 9.5f, TourUiTheme.TextMuted, FontWeight.Bold, uppercase: true);
             lh.characterSpacing = 2.5f;
-            lh.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            TourUiTheme.SetLayout(lh, flexW: 1f, flexH: 0f);
 
             var rh = TourUiTheme.CreateText(
                 headRow,
                 $"ERA 1–{band.CurrentEra} UNLOCKED {dot} {seatsText.ToUpperInvariant()}",
                 9.5f,
                 TourUiTheme.TextMuted,
-                TMPro.FontWeight.Bold,
-                TMPro.TextAlignmentOptions.MidlineRight);
+                FontWeight.Bold,
+                TextAlignmentOptions.MidlineRight);
             rh.characterSpacing = 2f;
 
             _gigListScroll = TourUiTheme.CreateVerticalScrollView(pane, "GigListScroll", spacing: 6f);
 
-            // Resolve initial selection
             int resolvedIndex = 0;
             if (!string.IsNullOrWhiteSpace(_selectedGigId))
             {
@@ -1114,8 +1027,6 @@ namespace YARG.Tour.UI
             List<TourGigDefinition> list;
             if (string.Equals(_activeFilterId, "all", StringComparison.OrdinalIgnoreCase))
             {
-                // Show unlocked uncleared standard gigs first (sorted by Era, readiness, then campaign order),
-                // then unlocked wagers, then cleared gigs, then Era-locked gigs!
                 list = TourSessionManager.TourCatalog.Gigs
                     .OrderBy(g =>
                     {
@@ -1153,9 +1064,9 @@ namespace YARG.Tour.UI
             var readiness = EvaluateCachedOrLiveReadiness(gig);
 
             Color fill = gig.IsWager
-                ? TourUiTheme.Hex("#221218", 0.78f)
+                ? TourUiTheme.Hex("#221218", 0.80f)
                 : cleared
-                    ? TourUiTheme.Hex("#12211B", 0.62f)
+                    ? TourUiTheme.Hex("#12211B", 0.65f)
                     : !unlocked
                         ? TourUiTheme.Hex("#101521", 0.58f)
                         : TourUiTheme.Hex("#161E2E", 0.88f);
@@ -1166,24 +1077,15 @@ namespace YARG.Tour.UI
                     : TourUiTheme.BorderSubtle;
 
             var item = TourUiTheme.CreatePanel(parent, $"Gig_{gig.Id}", fill, radius: 10, borderColor: border, raycastTarget: true);
+            TourUiTheme.SetLayout(item, flexW: 1f, flexH: 0f);
             var focusRing = TourUiTheme.AddFocusRing(item, radius: 10);
 
-            var vlg = item.gameObject.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(11, 11, 8, 8);
-            vlg.spacing = 3.5f;
-            vlg.childControlWidth = true;
-            vlg.childControlHeight = true;
-            vlg.childForceExpandWidth = true;
-            vlg.childForceExpandHeight = false;
+            TourUiTheme.AddVLayout(item, spacing: 4f, padding: new RectOffset(11, 11, 8, 8));
 
             // Top line: Campaign tag + Gig Title + Status Pills
             var top = TourUiTheme.CreateChild(item, "Top");
-            var topHlg = top.gameObject.AddComponent<HorizontalLayoutGroup>();
-            topHlg.spacing = 6f;
-            topHlg.childAlignment = TextAnchor.MiddleLeft;
-            topHlg.childControlWidth = true;
-            topHlg.childControlHeight = true;
-            topHlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(top, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(top, spacing: 6f, align: TextAnchor.MiddleLeft);
 
             var (campTag, campBg, campTxt, campBorder) = TourUiTheme.GetCampaignTagStyle(gig.CampaignId, isWager: gig.IsWager);
             TourUiTheme.CreatePill(top, campTag, campBg, campTxt, campBorder, fontSize: 8.5f, padX: 5, padY: 2, radius: 4);
@@ -1193,15 +1095,15 @@ namespace YARG.Tour.UI
                 gig.Name,
                 16.5f,
                 unlocked ? TourUiTheme.TextPrimary : TourUiTheme.TextMuted,
-                TMPro.FontWeight.Heavy,
+                FontWeight.Heavy,
                 uppercase: true);
-            title.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            TourUiTheme.SetLayout(title, flexW: 1f, flexH: 0f);
 
             if (!unlocked)
             {
                 TourUiTheme.CreatePill(
                     top,
-                    $"ERA {gig.RequiredEra} · {FormatShortNumber(GetRequiredFansForEra(gig.RequiredEra))}".Replace("·", dot),
+                    $"ERA {gig.RequiredEra} {dot} {FormatShortNumber(GetRequiredFansForEra(gig.RequiredEra))}",
                     new Color(1f, 1f, 1f, 0.05f),
                     TourUiTheme.TextMuted,
                     TourUiTheme.BorderSubtle,
@@ -1252,17 +1154,14 @@ namespace YARG.Tour.UI
                 AddReadinessPill(top, readiness, gig.Slots.Count);
             }
 
-            // Subtitle line 1: Venue + Song Count + Format
+            // Subtitle line 1: Venue + Song Count + Format + Rewards
             var sub1 = TourUiTheme.CreateChild(item, "Sub1");
-            var s1Hlg = sub1.gameObject.AddComponent<HorizontalLayoutGroup>();
-            s1Hlg.spacing = 6f;
-            s1Hlg.childControlWidth = true;
-            s1Hlg.childControlHeight = true;
-            s1Hlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(sub1, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(sub1, spacing: 6f, align: TextAnchor.MiddleLeft);
 
             string subLeft = $"{gig.VenueName} {dot} {gig.Slots.Count} Songs {dot} {gig.BandFormat}";
-            var s1Txt = TourUiTheme.CreateText(sub1, subLeft, 11f, TourUiTheme.TextSecondary, TMPro.FontWeight.Medium);
-            s1Txt.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            var s1Txt = TourUiTheme.CreateText(sub1, subLeft, 11f, TourUiTheme.TextSecondary, FontWeight.Medium);
+            TourUiTheme.SetLayout(s1Txt, flexW: 1f, flexH: 0f);
 
             string ftPart = gig.ForgeTokenReward > 0 ? $" {dot} +{gig.ForgeTokenReward} FT" : string.Empty;
             Color rewColor = gig.IsWager ? TourUiTheme.Hex("#FCA5A5") : TourUiTheme.Emerald;
@@ -1272,10 +1171,10 @@ namespace YARG.Tour.UI
                 $"{rewPrefix}+${gig.BonusCash:N0} {dot} +{gig.BonusFans:N0} Fans{ftPart}",
                 10.5f,
                 rewColor,
-                TMPro.FontWeight.Bold,
-                TMPro.TextAlignmentOptions.MidlineRight);
+                FontWeight.Bold,
+                TextAlignmentOptions.MidlineRight);
 
-            // Subtitle line 2 (shown when modifiers are active or headliner/wager)
+            // Subtitle line 2 (when modifiers apply)
             if (gig.Modifiers.Count > 0 || gig.MinAverageStars > 0f || gig.MinAveragePercent > 0f)
             {
                 TourUiTheme.CreateText(
@@ -1283,7 +1182,7 @@ namespace YARG.Tour.UI
                     TourCatalog.FormatModifierSummary(gig),
                     10f,
                     gig.IsWager ? TourUiTheme.Hex("#FCA5A5") : TourUiTheme.Hex("#FDBA74"),
-                    TMPro.FontWeight.SemiBold);
+                    FontWeight.SemiBold);
             }
 
             int capturedIdx = rowIndex;
@@ -1395,7 +1294,7 @@ namespace YARG.Tour.UI
             var gig = CurrentGig;
             if (band == null || gig == null)
             {
-                TourUiTheme.CreateText(_detailHost, "No gig selected.", 16f, TourUiTheme.TextSecondary, TMPro.FontWeight.Medium, TMPro.TextAlignmentOptions.Center);
+                TourUiTheme.CreateText(_detailHost, "No gig selected.", 16f, TourUiTheme.TextSecondary, FontWeight.Medium, TextAlignmentOptions.Center);
                 return;
             }
 
@@ -1411,26 +1310,17 @@ namespace YARG.Tour.UI
             bool unlocked = band.CurrentEra >= gig.RequiredEra;
             bool cleared = AccountContainer.GetPassedGigIds(band.Id).Contains(gig.Id);
 
-            // 1. Detail Hero Header
+            // 1. Detail Hero Header (fixed compact height)
             var hero = TourUiTheme.CreatePanel(_detailHost, "DetailHero", TourUiTheme.Hex("#111D30", 0.96f), radius: 0);
-            var heroVlg = hero.gameObject.AddComponent<VerticalLayoutGroup>();
-            heroVlg.padding = new RectOffset(22, 22, 13, 12);
-            heroVlg.spacing = 4f;
-            heroVlg.childControlWidth = true;
-            heroVlg.childControlHeight = true;
-            heroVlg.childForceExpandWidth = true;
-            heroVlg.childForceExpandHeight = false;
+            TourUiTheme.SetLayout(hero, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddVLayout(hero, spacing: 5f, padding: new RectOffset(22, 22, 13, 12));
 
             var kickerRow = TourUiTheme.CreateChild(hero, "KickerRow");
-            var krHlg = kickerRow.gameObject.AddComponent<HorizontalLayoutGroup>();
-            krHlg.spacing = 6f;
-            krHlg.childAlignment = TextAnchor.MiddleLeft;
-            krHlg.childControlWidth = true;
-            krHlg.childControlHeight = true;
-            krHlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(kickerRow, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(kickerRow, spacing: 6f, align: TextAnchor.MiddleLeft);
 
             var (_, campBg, campTxt, campBorder) = TourUiTheme.GetCampaignTagStyle(gig.CampaignId, isWager: gig.IsWager);
-            TourUiTheme.CreatePill(kickerRow, gig.CampaignName.ToUpperInvariant(), campBg, campTxt, campBorder, 9f, 7, 2, 4);
+            TourUiTheme.CreatePill(kickerRow, gig.CampaignName.ToUpperInvariant(), campBg, campTxt, campBorder, 9f, 7, 3, 4);
 
             if (gig.IsWager)
             {
@@ -1440,7 +1330,7 @@ namespace YARG.Tour.UI
                     TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.22f),
                     TourUiTheme.Hex("#FCA5A5"),
                     TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.45f),
-                    9f, 7, 2, 5);
+                    9f, 7, 3, 5);
             }
             else if (gig.IsHeadliner)
             {
@@ -1450,7 +1340,7 @@ namespace YARG.Tour.UI
                     TourUiTheme.WithAlpha(TourUiTheme.Gold, 0.18f),
                     TourUiTheme.Gold,
                     TourUiTheme.WithAlpha(TourUiTheme.Gold, 0.38f),
-                    9f, 7, 2, 5);
+                    9f, 7, 3, 5);
             }
             else
             {
@@ -1460,7 +1350,7 @@ namespace YARG.Tour.UI
                     new Color(1f, 1f, 1f, 0.06f),
                     TourUiTheme.Hex("#CBD5E1"),
                     TourUiTheme.BorderSubtle,
-                    9f, 7, 2, 5);
+                    9f, 7, 3, 5);
             }
 
             TourUiTheme.CreatePill(
@@ -1469,7 +1359,7 @@ namespace YARG.Tour.UI
                 TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.14f),
                 TourUiTheme.Cyan,
                 TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.35f),
-                9f, 7, 2, 9);
+                9f, 7, 3, 9);
 
             if (cleared)
             {
@@ -1479,76 +1369,56 @@ namespace YARG.Tour.UI
                     TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.18f),
                     TourUiTheme.Emerald,
                     TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.38f),
-                    9f, 7, 2, 5);
+                    9f, 7, 3, 5);
             }
 
-            var kSpacer = TourUiTheme.CreateChild(kickerRow, "Spacer");
-            kSpacer.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            TourUiTheme.CreateSpacer(kickerRow, flexW: true);
 
             var campaignGigs = TourSessionManager.TourCatalog.GetGigsForCampaign(gig.CampaignId);
             int posInCampaign = campaignGigs.FindIndex(g => g.Id == gig.Id) + 1;
             string gigIndexText = posInCampaign > 0 && campaignGigs.Count > 0
                 ? $"GIG {posInCampaign} OF {campaignGigs.Count} {dot} {gig.Slots.Count} SONGS (~{gig.Slots.Count * 4} MIN)"
                 : $"{gig.Slots.Count} SONGS (~{gig.Slots.Count * 4} MIN)";
-            TourUiTheme.CreateText(kickerRow, gigIndexText, 10.5f, TourUiTheme.TextSecondary, TMPro.FontWeight.Bold, TMPro.TextAlignmentOptions.MidlineRight);
+            TourUiTheme.CreateText(kickerRow, gigIndexText, 10.5f, TourUiTheme.TextSecondary, FontWeight.Bold, TextAlignmentOptions.MidlineRight);
 
-            TourUiTheme.CreateText(hero, gig.Name, 30f, TourUiTheme.TextPrimary, TMPro.FontWeight.Heavy, uppercase: true);
+            TourUiTheme.CreateText(hero, gig.Name, 31f, TourUiTheme.TextPrimary, FontWeight.Heavy, uppercase: true);
             TourUiTheme.CreateText(
                 hero,
                 $"Venue: <color=#E2E8F0><b>{gig.VenueName}</b></color> {dot} {gig.Description}",
                 12f,
                 TourUiTheme.TextSecondary,
-                TMPro.FontWeight.Medium);
+                FontWeight.Medium);
 
             AddHorizontalDivider(_detailHost);
 
-            // 2. Modifiers & Clear Rewards Grid
+            // 2. Modifiers & Clear Rewards Grid (generous height so reward boxes never squeeze text)
             var metaGrid = TourUiTheme.CreatePanel(_detailHost, "MetaGrid", TourUiTheme.Hex("#0B101B", 0.50f), radius: 0);
-            var mgHlg = metaGrid.gameObject.AddComponent<HorizontalLayoutGroup>();
-            mgHlg.padding = new RectOffset(22, 22, 9, 9);
-            mgHlg.spacing = 14f;
-            mgHlg.childAlignment = TextAnchor.MiddleLeft;
-            mgHlg.childControlWidth = true;
-            mgHlg.childControlHeight = true;
-            mgHlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(metaGrid, height: 84f, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(metaGrid, spacing: 14f, padding: new RectOffset(22, 22, 10, 10), align: TextAnchor.MiddleLeft);
 
             var modCol = TourUiTheme.CreateChild(metaGrid, "ModifiersCol");
-            modCol.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1.35f;
-            var modVlg = modCol.gameObject.AddComponent<VerticalLayoutGroup>();
-            modVlg.spacing = 5f;
-            modVlg.childControlWidth = true;
-            modVlg.childControlHeight = true;
-            modVlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(modCol, flexW: 1.35f, flexH: 0f);
+            TourUiTheme.AddVLayout(modCol, spacing: 6f);
 
-            var modTitle = TourUiTheme.CreateText(modCol, "CONTRACT CONDITIONS & MODIFIERS", 9f, TourUiTheme.TextMuted, TMPro.FontWeight.Bold, uppercase: true);
+            var modTitle = TourUiTheme.CreateText(modCol, "CONTRACT CONDITIONS & MODIFIERS", 9f, TourUiTheme.TextMuted, FontWeight.Bold, uppercase: true);
             modTitle.characterSpacing = 2.5f;
 
             var modChips = TourUiTheme.CreateChild(modCol, "ModChips");
-            var mcHlg = modChips.gameObject.AddComponent<HorizontalLayoutGroup>();
-            mcHlg.spacing = 6f;
-            mcHlg.childControlWidth = true;
-            mcHlg.childControlHeight = true;
-            mcHlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(modChips, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(modChips, spacing: 6f, align: TextAnchor.MiddleLeft);
 
             PopulateModifierChips(modChips, gig, star, dot);
 
             var rewCol = TourUiTheme.CreateChild(metaGrid, "RewardsCol");
-            rewCol.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
-            var rewVlg = rewCol.gameObject.AddComponent<VerticalLayoutGroup>();
-            rewVlg.spacing = 5f;
-            rewVlg.childControlWidth = true;
-            rewVlg.childControlHeight = true;
-            rewVlg.childForceExpandWidth = true;
+            TourUiTheme.SetLayout(rewCol, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddVLayout(rewCol, spacing: 5f);
 
-            var rewTitle = TourUiTheme.CreateText(rewCol, "CLEAR REWARDS (PER ACCOUNT)", 9f, TourUiTheme.TextMuted, TMPro.FontWeight.Bold, uppercase: true);
+            var rewTitle = TourUiTheme.CreateText(rewCol, "CLEAR REWARDS (PER ACCOUNT)", 9f, TourUiTheme.TextMuted, FontWeight.Bold, uppercase: true);
             rewTitle.characterSpacing = 2.5f;
 
             var rewBoxes = TourUiTheme.CreateChild(rewCol, "RewardBoxes");
-            var rbHlg = rewBoxes.gameObject.AddComponent<HorizontalLayoutGroup>();
-            rbHlg.spacing = 8f;
-            rbHlg.childControlWidth = true;
-            rbHlg.childControlHeight = true;
-            rbHlg.childForceExpandWidth = true;
+            TourUiTheme.SetLayout(rewBoxes, height: 46f, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(rewBoxes, spacing: 8f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
 
             BuildRewardBox(rewBoxes, $"+${gig.BonusCash:N0}", "BONUS CASH", TourUiTheme.Emerald);
             BuildRewardBox(rewBoxes, $"+{gig.BonusFans:N0}", "BAND FANS", TourUiTheme.Cyan);
@@ -1560,20 +1430,10 @@ namespace YARG.Tour.UI
 
             AddHorizontalDivider(_detailHost);
 
-            // 3. Curated Setlist Section
+            // 3. Curated Setlist Section (flex height 1 — gets ALL remaining vertical space!)
             var setlistWrap = TourUiTheme.CreateChild(_detailHost, "SetlistWrap");
-            var swLe = setlistWrap.gameObject.AddComponent<LayoutElement>();
-            swLe.flexibleHeight = 1f;
-            swLe.flexibleWidth = 1f;
-            swLe.minHeight = 0f;
-
-            var swVlg = setlistWrap.gameObject.AddComponent<VerticalLayoutGroup>();
-            swVlg.padding = new RectOffset(22, 22, 10, 8);
-            swVlg.spacing = 6f;
-            swVlg.childControlWidth = true;
-            swVlg.childControlHeight = true;
-            swVlg.childForceExpandWidth = true;
-            swVlg.childForceExpandHeight = false;
+            TourUiTheme.SetLayout(setlistWrap, flexW: 1f, flexH: 1f, minH: 0f);
+            TourUiTheme.AddVLayout(setlistWrap, spacing: 7f, padding: new RectOffset(22, 22, 11, 9));
 
             int installedCount = roll.Slots.Count(s => s.AssignedSong != null && !s.IsSubstituted);
             int subbedCount = roll.Slots.Count(s => s.AssignedSong != null && s.IsSubstituted);
@@ -1582,32 +1442,29 @@ namespace YARG.Tour.UI
             int unresolvedTotal = switchCount + missingCount;
 
             var slHead = TourUiTheme.CreateChild(setlistWrap, "SetlistHeader");
-            var slHlg = slHead.gameObject.AddComponent<HorizontalLayoutGroup>();
-            slHlg.childControlWidth = true;
-            slHlg.childControlHeight = true;
-            slHlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(slHead, height: 20f, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(slHead, align: TextAnchor.MiddleLeft);
 
             string setHeading = gig.IsWager
                 ? $"DYNAMIC CONTRACT SETLIST {dot} CLASSIC & LIBRARY TRACKS"
                 : $"REQUIRED SETLIST {dot} {gig.CampaignName.ToUpperInvariant()}";
-            var slTitle = TourUiTheme.CreateText(slHead, setHeading, 13.5f, TourUiTheme.TextSecondary, TMPro.FontWeight.Bold, uppercase: true);
-            slTitle.characterSpacing = 2.5f;
-            slTitle.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            var slTitle = TourUiTheme.CreateText(slHead, setHeading, 13.5f, TourUiTheme.TextSecondary, FontWeight.Bold, uppercase: true);
+            slTitle.characterSpacing = 2f;
+            TourUiTheme.SetLayout(slTitle, flexW: 1f, flexH: 0f);
 
             var legendParts = new List<string>();
             if (installedCount > 0) legendParts.Add($"<color=#22C55E>{installedCount} INSTALLED</color>");
             if (subbedCount > 0) legendParts.Add($"<color=#00D3FF>{subbedCount} SUBSTITUTED</color>");
             if (switchCount > 0) legendParts.Add($"<color=#FDBA74>{switchCount} SWITCH INST</color>");
             if (missingCount > 0) legendParts.Add($"<color=#FCA5A5>{missingCount} MISSING</color>");
-            TourUiTheme.CreateText(slHead, string.Join($" {dot} ", legendParts), 10f, TourUiTheme.TextMuted, TMPro.FontWeight.Bold, TMPro.TextAlignmentOptions.MidlineRight);
+            TourUiTheme.CreateText(slHead, string.Join($" {dot} ", legendParts), 10f, TourUiTheme.TextMuted, FontWeight.Bold, TextAlignmentOptions.MidlineRight);
 
-            var slotsScroll = TourUiTheme.CreateVerticalScrollView(setlistWrap, "SetlistScroll", spacing: 5.5f);
+            var slotsScroll = TourUiTheme.CreateVerticalScrollView(setlistWrap, "SetlistScroll", spacing: 6f);
             for (int i = 0; i < roll.Slots.Count; i++)
             {
-                BuildSetlistSongRow(slotsScroll.content, gig, roll, roll.Slots[i], i, dot);
+                BuildSetlistSongRow(slotsScroll.content, gig, roll.Slots[i], i, dot);
             }
 
-            // Callout note banner when Era-locked or unresolved slots exist
             if (!unlocked)
             {
                 long reqFans = GetRequiredFansForEra(gig.RequiredEra);
@@ -1621,12 +1478,12 @@ namespace YARG.Tour.UI
             {
                 BuildCalloutBanner(
                     setlistWrap,
-                    $"<b>Readiness Check:</b> Adjust seated instruments or click <b>SWAP ALT</b> / <b>Auto-Sub Unplayable</b> to substitute any playable non-stock song.",
+                    "<b>Readiness Check:</b> Adjust seated instruments or click <b>SWAP ALT</b> / <b>Auto-Sub Unplayable</b> to substitute any playable non-stock song.",
                     "NON-STOCK MATCHER",
                     TourUiTheme.Amber);
             }
 
-            // 4. Primary Action Bar (62px pinned at bottom of Detail Pane)
+            // 4. Primary Action Bar (64px pinned at bottom of Detail Pane)
             BuildPrimaryActionBar(_detailHost, band, gig, roll, unlocked, unresolvedTotal, dot);
         }
 
@@ -1683,29 +1540,25 @@ namespace YARG.Tour.UI
                     TourUiTheme.TextLight,
                     TourUiTheme.BorderSubtle,
                     10.5f, 9, 4, 6,
-                    TMPro.FontWeight.SemiBold);
+                    FontWeight.SemiBold);
             }
         }
 
         private static void BuildRewardBox(Transform parent, string value, string label, Color valueColor)
         {
-            var box = TourUiTheme.CreatePanel(parent, $"RBox_{label}", TourUiTheme.Hex("#161E2E", 0.92f), radius: 8, borderColor: TourUiTheme.BorderSubtle);
-            box.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            var box = TourUiTheme.CreatePanel(parent, $"RBox_{label}", TourUiTheme.Hex("#161E2E", 0.94f), radius: 8, borderColor: TourUiTheme.BorderSubtle);
+            TourUiTheme.SetLayout(box, flexW: 1f, flexH: 1f);
+            TourUiTheme.AddVLayout(box, spacing: 1f, padding: new RectOffset(10, 10, 5, 5), align: TextAnchor.MiddleLeft);
 
-            var vlg = box.gameObject.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(10, 10, 5, 5);
-            vlg.spacing = 1f;
-            vlg.childControlWidth = true;
-            vlg.childControlHeight = true;
-
-            TourUiTheme.CreateText(box, value, 14f, valueColor, TMPro.FontWeight.Bold);
-            TourUiTheme.CreateText(box, label, 8.5f, TourUiTheme.TextMuted, TMPro.FontWeight.Bold, uppercase: true);
+            var v = TourUiTheme.CreateText(box, value, 14f, valueColor, FontWeight.Bold);
+            TourUiTheme.SetLayout(v, height: 19f, flexW: 1f, flexH: 0f);
+            var l = TourUiTheme.CreateText(box, label, 8.5f, TourUiTheme.TextMuted, FontWeight.Bold, uppercase: true);
+            TourUiTheme.SetLayout(l, height: 13f, flexW: 1f, flexH: 0f);
         }
 
         private void BuildSetlistSongRow(
             RectTransform parent,
             TourGigDefinition gig,
-            CachedGigRoll roll,
             RolledGigSlot slot,
             int slotIndex,
             string dot)
@@ -1722,7 +1575,7 @@ namespace YARG.Tour.UI
                     ? TourUiTheme.Hex("#2E1D0E", 0.46f)
                     : isChoice || isSubstituted
                         ? TourUiTheme.Hex("#122234", 0.62f)
-                        : TourUiTheme.Hex("#0B101B", 0.76f);
+                        : TourUiTheme.Hex("#0B101B", 0.78f);
             Color rowBorder = isMissing
                 ? TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.38f)
                 : isSwitchInst
@@ -1732,21 +1585,12 @@ namespace YARG.Tour.UI
                         : TourUiTheme.BorderSubtle;
 
             var row = TourUiTheme.CreatePanel(parent, $"SongSlot_{slotIndex + 1}", rowFill, radius: 9, borderColor: rowBorder);
-            var rowLe = row.gameObject.AddComponent<LayoutElement>();
-            rowLe.preferredHeight = 48f;
-            rowLe.minHeight = 46f;
-
-            var hlg = row.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(10, 10, 6, 6);
-            hlg.spacing = 9f;
-            hlg.childAlignment = TextAnchor.MiddleLeft;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(row, height: 54f, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(row, spacing: 9f, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleLeft);
 
             Color idxColor = isMissing ? TourUiTheme.Hex("#FCA5A5") : isSwitchInst ? TourUiTheme.Hex("#FDBA74") : isChoice ? TourUiTheme.Cyan : TourUiTheme.TextMuted;
-            var idxTxt = TourUiTheme.CreateText(row, $"{slotIndex + 1:00}", 12f, idxColor, TMPro.FontWeight.Bold, TMPro.TextAlignmentOptions.Center);
-            idxTxt.gameObject.AddComponent<LayoutElement>().preferredWidth = 24f;
+            var idxTxt = TourUiTheme.CreateText(row, $"{slotIndex + 1:00}", 12f, idxColor, FontWeight.Bold, TextAlignmentOptions.Center);
+            TourUiTheme.SetLayout(idxTxt, width: 24f, flexW: 0f, flexH: 0f);
 
             string sourceHint = slot.IsSubstituted
                 ? (slot.AssignedSong?.Source ?? "CUSTOM")
@@ -1758,15 +1602,11 @@ namespace YARG.Tour.UI
                     : TourUiTheme.GetCampaignTagStyle(gig.CampaignId, sourceHint, isWager: false);
 
             var srcPill = TourUiTheme.CreatePill(row, srcTag, srcBg, srcTxt, srcBorder, 9.5f, 6, 3, 5);
-            srcPill.gameObject.AddComponent<LayoutElement>().preferredWidth = 52f;
+            TourUiTheme.SetLayout(srcPill, width: 52f, height: 22f, flexW: 0f, flexH: 0f);
 
-            // Song title + artist/genre subtitle
             var mainCol = TourUiTheme.CreateChild(row, "SongMain");
-            mainCol.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
-            var mcVlg = mainCol.gameObject.AddComponent<VerticalLayoutGroup>();
-            mcVlg.spacing = 1f;
-            mcVlg.childControlWidth = true;
-            mcVlg.childControlHeight = true;
+            TourUiTheme.SetLayout(mainCol, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddVLayout(mainCol, spacing: 2f, align: TextAnchor.MiddleLeft);
 
             string songTitle;
             string songSub;
@@ -1794,15 +1634,17 @@ namespace YARG.Tour.UI
                 songSub = $"{slot.Rule.Label} {dot} Click SWAP ALT to pick any song";
             }
 
-            TourUiTheme.CreateText(mainCol, songTitle, 13.5f, TourUiTheme.TextPrimary, TMPro.FontWeight.Bold);
-            TourUiTheme.CreateText(mainCol, songSub, 10.5f, TourUiTheme.TextSecondary, TMPro.FontWeight.Regular);
+            var st = TourUiTheme.CreateText(mainCol, songTitle, 13.5f, TourUiTheme.TextPrimary, FontWeight.Bold);
+            TourUiTheme.SetLayout(st, height: 18f, flexW: 1f, flexH: 0f);
+            var ss = TourUiTheme.CreateText(mainCol, songSub, 10.5f, TourUiTheme.TextSecondary, FontWeight.Regular);
+            TourUiTheme.SetLayout(ss, height: 15f, flexW: 1f, flexH: 0f);
 
             // Slot Role Indicator
             string roleText;
             Color roleColor;
             if (slot.AssignedSong != null && slot.AssignedSong.HasRealGuitar)
             {
-                roleText = $"{TourUiTheme.BulletDot()} Real Guitar + Band";
+                roleText = "Real Guitar + Band";
                 roleColor = TourUiTheme.Hex("#34D399");
             }
             else if (isChoice)
@@ -1831,17 +1673,17 @@ namespace YARG.Tour.UI
                 roleColor = TourUiTheme.TextMuted;
             }
 
-            var roleLbl = TourUiTheme.CreateText(row, roleText, 9.5f, roleColor, TMPro.FontWeight.Bold, TMPro.TextAlignmentOptions.MidlineRight, uppercase: true);
-            roleLbl.gameObject.AddComponent<LayoutElement>().preferredWidth = 132f;
+            var roleLbl = TourUiTheme.CreateText(row, roleText, 9.5f, roleColor, FontWeight.Bold, TextAlignmentOptions.MidlineRight, uppercase: true);
+            TourUiTheme.SetLayout(roleLbl, width: 122f, flexW: 0f, flexH: 0f);
 
             // Library Readiness Pill
             if (isInstalled)
             {
-                TourUiTheme.CreatePill(row, "INSTALLED", TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.16f), TourUiTheme.Emerald, TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.34f), 9f, 8, 4, 10);
+                TourUiTheme.CreatePill(row, "INSTALLED", TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.16f), TourUiTheme.Emerald, TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.34f), 9f, 9, 4, 10);
             }
             else if (isSubstituted)
             {
-                TourUiTheme.CreatePill(row, "SUBSTITUTED", TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.16f), TourUiTheme.Cyan, TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.36f), 9f, 8, 4, 10);
+                TourUiTheme.CreatePill(row, "SUBSTITUTED", TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.16f), TourUiTheme.Cyan, TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.36f), 9f, 9, 4, 10);
             }
             else if (isSwitchInst)
             {
@@ -1849,15 +1691,15 @@ namespace YARG.Tour.UI
             }
             else
             {
-                TourUiTheme.CreatePill(row, "MISSING", TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.20f), TourUiTheme.Hex("#FCA5A5"), TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.44f), 9f, 8, 4, 10);
+                TourUiTheme.CreatePill(row, "MISSING", TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.20f), TourUiTheme.Hex("#FCA5A5"), TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.44f), 9f, 9, 4, 10);
             }
 
-            // Right Action Button on Row ("LOCKED", "SWAP", or "SWAP ALT")
+            // Right Action Button
             bool lockedRequired = slot.Rule.Kind == GigSlotKind.RequiredSong && isInstalled;
             int capturedSlot = slotIndex;
             if (lockedRequired)
             {
-                var lockedPill = TourUiTheme.CreateActionButton(
+                TourUiTheme.CreateActionButton(
                     row,
                     "SWAP ALT",
                     new Color(1f, 1f, 1f, 0.04f),
@@ -1869,8 +1711,8 @@ namespace YARG.Tour.UI
                     padX: 10,
                     radius: 6,
                     uppercase: true,
-                    weight: TMPro.FontWeight.Bold);
-                lockedPill.GetComponent<LayoutElement>().preferredWidth = 84f;
+                    weight: FontWeight.Bold,
+                    fixedWidth: 84f);
             }
             else
             {
@@ -1891,7 +1733,7 @@ namespace YARG.Tour.UI
                         : TourUiTheme.Cyan;
                 string btnLabel = isChoice ? "SWAP" : "SWAP ALT";
 
-                var swapBtn = TourUiTheme.CreateActionButton(
+                TourUiTheme.CreateActionButton(
                     row,
                     btnLabel,
                     btnBg,
@@ -1903,8 +1745,8 @@ namespace YARG.Tour.UI
                     padX: 10,
                     radius: 6,
                     uppercase: true,
-                    weight: TMPro.FontWeight.Heavy);
-                swapBtn.GetComponent<LayoutElement>().preferredWidth = 84f;
+                    weight: FontWeight.Heavy,
+                    fixedWidth: 84f);
             }
         }
 
@@ -1916,19 +1758,13 @@ namespace YARG.Tour.UI
                 TourUiTheme.WithAlpha(accent, 0.09f),
                 radius: 8,
                 borderColor: TourUiTheme.WithAlpha(accent, 0.28f));
+            TourUiTheme.SetLayout(banner, height: 32f, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(banner, spacing: 12f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
 
-            var hlg = banner.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(12, 12, 6, 6);
-            hlg.spacing = 12f;
-            hlg.childAlignment = TextAnchor.MiddleLeft;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = false;
+            var msg = TourUiTheme.CreateText(banner, message, 11f, TourUiTheme.Hex("#FED7AA"), FontWeight.Medium);
+            TourUiTheme.SetLayout(msg, flexW: 1f, flexH: 0f);
 
-            var msg = TourUiTheme.CreateText(banner, message, 11f, TourUiTheme.Hex("#FED7AA"), TMPro.FontWeight.Medium);
-            msg.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
-
-            var tag = TourUiTheme.CreateText(banner, rightTag, 9.5f, TourUiTheme.Cyan, TMPro.FontWeight.Bold, TMPro.TextAlignmentOptions.MidlineRight, uppercase: true);
+            var tag = TourUiTheme.CreateText(banner, rightTag, 9.5f, TourUiTheme.Cyan, FontWeight.Bold, TextAlignmentOptions.MidlineRight, uppercase: true);
             tag.characterSpacing = 2f;
         }
 
@@ -1943,18 +1779,9 @@ namespace YARG.Tour.UI
         {
             AddHorizontalDivider(parent);
 
-            var bar = TourUiTheme.CreatePanel(parent, "ActionBar", TourUiTheme.Hex("#070B14", 0.88f), radius: 0);
-            var barLe = bar.gameObject.AddComponent<LayoutElement>();
-            barLe.preferredHeight = 62f;
-            barLe.minHeight = 62f;
-
-            var hlg = bar.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(22, 22, 9, 9);
-            hlg.spacing = 10f;
-            hlg.childAlignment = TextAnchor.MiddleLeft;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = false;
+            var bar = TourUiTheme.CreatePanel(parent, "ActionBar", TourUiTheme.Hex("#070B14", 0.90f), radius: 0);
+            TourUiTheme.SetLayout(bar, height: 64f, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(bar, spacing: 10f, padding: new RectOffset(22, 22, 0, 0), align: TextAnchor.MiddleLeft);
 
             bool hasDynamicSlots = roll.Slots.Any(s =>
                 s.Rule.Kind == GigSlotKind.DynamicRule || s.Rule.Kind == GigSlotKind.BlindAudition);
@@ -1972,7 +1799,7 @@ namespace YARG.Tour.UI
                     onClick: AutoSubstituteUnresolvedForCurrentGig,
                     padX: 14,
                     radius: 9,
-                    weight: TMPro.FontWeight.Bold);
+                    weight: FontWeight.Bold);
             }
             else if (hasDynamicSlots)
             {
@@ -1987,7 +1814,7 @@ namespace YARG.Tour.UI
                     onClick: RerollDynamicSlotsForCurrentGig,
                     padX: 14,
                     radius: 9,
-                    weight: TMPro.FontWeight.SemiBold);
+                    weight: FontWeight.SemiBold);
             }
 
             TourUiTheme.CreateActionButton(
@@ -2001,10 +1828,9 @@ namespace YARG.Tour.UI
                 onClick: OpenSongPickerForBestSlot,
                 padX: 14,
                 radius: 9,
-                weight: TMPro.FontWeight.SemiBold);
+                weight: FontWeight.SemiBold);
 
-            var spacer = TourUiTheme.CreateChild(bar, "Spacer");
-            spacer.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            TourUiTheme.CreateSpacer(bar, flexW: true);
 
             string ctaLabel;
             Color ctaBg;
@@ -2026,9 +1852,21 @@ namespace YARG.Tour.UI
             }
             else if (gig.IsWager && gig.WagerBuyIn > 0)
             {
-                ctaLabel = $"PAY ${gig.WagerBuyIn:N0} & START WAGER {dot} {roll.Slots.Count} SONGS";
-                ctaBg = TourUiTheme.Cyan;
-                ctaText = TourUiTheme.CyanDarkText;
+                var payer = AccountContainer.GetAccount(TourSessionManager.ResolvePrimarySeatedAccountId());
+                long wallet = payer?.CurrencyBalance ?? 0L;
+                if (wallet < gig.WagerBuyIn)
+                {
+                    ctaLabel = $"NEED ${gig.WagerBuyIn:N0} BUY-IN (${wallet:N0})";
+                    ctaBg = TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.22f);
+                    ctaText = TourUiTheme.Hex("#FCA5A5");
+                    ctaBorder = TourUiTheme.WithAlpha(TourUiTheme.Crimson, 0.50f);
+                }
+                else
+                {
+                    ctaLabel = $"PAY ${gig.WagerBuyIn:N0} & START WAGER";
+                    ctaBg = TourUiTheme.Cyan;
+                    ctaText = TourUiTheme.CyanDarkText;
+                }
             }
             else
             {
@@ -2037,20 +1875,21 @@ namespace YARG.Tour.UI
                 ctaText = TourUiTheme.CyanDarkText;
             }
 
-            var startBtn = TourUiTheme.CreateActionButton(
+            var ctaBtn = TourUiTheme.CreateActionButton(
                 bar,
                 ctaLabel,
                 ctaBg,
                 ctaText,
                 ctaBorder,
                 height: 44f,
-                fontSize: 18f,
+                fontSize: 16.5f,
                 onClick: TryStartCurrentGig,
                 padX: 24,
                 radius: 10,
                 uppercase: true,
-                weight: TMPro.FontWeight.Heavy);
-            startBtn.GetComponent<LayoutElement>().minWidth = 310f;
+                weight: FontWeight.Heavy,
+                fixedWidth: null);
+            TourUiTheme.SetLayout(ctaBtn, height: 44f, flexW: 0f, flexH: 0f, minW: 260f);
         }
 
         private void BuildInlineSongPickerPane(RectTransform parent, TourGigDefinition gig)
@@ -2060,28 +1899,19 @@ namespace YARG.Tour.UI
             _pickerSlotIndex = Mathf.Clamp(_pickerSlotIndex, 0, Math.Max(0, roll.Slots.Count - 1));
             var targetSlot = roll.Slots[_pickerSlotIndex];
 
-            // Header
             var header = TourUiTheme.CreatePanel(parent, "PickerHeader", TourUiTheme.Hex("#111D30", 0.96f), radius: 0);
-            var hVlg = header.gameObject.AddComponent<VerticalLayoutGroup>();
-            hVlg.padding = new RectOffset(22, 22, 13, 12);
-            hVlg.spacing = 7f;
-            hVlg.childControlWidth = true;
-            hVlg.childControlHeight = true;
-            hVlg.childForceExpandWidth = true;
+            TourUiTheme.SetLayout(header, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddVLayout(header, spacing: 8f, padding: new RectOffset(22, 22, 13, 12));
 
             var topRow = TourUiTheme.CreateChild(header, "TopRow");
-            var trHlg = topRow.gameObject.AddComponent<HorizontalLayoutGroup>();
-            trHlg.spacing = 10f;
-            trHlg.childAlignment = TextAnchor.MiddleLeft;
-            trHlg.childControlWidth = true;
-            trHlg.childControlHeight = true;
-            trHlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(topRow, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(topRow, spacing: 10f, align: TextAnchor.MiddleLeft);
 
             string modeTitle = targetSlot.Rule.Kind == GigSlotKind.PlayerChoice
                 ? $"PICK PLAYER'S CHOICE SONG {dot} SLOT {_pickerSlotIndex + 1:00}"
                 : $"SUBSTITUTE LOCAL SONG {dot} SLOT {_pickerSlotIndex + 1:00}";
-            var heading = TourUiTheme.CreateText(topRow, modeTitle, 23f, TourUiTheme.TextPrimary, TMPro.FontWeight.Heavy, uppercase: true);
-            heading.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            var heading = TourUiTheme.CreateText(topRow, modeTitle, 22f, TourUiTheme.TextPrimary, FontWeight.Heavy, uppercase: true);
+            TourUiTheme.SetLayout(heading, flexW: 1f, flexH: 0f);
 
             TourUiTheme.CreateActionButton(
                 topRow,
@@ -2099,14 +1929,9 @@ namespace YARG.Tour.UI
                 padX: 12,
                 radius: 8);
 
-            // Slot switcher chips (Left/Right or click)
             var slotTabs = TourUiTheme.CreateChild(header, "SlotTabs");
-            var stHlg = slotTabs.gameObject.AddComponent<HorizontalLayoutGroup>();
-            stHlg.spacing = 6f;
-            stHlg.childAlignment = TextAnchor.MiddleLeft;
-            stHlg.childControlWidth = true;
-            stHlg.childControlHeight = true;
-            stHlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(slotTabs, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(slotTabs, spacing: 6f, align: TextAnchor.MiddleLeft);
 
             for (int i = 0; i < roll.Slots.Count; i++)
             {
@@ -2127,7 +1952,7 @@ namespace YARG.Tour.UI
 
                 string slotCap = $"Slot {i + 1:00}" + (unresolved ? " (!)" : "");
                 int captured = i;
-                var chip = TourUiTheme.CreateActionButton(
+                TourUiTheme.CreateActionButton(
                     slotTabs,
                     slotCap,
                     chipBg,
@@ -2141,14 +1966,12 @@ namespace YARG.Tour.UI
                         _pickerSongIndex = 0;
                         RebuildDetailPane();
                     },
-                    padX: 10,
+                    padX: 11,
                     radius: 12);
-                _ = chip;
             }
 
             AddHorizontalDivider(parent);
 
-            // Candidate list (playable non-stock songs excluding hashes already assigned to other slots)
             var usedElsewhere = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < roll.Slots.Count; i++)
             {
@@ -2166,31 +1989,21 @@ namespace YARG.Tour.UI
                 .ToList();
 
             var listBody = TourUiTheme.CreateChild(parent, "PickerBody");
-            var lbLe = listBody.gameObject.AddComponent<LayoutElement>();
-            lbLe.flexibleHeight = 1f;
-            lbLe.flexibleWidth = 1f;
-            lbLe.minHeight = 0f;
-
-            var lbVlg = listBody.gameObject.AddComponent<VerticalLayoutGroup>();
-            lbVlg.padding = new RectOffset(22, 22, 10, 10);
-            lbVlg.spacing = 6f;
-            lbVlg.childControlWidth = true;
-            lbVlg.childControlHeight = true;
-            lbVlg.childForceExpandWidth = true;
-            lbVlg.childForceExpandHeight = false;
+            TourUiTheme.SetLayout(listBody, flexW: 1f, flexH: 1f, minH: 0f);
+            TourUiTheme.AddVLayout(listBody, spacing: 6f, padding: new RectOffset(22, 22, 10, 10));
 
             TourUiTheme.CreateText(
                 listBody,
-                $"SHOWING {candidates.Count} PLAYABLE NON-STOCK SONGS FOR SEATED INSTRUMENTS (UP/DOWN TO BROWSE, GREEN TO ASSIGN, LEFT/RIGHT TO SWITCH SLOT)",
+                $"SHOWING {candidates.Count} PLAYABLE NON-STOCK SONGS (UP/DOWN BROWSE {dot} GREEN ASSIGN {dot} LEFT/RIGHT SWITCH SLOT)",
                 9.5f,
                 TourUiTheme.TextMuted,
-                TMPro.FontWeight.Bold);
+                FontWeight.Bold);
 
             _pickerScroll = TourUiTheme.CreateVerticalScrollView(listBody, "PickerScroll", spacing: 5f);
 
             if (candidates.Count == 0)
             {
-                TourUiTheme.CreateText(_pickerScroll.content, "No playable songs found for your seated instruments.", 14f, TourUiTheme.TextSecondary, TMPro.FontWeight.Medium);
+                TourUiTheme.CreateText(_pickerScroll.content, "No playable songs found for your seated instruments.", 14f, TourUiTheme.TextSecondary, FontWeight.Medium);
                 return;
             }
 
@@ -2209,19 +2022,10 @@ namespace YARG.Tour.UI
                     radius: 8,
                     borderColor: isCurrentAssigned ? TourUiTheme.WithAlpha(TourUiTheme.Emerald, 0.40f) : TourUiTheme.BorderSubtle,
                     raycastTarget: true);
-                var rowLe = row.gameObject.AddComponent<LayoutElement>();
-                rowLe.preferredHeight = 42f;
-                rowLe.minHeight = 42f;
+                TourUiTheme.SetLayout(row, height: 42f, flexW: 1f, flexH: 0f);
 
                 var focusRing = TourUiTheme.AddFocusRing(row, radius: 8);
-
-                var hlg = row.gameObject.AddComponent<HorizontalLayoutGroup>();
-                hlg.padding = new RectOffset(12, 12, 5, 5);
-                hlg.spacing = 10f;
-                hlg.childAlignment = TextAnchor.MiddleLeft;
-                hlg.childControlWidth = true;
-                hlg.childControlHeight = true;
-                hlg.childForceExpandWidth = false;
+                TourUiTheme.AddHLayout(row, spacing: 10f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
 
                 if (cand.HasRealGuitar)
                 {
@@ -2232,13 +2036,12 @@ namespace YARG.Tour.UI
                 if (src.Length > 7) src = src[..7];
                 TourUiTheme.CreatePill(row, src, new Color(1f, 1f, 1f, 0.06f), TourUiTheme.TextSecondary, TourUiTheme.BorderSubtle, 8.5f, 6, 2, 4);
 
-                var titleLbl = TourUiTheme.CreateText(row, $"{cand.Name}  <color=#94A3B8>— {cand.Artist}</color>", 13.5f, TourUiTheme.TextPrimary, TMPro.FontWeight.Bold);
-                titleLbl.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+                var titleLbl = TourUiTheme.CreateText(row, $"{cand.Name}  <color=#94A3B8>— {cand.Artist}</color>", 13.5f, TourUiTheme.TextPrimary, FontWeight.Bold);
+                TourUiTheme.SetLayout(titleLbl, flexW: 1f, flexH: 0f);
 
-                string meta = cand.Year > 0 ? $"{cand.Year}" : string.Empty;
-                if (!string.IsNullOrWhiteSpace(meta))
+                if (cand.Year > 0)
                 {
-                    TourUiTheme.CreateText(row, meta, 11f, TourUiTheme.TextMuted, TMPro.FontWeight.SemiBold);
+                    TourUiTheme.CreateText(row, cand.Year.ToString(), 11f, TourUiTheme.TextMuted, FontWeight.SemiBold);
                 }
 
                 TourUiTheme.CreatePill(
@@ -2297,9 +2100,7 @@ namespace YARG.Tour.UI
         private static void AddHorizontalDivider(Transform parent)
         {
             var div = TourUiTheme.CreateChild(parent, "Divider");
-            var le = div.gameObject.AddComponent<LayoutElement>();
-            le.preferredHeight = 1f;
-            le.minHeight = 1f;
+            TourUiTheme.SetLayout(div, height: 1f, flexW: 1f, flexH: 0f);
             var img = div.gameObject.AddComponent<Image>();
             img.color = TourUiTheme.BorderSubtle;
             img.raycastTarget = false;

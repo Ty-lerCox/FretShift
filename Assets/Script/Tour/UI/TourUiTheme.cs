@@ -11,7 +11,7 @@ namespace YARG.Tour.UI
 {
     /// <summary>
     /// Shared Stitch dark-navy/obsidian Material-You visual tokens, Barlow font lookup,
-    /// rounded 9-slice uGUI builders, and persistent 5-fret footer dock for the Tour Mode UI flow.
+    /// rounded 9-slice uGUI builders, strict non-expanding layout helpers, and persistent 5-fret footer dock.
     /// </summary>
     internal static class TourUiTheme
     {
@@ -22,12 +22,12 @@ namespace YARG.Tour.UI
         // Elevation surfaces
         public static readonly Color BgVoid = Hex("#070B14");
         public static readonly Color BgBase = Hex("#0B101B");
-        public static readonly Color BgPane = Hex("#101726", 0.94f);
-        public static readonly Color BgSurface = Hex("#161E2E", 0.94f);
-        public static readonly Color BgSurfaceDark = Hex("#0B101B", 0.76f);
-        public static readonly Color BgElevated = Hex("#1D273B", 0.96f);
-        public static readonly Color BgTopBar = Hex("#070B14", 0.86f);
-        public static readonly Color BgFooter = Hex("#05080F", 0.96f);
+        public static readonly Color BgPane = Hex("#101726", 0.96f);
+        public static readonly Color BgSurface = Hex("#161E2E", 0.96f);
+        public static readonly Color BgSurfaceDark = Hex("#0B101B", 0.80f);
+        public static readonly Color BgElevated = Hex("#1D273B", 0.98f);
+        public static readonly Color BgTopBar = Hex("#070B14", 0.92f);
+        public static readonly Color BgFooter = Hex("#05080F", 0.98f);
 
         // Structural borders
         public static readonly Color BorderSubtle = new(1f, 1f, 1f, 0.08f);
@@ -52,6 +52,44 @@ namespace YARG.Tour.UI
         public static readonly Color TextMuted = Hex("#64748B");
 
         private static TMP_FontAsset? _cachedFont;
+        private static Sprite? _radialGlowSprite;
+
+        public static Sprite GetRadialGlowSprite()
+        {
+            if (_radialGlowSprite != null)
+            {
+                return _radialGlowSprite;
+            }
+
+            const int size = 128;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "TourUiRadialGlow",
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+            };
+
+            var pixels = new Color32[size * size];
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                float dy = (y - half) / half;
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x - half) / half;
+                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                    float falloff = Mathf.Clamp01(1f - dist);
+                    float smooth = falloff * falloff * (3f - 2f * falloff);
+                    byte a = (byte) Mathf.RoundToInt(smooth * smooth * 255f);
+                    pixels[y * size + x] = new Color32(255, 255, 255, a);
+                }
+            }
+
+            tex.SetPixels32(pixels);
+            tex.Apply();
+            _radialGlowSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+            return _radialGlowSprite;
+        }
 
         public static Color Hex(string hex, float alpha = 1f)
         {
@@ -136,12 +174,6 @@ namespace YARG.Tour.UI
             return font != null && font.HasCharacter('\u2190', true) ? "\u2190" : "<-";
         }
 
-        public static string BulletDot()
-        {
-            var font = GetUiFont();
-            return font != null && font.HasCharacter('\u25CF', true) ? "\u25CF" : "*";
-        }
-
         public static string MidDot()
         {
             var font = GetUiFont();
@@ -197,6 +229,113 @@ namespace YARG.Tour.UI
             rt.offsetMax = new Vector2(-right, -top);
         }
 
+        /// <summary>
+        /// Always configures a <see cref="HorizontalLayoutGroup"/> with explicit childForceExpand flags
+        /// (both false by default!) so fixed-size pills, dots, icons, and progress bars never stretch.
+        /// </summary>
+        public static HorizontalLayoutGroup AddHLayout(
+            Component target,
+            float spacing = 0f,
+            RectOffset? padding = null,
+            TextAnchor align = TextAnchor.MiddleLeft,
+            bool expandWidth = false,
+            bool expandHeight = false)
+        {
+            var hlg = target.gameObject.AddComponent<HorizontalLayoutGroup>();
+            hlg.padding = padding ?? new RectOffset(0, 0, 0, 0);
+            hlg.spacing = spacing;
+            hlg.childAlignment = align;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = expandWidth;
+            hlg.childForceExpandHeight = expandHeight;
+            return hlg;
+        }
+
+        /// <summary>
+        /// Always configures a <see cref="VerticalLayoutGroup"/> with explicit childForceExpand flags
+        /// (expandWidth = true, expandHeight = false by default).
+        /// </summary>
+        public static VerticalLayoutGroup AddVLayout(
+            Component target,
+            float spacing = 0f,
+            RectOffset? padding = null,
+            TextAnchor align = TextAnchor.UpperLeft,
+            bool expandWidth = true,
+            bool expandHeight = false)
+        {
+            var vlg = target.gameObject.AddComponent<VerticalLayoutGroup>();
+            vlg.padding = padding ?? new RectOffset(0, 0, 0, 0);
+            vlg.spacing = spacing;
+            vlg.childAlignment = align;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
+            vlg.childForceExpandWidth = expandWidth;
+            vlg.childForceExpandHeight = expandHeight;
+            return vlg;
+        }
+
+        /// <summary>
+        /// Explicitly pins <see cref="LayoutElement"/> sizing and flexible weights (defaulting flex to 0
+        /// instead of Unity's -1 inheritance) so fixed bars, avatars, and pills never absorb parent slack!
+        /// </summary>
+        public static LayoutElement SetLayout(
+            Component target,
+            float? width = null,
+            float? height = null,
+            float flexW = 0f,
+            float flexH = 0f,
+            float? minW = null,
+            float? minH = null)
+        {
+            if (!target.TryGetComponent<LayoutElement>(out var le))
+            {
+                le = target.gameObject.AddComponent<LayoutElement>();
+            }
+
+            if (width.HasValue)
+            {
+                le.preferredWidth = width.Value;
+                le.minWidth = minW ?? width.Value;
+            }
+            else if (minW.HasValue)
+            {
+                le.minWidth = minW.Value;
+            }
+
+            if (height.HasValue)
+            {
+                le.preferredHeight = height.Value;
+                le.minHeight = minH ?? height.Value;
+            }
+            else if (minH.HasValue)
+            {
+                le.minHeight = minH.Value;
+            }
+
+            le.flexibleWidth = flexW;
+            le.flexibleHeight = flexH;
+            return le;
+        }
+
+        public static RectTransform CreateSpacer(Transform parent, bool flexW = false, bool flexH = false, float width = 0f, float height = 0f)
+        {
+            var sp = CreateChild(parent, "Spacer");
+            var le = sp.gameObject.AddComponent<LayoutElement>();
+            le.flexibleWidth = flexW ? 1f : 0f;
+            le.flexibleHeight = flexH ? 1f : 0f;
+            if (width > 0f) le.preferredWidth = width;
+            if (height > 0f) le.preferredHeight = height;
+            return sp;
+        }
+
+        public static RectTransform CreateStatusDot(Transform parent, Color color, float size = 7f)
+        {
+            var dot = CreatePanel(parent, "Dot", color, radius: Mathf.Max(2, Mathf.RoundToInt(size * 0.5f)));
+            SetLayout(dot, width: size, height: size, flexW: 0f, flexH: 0f);
+            return dot;
+        }
+
         public static RectTransform CreateScreenFrame(Transform canvasTransform, string name)
         {
             var frame = CreateChild(canvasTransform, name);
@@ -206,36 +345,35 @@ namespace YARG.Tour.UI
             bg.color = BgBase;
             bg.raycastTarget = true;
 
-            // Subtle ambient top-left cyan glow & bottom-right gold/emerald accent panels
+            // Smooth radial ambient corner glows (MUST ignoreLayout = true so they never stack!)
+            var radial = GetRadialGlowSprite();
+
             var topGlow = CreateChild(frame, "AmbientCyanGlow");
-            topGlow.anchorMin = new Vector2(0f, 0.45f);
-            topGlow.anchorMax = new Vector2(0.65f, 1f);
+            topGlow.anchorMin = new Vector2(-0.18f, 0.25f);
+            topGlow.anchorMax = new Vector2(0.62f, 1.25f);
             topGlow.offsetMin = Vector2.zero;
             topGlow.offsetMax = Vector2.zero;
+            topGlow.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
             var topGlowImg = topGlow.gameObject.AddComponent<Image>();
-            topGlowImg.sprite = SpriteHelper.GetRoundedRect(24, 0);
-            topGlowImg.type = Image.Type.Sliced;
-            topGlowImg.color = WithAlpha(Cyan, 0.045f);
+            topGlowImg.sprite = radial;
+            topGlowImg.type = Image.Type.Simple;
+            topGlowImg.color = WithAlpha(Cyan, 0.14f);
             topGlowImg.raycastTarget = false;
 
-            var bottomGlow = CreateChild(frame, "AmbientAccentGlow");
-            bottomGlow.anchorMin = new Vector2(0.48f, 0f);
-            bottomGlow.anchorMax = new Vector2(1f, 0.52f);
+            var bottomGlow = CreateChild(frame, "AmbientGoldGlow");
+            bottomGlow.anchorMin = new Vector2(0.45f, -0.25f);
+            bottomGlow.anchorMax = new Vector2(1.22f, 0.65f);
             bottomGlow.offsetMin = Vector2.zero;
             bottomGlow.offsetMax = Vector2.zero;
+            bottomGlow.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
             var bottomGlowImg = bottomGlow.gameObject.AddComponent<Image>();
-            bottomGlowImg.sprite = SpriteHelper.GetRoundedRect(24, 0);
-            bottomGlowImg.type = Image.Type.Sliced;
-            bottomGlowImg.color = WithAlpha(Gold, 0.025f);
+            bottomGlowImg.sprite = radial;
+            bottomGlowImg.type = Image.Type.Simple;
+            bottomGlowImg.color = WithAlpha(Gold, 0.06f);
             bottomGlowImg.raycastTarget = false;
 
-            var vlg = frame.gameObject.AddComponent<VerticalLayoutGroup>();
-            vlg.childControlWidth = true;
-            vlg.childControlHeight = true;
-            vlg.childForceExpandWidth = true;
-            vlg.childForceExpandHeight = false;
-            vlg.spacing = 0f;
-
+            AddVLayout(frame, spacing: 0f, padding: null, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            HoverRelay.ResetForNewMenu();
             return frame;
         }
 
@@ -294,11 +432,11 @@ namespace YARG.Tour.UI
         public static GameObject AddFocusRing(Transform parent, int radius = 12)
         {
             var container = CreateChild(parent, "FocusRing");
-            Stretch(container, -2f, -2f, -2f, -2f);
+            Stretch(container, -1f, -1f, -1f, -1f);
             var le = container.gameObject.AddComponent<LayoutElement>();
             le.ignoreLayout = true;
 
-            // Outer soft glow
+            // Outer soft cyan glow
             AddBorderOverlay(container, radius + 2, 4, WithAlpha(Cyan, 0.22f), "OuterGlow", expand: 2f);
             // Crisp 2px cyan focus border
             AddBorderOverlay(container, radius, 2, Cyan, "InnerRing", expand: 0f);
@@ -356,22 +494,18 @@ namespace YARG.Tour.UI
             Color textColor,
             Color? borderColor = null,
             float fontSize = 10.5f,
-            int padX = 8,
+            int padX = 9,
             int padY = 3,
             int radius = 10,
             FontWeight weight = FontWeight.Bold)
         {
             var pill = CreatePanel(parent, "Pill", bgColor, radius: radius, borderColor: borderColor, borderThickness: 1);
-            var hlg = pill.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(padX, padX, padY, padY);
-            hlg.childAlignment = TextAnchor.MiddleCenter;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = false;
+            AddHLayout(pill, spacing: 0f, padding: new RectOffset(padX, padX, padY, padY), align: TextAnchor.MiddleCenter);
+            SetLayout(pill, flexW: 0f, flexH: 0f);
 
             var lbl = CreateText(pill, text, fontSize, textColor, weight, TextAlignmentOptions.Center);
-            lbl.characterSpacing = 2.5f;
+            lbl.overflowMode = TextOverflowModes.Overflow;
+            lbl.characterSpacing = 1.5f;
             return pill;
         }
 
@@ -380,29 +514,24 @@ namespace YARG.Tour.UI
             float ratio,
             Color fillColor,
             float height = 7f,
+            float? fixedWidth = null,
             Color? trackColor = null)
         {
             float clamped = Mathf.Clamp01(ratio);
+            int rad = Mathf.Max(2, Mathf.RoundToInt(height * 0.5f));
             var track = CreatePanel(
                 parent,
                 "ProgressBar",
                 trackColor ?? new Color(1f, 1f, 1f, 0.09f),
-                radius: Mathf.Max(3, Mathf.RoundToInt(height * 0.5f)));
+                radius: rad);
 
-            var le = track.gameObject.AddComponent<LayoutElement>();
-            le.preferredHeight = height;
-            le.minHeight = height;
-            le.flexibleWidth = 1f;
+            SetLayout(track, width: fixedWidth, height: height, flexW: fixedWidth.HasValue ? 0f : 1f, flexH: 0f);
 
             if (clamped > 0.004f)
             {
-                var fill = CreatePanel(
-                    track,
-                    "Fill",
-                    fillColor,
-                    radius: Mathf.Max(3, Mathf.RoundToInt(height * 0.5f)));
+                var fill = CreatePanel(track, "Fill", fillColor, radius: rad);
                 fill.anchorMin = new Vector2(0f, 0f);
-                fill.anchorMax = new Vector2(Mathf.Max(0.025f, clamped), 1f);
+                fill.anchorMax = new Vector2(Mathf.Max(0.03f, clamped), 1f);
                 fill.offsetMin = Vector2.zero;
                 fill.offsetMax = Vector2.zero;
             }
@@ -453,25 +582,18 @@ namespace YARG.Tour.UI
             int padX = 16,
             int radius = 9,
             bool uppercase = false,
-            FontWeight weight = FontWeight.Bold)
+            FontWeight weight = FontWeight.Bold,
+            float? fixedWidth = null)
         {
             var btnRt = CreatePanel(parent, $"Btn_{label}", bgColor, radius: radius, borderColor: borderColor, borderThickness: 1, raycastTarget: true);
-            var le = btnRt.gameObject.AddComponent<LayoutElement>();
-            le.preferredHeight = height;
-            le.minHeight = height;
-
-            var hlg = btnRt.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(padX, padX, 0, 0);
-            hlg.childAlignment = TextAnchor.MiddleCenter;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = false;
+            SetLayout(btnRt, width: fixedWidth, height: height, flexW: 0f, flexH: 0f);
+            AddHLayout(btnRt, spacing: 0f, padding: new RectOffset(padX, padX, 0, 0), align: TextAnchor.MiddleCenter);
 
             var txt = CreateText(btnRt, label, fontSize, textColor, weight, TextAlignmentOptions.Center, uppercase: uppercase);
+            txt.overflowMode = TextOverflowModes.Overflow;
             if (uppercase)
             {
-                txt.characterSpacing = 3.5f;
+                txt.characterSpacing = 2.5f;
             }
 
             MakeInteractive(btnRt, onClick);
@@ -485,10 +607,7 @@ namespace YARG.Tour.UI
             RectOffset? padding = null)
         {
             var scrollRt = CreateChild(parent, name);
-            var scrollLe = scrollRt.gameObject.AddComponent<LayoutElement>();
-            scrollLe.flexibleWidth = 1f;
-            scrollLe.flexibleHeight = 1f;
-            scrollLe.minHeight = 0f;
+            SetLayout(scrollRt, flexW: 1f, flexH: 1f, minH: 0f);
 
             var scrollImg = scrollRt.gameObject.AddComponent<Image>();
             scrollImg.color = Color.clear;
@@ -508,14 +627,7 @@ namespace YARG.Tour.UI
             content.anchoredPosition = Vector2.zero;
             content.sizeDelta = Vector2.zero;
 
-            var vlg = content.gameObject.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = padding ?? new RectOffset(2, 2, 2, 4);
-            vlg.spacing = spacing;
-            vlg.childAlignment = TextAnchor.UpperLeft;
-            vlg.childControlWidth = true;
-            vlg.childControlHeight = true;
-            vlg.childForceExpandWidth = true;
-            vlg.childForceExpandHeight = false;
+            AddVLayout(content, spacing: spacing, padding: padding ?? new RectOffset(2, 2, 2, 4), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
             var csf = content.gameObject.AddComponent<ContentSizeFitter>();
             csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
@@ -550,7 +662,6 @@ namespace YARG.Tour.UI
                 return;
             }
 
-            // Convert item bounds into content local space (pivot at top: y <= 0)
             Vector3 itemWorldTop = item.TransformPoint(new Vector3(0f, item.rect.yMax, 0f));
             Vector3 itemWorldBottom = item.TransformPoint(new Vector3(0f, item.rect.yMin, 0f));
             float topInContent = -scroll.content.InverseTransformPoint(itemWorldTop).y;
@@ -594,59 +705,35 @@ namespace YARG.Tour.UI
             float height = 46f)
         {
             var footer = CreatePanel(parent, "FooterDock", BgFooter, radius: 0, raycastTarget: true);
-            var le = footer.gameObject.AddComponent<LayoutElement>();
-            le.preferredHeight = height;
-            le.minHeight = height;
+            SetLayout(footer, height: height, flexW: 1f, flexH: 0f);
 
-            // Top 1px divider
             var topLine = CreateChild(footer, "TopDivider");
             topLine.anchorMin = new Vector2(0f, 1f);
             topLine.anchorMax = new Vector2(1f, 1f);
             topLine.offsetMin = new Vector2(0f, -1f);
             topLine.offsetMax = Vector2.zero;
-            var lineLe = topLine.gameObject.AddComponent<LayoutElement>();
-            lineLe.ignoreLayout = true;
+            topLine.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
             var lineImg = topLine.gameObject.AddComponent<Image>();
             lineImg.color = BorderSubtle;
             lineImg.raycastTarget = false;
 
-            var hlg = footer.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(28, 28, 0, 0);
-            hlg.spacing = 18f;
-            hlg.childAlignment = TextAnchor.MiddleLeft;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = false;
+            AddHLayout(footer, spacing: 18f, padding: new RectOffset(28, 28, 0, 0), align: TextAnchor.MiddleLeft);
 
             var hintsRow = CreateChild(footer, "FretHints");
-            var hintsLayout = hintsRow.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hintsLayout.spacing = 18f;
-            hintsLayout.childAlignment = TextAnchor.MiddleLeft;
-            hintsLayout.childControlWidth = true;
-            hintsLayout.childControlHeight = true;
-            hintsLayout.childForceExpandWidth = false;
-            hintsLayout.childForceExpandHeight = false;
+            SetLayout(hintsRow, flexW: 0f, flexH: 0f);
+            AddHLayout(hintsRow, spacing: 18f, padding: null, align: TextAnchor.MiddleLeft);
 
             foreach (var hint in hints)
             {
                 var item = CreatePanel(hintsRow, $"Hint_{hint.Label}", Color.clear, radius: 6, raycastTarget: hint.OnClick != null);
-                var itemLayout = item.gameObject.AddComponent<HorizontalLayoutGroup>();
-                itemLayout.padding = new RectOffset(4, 6, 4, 4);
-                itemLayout.spacing = 7f;
-                itemLayout.childAlignment = TextAnchor.MiddleLeft;
-                itemLayout.childControlWidth = true;
-                itemLayout.childControlHeight = true;
-                itemLayout.childForceExpandWidth = false;
-                itemLayout.childForceExpandHeight = false;
+                SetLayout(item, flexW: 0f, flexH: 0f);
+                AddHLayout(item, spacing: 7f, padding: new RectOffset(4, 6, 4, 4), align: TextAnchor.MiddleLeft);
 
                 var dot = CreatePanel(item, "FretDot", hint.Color, radius: 7, borderColor: BgBase, borderThickness: 1);
-                var dotLe = dot.gameObject.AddComponent<LayoutElement>();
-                dotLe.preferredWidth = 22f;
-                dotLe.preferredHeight = 13f;
+                SetLayout(dot, width: 22f, height: 13f, flexW: 0f, flexH: 0f);
 
                 var lbl = CreateText(item, hint.Label, 13.5f, Hex("#CBD5E1"), FontWeight.Bold, TextAlignmentOptions.MidlineLeft, uppercase: true);
-                lbl.characterSpacing = 3f;
+                lbl.characterSpacing = 2.5f;
 
                 if (hint.OnClick != null)
                 {
@@ -655,11 +742,10 @@ namespace YARG.Tour.UI
                 }
             }
 
-            var spacer = CreateChild(footer, "Spacer");
-            spacer.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            CreateSpacer(footer, flexW: true);
 
             var rightTxt = CreateText(footer, rightCaption, 10.5f, TextMuted, FontWeight.SemiBold, TextAlignmentOptions.MidlineRight, uppercase: true);
-            rightTxt.characterSpacing = 2.5f;
+            rightTxt.characterSpacing = 2f;
 
             return footer;
         }
@@ -674,7 +760,6 @@ namespace YARG.Tour.UI
             var parts = name!.Trim().Split(new[] { ' ', '-', '_' }, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length >= 2)
             {
-                // Skip leading "The" if there are more words
                 int first = string.Equals(parts[0], "The", StringComparison.OrdinalIgnoreCase) && parts.Length >= 3 ? 1 : 0;
                 char c1 = char.ToUpperInvariant(parts[first][0]);
                 char c2 = char.ToUpperInvariant(parts[first + 1][0]);
@@ -687,12 +772,43 @@ namespace YARG.Tour.UI
 
         public static (string Tag, Color Bg, Color Text, Color Border) GetCampaignTagStyle(string? campaignId, string? sourceHint = null, bool isWager = false)
         {
-            if (isWager || string.Equals(campaignId, "promoter_wagers", StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(sourceHint))
+            {
+                string hint = sourceHint!.ToLowerInvariant();
+                if (hint.Contains("rb1"))
+                {
+                    return ("RB1", WithAlpha(Blue, 0.22f), Hex("#93C5FD"), WithAlpha(Blue, 0.42f));
+                }
+                if (hint.Contains("rb2"))
+                {
+                    return ("RB2", WithAlpha(Sky, 0.22f), Hex("#7DD3FC"), WithAlpha(Sky, 0.42f));
+                }
+                if (hint.Contains("rb3"))
+                {
+                    return ("RB3", WithAlpha(Purple, 0.22f), Hex("#D8B4FE"), WithAlpha(Purple, 0.42f));
+                }
+                if (hint.Contains("gh80"))
+                {
+                    return ("GH80s", WithAlpha(Pink, 0.22f), Hex("#F9A8D4"), WithAlpha(Pink, 0.42f));
+                }
+                if (hint.Contains("gh2"))
+                {
+                    return ("GH2", WithAlpha(Amber, 0.22f), Hex("#FDBA74"), WithAlpha(Amber, 0.42f));
+                }
+                if (hint.Contains("gh3") || hint.Contains("gh"))
+                {
+                    return ("GH3", WithAlpha(Amber, 0.22f), Hex("#FDBA74"), WithAlpha(Amber, 0.42f));
+                }
+            }
+
+            if (isWager ||
+                string.Equals(campaignId, "wager_circuit", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(campaignId, "promoter_wagers", StringComparison.OrdinalIgnoreCase))
             {
                 return ("WAGER", WithAlpha(Crimson, 0.22f), Hex("#FCA5A5"), WithAlpha(Crimson, 0.45f));
             }
 
-            string key = (!string.IsNullOrWhiteSpace(sourceHint) ? sourceHint! : campaignId ?? string.Empty).ToLowerInvariant();
+            string key = (campaignId ?? string.Empty).ToLowerInvariant();
             if (key.Contains("rb1"))
             {
                 return ("RB1", WithAlpha(Blue, 0.22f), Hex("#93C5FD"), WithAlpha(Blue, 0.42f));
@@ -721,13 +837,61 @@ namespace YARG.Tour.UI
             return ("TOUR", WithAlpha(Cyan, 0.16f), Cyan, WithAlpha(Cyan, 0.38f));
         }
 
-        private sealed class HoverRelay : MonoBehaviour, IPointerEnterHandler
+        private sealed class HoverRelay : MonoBehaviour, IPointerEnterHandler, IPointerMoveHandler
         {
+            private static bool _requirePointerMove;
+            private static bool _hasBaselinePos;
+            private static Vector2 _baselinePos;
+
             public Action? Hovered;
+
+            public static void ResetForNewMenu()
+            {
+                _requirePointerMove = true;
+                _hasBaselinePos = false;
+            }
 
             public void OnPointerEnter(PointerEventData eventData)
             {
+                if (_requirePointerMove)
+                {
+                    if (!_hasBaselinePos)
+                    {
+                        _baselinePos = eventData.position;
+                        _hasBaselinePos = true;
+                        return;
+                    }
+
+                    if ((eventData.position - _baselinePos).sqrMagnitude < 4f)
+                    {
+                        return;
+                    }
+
+                    _requirePointerMove = false;
+                }
+
                 Hovered?.Invoke();
+            }
+
+            public void OnPointerMove(PointerEventData eventData)
+            {
+                if (!_requirePointerMove)
+                {
+                    return;
+                }
+
+                if (!_hasBaselinePos)
+                {
+                    _baselinePos = eventData.position;
+                    _hasBaselinePos = true;
+                    return;
+                }
+
+                if ((eventData.position - _baselinePos).sqrMagnitude >= 4f)
+                {
+                    _requirePointerMove = false;
+                    Hovered?.Invoke();
+                }
             }
         }
     }

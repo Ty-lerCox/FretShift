@@ -114,6 +114,10 @@ namespace YARG.Menu
             {
                 PushMenu(_lastOpenMenu);
             }
+
+#if UNITY_EDITOR || YARG_DEV_BUILD
+            TourUiCaptureHarness.TryStartFromCommandLine();
+#endif
         }
 
         private void OpenNextSetlistSong()

@@ -237,7 +237,7 @@ namespace YARG.Tour.UI
             Guid founder = TourSessionManager.ResolvePrimarySeatedAccountId();
             Guid? founderNullable = founder != Guid.Empty ? founder : null;
 
-            AccountDialogs.ShowCreateBandDialog(founderNullable, created =>
+            AccountDialogs.ShowCreateBandDialog(founderNullable, _ =>
             {
                 _showingRecentRuns = false;
                 _dirty = true;
@@ -290,16 +290,17 @@ namespace YARG.Tour.UI
 
             var bands = AccountContainer.GetAllBands();
             var activeBand = AccountContainer.GetActiveBand();
-            int totalTourGigs = Math.Max(1, TourSessionManager.TourCatalog.Gigs.Count);
+            var catalogGigs = TourSessionManager.TourCatalog.Gigs;
+            int totalTourGigs = Math.Max(1, catalogGigs.Count);
             string dot = TourUiTheme.MidDot();
             string arrow = TourUiTheme.ArrowRight();
 
             _screenRoot = TourUiTheme.CreateScreenFrame(transform, "BandSelectFrame");
 
-            // 1. Header (78px)
+            // 1. Header (76px fixed)
             BuildHeader(_screenRoot, FocusedBand ?? activeBand);
 
-            // 2. 4-Era Transport Tiers Strip
+            // 2. 4-Era Transport Tiers Strip (58px fixed!)
             var previewBand = previousBandId.HasValue
                 ? bands.FirstOrDefault(b => b.Id == previousBandId.Value) ?? activeBand
                 : activeBand;
@@ -308,7 +309,7 @@ namespace YARG.Tour.UI
                 : 1;
             BuildTransportStrip(_screenRoot, previewEra, bands.Count, arrow, dot);
 
-            // 3. Body: Either Band Grid OR Recent Band Runs Drawer
+            // 3. Body: Either Band Grid OR Recent Band Runs Drawer (flex height 1)
             if (_showingRecentRuns && (previewBand ?? activeBand) != null)
             {
                 BuildRecentRunsBody(_screenRoot, (previewBand ?? activeBand)!, dot);
@@ -316,9 +317,8 @@ namespace YARG.Tour.UI
             else
             {
                 _showingRecentRuns = false;
-                BuildBandGridBody(_screenRoot, bands, activeBand, totalTourGigs, dot, arrow);
+                BuildBandGridBody(_screenRoot, bands, activeBand, catalogGigs, totalTourGigs, dot, arrow);
 
-                // Resolve selected index
                 if (wasOnCreate && _cards.Count > 0)
                 {
                     _selectedIndex = _cards.Count - 1;
@@ -341,7 +341,7 @@ namespace YARG.Tour.UI
                 RefreshFocusVisuals();
             }
 
-            // 4. Persistent 48px 5-Fret Footer Dock
+            // 4. Persistent 48px 5-Fret Footer Dock (fixed)
             TourUiTheme.CreateFooterDock(
                 _screenRoot,
                 new[]
@@ -352,16 +352,14 @@ namespace YARG.Tour.UI
                     new TourUiTheme.FretHint(TourUiTheme.Blue, "Rename Band", PromptRenameFocusedBand),
                     new TourUiTheme.FretHint(TourUiTheme.Amber, _showingRecentRuns ? "Band Cards" : "Recent Runs", ToggleRecentRuns),
                 },
-                $"SPLIT LADDER: ARENA TOUR (PLASTIC) & SESSION PRO (REAL GUITAR)",
+                "SPLIT LADDER: ARENA TOUR (PLASTIC) & SESSION PRO (REAL GUITAR)",
                 height: 48f);
         }
 
         private void BuildHeader(RectTransform parent, BandRecord? activeOrFocused)
         {
-            var header = TourUiTheme.CreatePanel(parent, "Header", TourUiTheme.BgTopBar, radius: 0, raycastTarget: false);
-            var headerLe = header.gameObject.AddComponent<LayoutElement>();
-            headerLe.preferredHeight = 76f;
-            headerLe.minHeight = 76f;
+            var header = TourUiTheme.CreatePanel(parent, "Header", TourUiTheme.BgTopBar, radius: 0);
+            TourUiTheme.SetLayout(header, height: 76f, flexW: 1f, flexH: 0f);
 
             var divider = TourUiTheme.CreateChild(header, "BottomDivider");
             divider.anchorMin = new Vector2(0f, 0f);
@@ -373,37 +371,24 @@ namespace YARG.Tour.UI
             divImg.color = TourUiTheme.BorderSubtle;
             divImg.raycastTarget = false;
 
-            var hlg = header.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(32, 32, 10, 10);
-            hlg.spacing = 16f;
-            hlg.childAlignment = TextAnchor.MiddleLeft;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = false;
+            TourUiTheme.AddHLayout(header, spacing: 14f, padding: new RectOffset(32, 32, 10, 10), align: TextAnchor.MiddleLeft);
 
-            var backBtn = TourUiTheme.CreateActionButton(
+            TourUiTheme.CreateActionButton(
                 header,
                 TourUiTheme.ArrowLeft(),
                 TourUiTheme.BgSurface,
                 TourUiTheme.TextSecondary,
                 TourUiTheme.BorderSubtle,
                 height: 40f,
-                fontSize: 18f,
+                fontSize: 17f,
                 onClick: OnBackPressed,
-                padX: 13,
-                radius: 10);
-            backBtn.GetComponent<LayoutElement>().preferredWidth = 42f;
+                padX: 10,
+                radius: 10,
+                fixedWidth: 42f);
 
             var titleCol = TourUiTheme.CreateChild(header, "TitleBlock");
-            var titleVlg = titleCol.gameObject.AddComponent<VerticalLayoutGroup>();
-            titleVlg.spacing = 2f;
-            titleVlg.childAlignment = TextAnchor.MiddleLeft;
-            titleVlg.childControlWidth = true;
-            titleVlg.childControlHeight = true;
-            titleVlg.childForceExpandWidth = false;
-            titleVlg.childForceExpandHeight = false;
-            titleCol.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            TourUiTheme.SetLayout(titleCol, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddVLayout(titleCol, spacing: 2f, align: TextAnchor.MiddleLeft);
 
             var title = TourUiTheme.CreateText(
                 titleCol,
@@ -459,7 +444,7 @@ namespace YARG.Tour.UI
                 TourUiTheme.CyanDarkText,
                 TourUiTheme.Cyan,
                 height: 38f,
-                fontSize: 14.5f,
+                fontSize: 14f,
                 onClick: PromptCreateBand,
                 padX: 16,
                 radius: 9,
@@ -470,16 +455,8 @@ namespace YARG.Tour.UI
         private static void BuildTransportStrip(RectTransform parent, int activeEra, int bandCount, string arrow, string dot)
         {
             var outer = TourUiTheme.CreateChild(parent, "TransportStripWrap");
-            var outerLe = outer.gameObject.AddComponent<LayoutElement>();
-            outerLe.preferredHeight = 56f;
-            outerLe.minHeight = 56f;
-
-            var outerLayout = outer.gameObject.AddComponent<HorizontalLayoutGroup>();
-            outerLayout.padding = new RectOffset(32, 32, 10, 2);
-            outerLayout.childControlWidth = true;
-            outerLayout.childControlHeight = true;
-            outerLayout.childForceExpandWidth = true;
-            outerLayout.childForceExpandHeight = true;
+            TourUiTheme.SetLayout(outer, height: 56f, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(outer, padding: new RectOffset(32, 32, 10, 0), align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
 
             var strip = TourUiTheme.CreatePanel(
                 outer,
@@ -487,21 +464,13 @@ namespace YARG.Tour.UI
                 TourUiTheme.BgPane,
                 radius: 11,
                 borderColor: TourUiTheme.BorderSubtle);
-
-            var hlg = strip.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(18, 18, 6, 6);
-            hlg.spacing = 12f;
-            hlg.childAlignment = TextAnchor.MiddleLeft;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = false;
+            TourUiTheme.SetLayout(strip, height: 46f, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(strip, spacing: 11f, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleLeft);
 
             var label = TourUiTheme.CreateText(strip, "BAND TRANSPORT TIERS", 10.5f, TourUiTheme.TextMuted, FontWeight.Bold, uppercase: true);
-            label.characterSpacing = 4f;
+            label.characterSpacing = 3.5f;
 
-            var spacerLeft = TourUiTheme.CreateChild(strip, "SpacerL");
-            spacerLeft.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            TourUiTheme.CreateSpacer(strip, flexW: true);
 
             var steps = new (int Era, string Name, string Req)[]
             {
@@ -536,55 +505,45 @@ namespace YARG.Tour.UI
                 string stepTitle = step.Name.Replace("·", dot);
                 TourUiTheme.CreatePill(
                     strip,
-                    $"{stepTitle}  <size=85%><color=#94A3B8>{step.Req}</color></size>",
+                    $"{stepTitle}  <size=86%><color=#94A3B8>{step.Req}</color></size>",
                     bg,
                     txtColor,
                     border,
                     fontSize: 11.5f,
                     padX: 13,
-                    padY: 4,
-                    radius: 12,
+                    padY: 5,
+                    radius: 13,
                     weight: FontWeight.SemiBold);
 
                 if (i < steps.Length - 1)
                 {
-                    TourUiTheme.CreateText(strip, arrow, 12.5f, TourUiTheme.TextMuted, FontWeight.Bold, TextAlignmentOptions.Center);
+                    TourUiTheme.CreateText(strip, arrow, 12f, TourUiTheme.TextMuted, FontWeight.Bold, TextAlignmentOptions.Center);
                 }
             }
 
-            var spacerRight = TourUiTheme.CreateChild(strip, "SpacerR");
-            spacerRight.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            TourUiTheme.CreateSpacer(strip, flexW: true);
 
             string countLabel = bandCount == 1 ? "1 BAND" : $"{bandCount} BANDS";
             var countTxt = TourUiTheme.CreateText(strip, countLabel, 11f, TourUiTheme.TextMuted, FontWeight.Bold, TextAlignmentOptions.MidlineRight);
-            countTxt.characterSpacing = 3f;
+            countTxt.characterSpacing = 2.5f;
         }
 
         private void BuildBandGridBody(
             RectTransform parent,
             List<BandRecord> bands,
             BandRecord? activeBand,
+            IReadOnlyList<TourGigDefinition> catalogGigs,
             int totalTourGigs,
             string dot,
             string arrow)
         {
             var bodyWrap = TourUiTheme.CreateChild(parent, "GridBody");
-            var bodyLe = bodyWrap.gameObject.AddComponent<LayoutElement>();
-            bodyLe.flexibleHeight = 1f;
-            bodyLe.flexibleWidth = 1f;
-            bodyLe.minHeight = 0f;
-
-            var bodyPad = bodyWrap.gameObject.AddComponent<VerticalLayoutGroup>();
-            bodyPad.padding = new RectOffset(32, 32, 12, 12);
-            bodyPad.childControlWidth = true;
-            bodyPad.childControlHeight = true;
-            bodyPad.childForceExpandWidth = true;
-            bodyPad.childForceExpandHeight = true;
+            TourUiTheme.SetLayout(bodyWrap, flexW: 1f, flexH: 1f, minH: 0f);
+            TourUiTheme.AddVLayout(bodyWrap, padding: new RectOffset(32, 32, 14, 14), expandWidth: true, expandHeight: true);
 
             _gridScroll = TourUiTheme.CreateVerticalScrollView(bodyWrap, "BandsScroll", spacing: 14f, padding: new RectOffset(4, 4, 4, 6));
 
-            // Build items in 2-column rows so cards stretch cleanly across any aspect ratio
-            int totalItems = bands.Count + 1; // +1 for "+ Create New Band" dashed card
+            int totalItems = bands.Count + 1; // +1 for "+ Create New Band" card
             RectTransform? currentRow = null;
 
             for (int idx = 0; idx < totalItems; idx++)
@@ -592,17 +551,8 @@ namespace YARG.Tour.UI
                 if (idx % 2 == 0)
                 {
                     currentRow = TourUiTheme.CreateChild(_gridScroll.content, $"Row_{idx / 2}");
-                    var rowHlg = currentRow.gameObject.AddComponent<HorizontalLayoutGroup>();
-                    rowHlg.spacing = 16f;
-                    rowHlg.childAlignment = TextAnchor.UpperLeft;
-                    rowHlg.childControlWidth = true;
-                    rowHlg.childControlHeight = true;
-                    rowHlg.childForceExpandWidth = true;
-                    rowHlg.childForceExpandHeight = true;
-
-                    var rowLe = currentRow.gameObject.AddComponent<LayoutElement>();
-                    rowLe.preferredHeight = 286f;
-                    rowLe.minHeight = 278f;
+                    TourUiTheme.SetLayout(currentRow, height: 282f, flexW: 1f, flexH: 0f);
+                    TourUiTheme.AddHLayout(currentRow, spacing: 16f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
                 }
 
                 int cardIndex = idx;
@@ -610,7 +560,7 @@ namespace YARG.Tour.UI
                 {
                     var band = bands[idx];
                     bool isActive = activeBand != null && band.Id == activeBand.Id;
-                    var cardEntry = BuildBandCard(currentRow!, band, isActive, totalTourGigs, cardIndex, dot, arrow);
+                    var cardEntry = BuildBandCard(currentRow!, band, isActive, catalogGigs, totalTourGigs, cardIndex, dot, arrow);
                     _cards.Add(cardEntry);
                 }
                 else
@@ -620,13 +570,10 @@ namespace YARG.Tour.UI
                 }
             }
 
-            // If odd total items, add an invisible spacer in the second column so the last card stays 50% width
             if (totalItems % 2 == 1 && currentRow != null)
             {
                 var filler = TourUiTheme.CreateChild(currentRow, "ColumnSpacer");
-                var fillerLe = filler.gameObject.AddComponent<LayoutElement>();
-                fillerLe.flexibleWidth = 1f;
-                fillerLe.preferredWidth = 100f;
+                TourUiTheme.SetLayout(filler, width: 100f, flexW: 1f, flexH: 1f);
             }
         }
 
@@ -634,6 +581,7 @@ namespace YARG.Tour.UI
             RectTransform rowParent,
             BandRecord band,
             bool isActive,
+            IReadOnlyList<TourGigDefinition> catalogGigs,
             int totalTourGigs,
             int cardIndex,
             string dot,
@@ -643,7 +591,8 @@ namespace YARG.Tour.UI
             var arena = SplitCareerCalculator.GetArenaRank(band.ArenaXp);
             var session = SplitCareerCalculator.GetSessionProRank(band.SessionProXp);
             var members = AccountContainer.GetBandMembers(band.Id);
-            int clearedCount = AccountContainer.GetPassedGigIds(band.Id).Count;
+            var passedIds = AccountContainer.GetPassedGigIds(band.Id);
+            int clearedCount = catalogGigs.Count(g => passedIds.Contains(g.Id));
 
             Color cardFill = isActive
                 ? TourUiTheme.Hex("#162338", 0.97f)
@@ -657,30 +606,15 @@ namespace YARG.Tour.UI
                     : TourUiTheme.BorderSubtle;
 
             var card = TourUiTheme.CreatePanel(rowParent, $"BandCard_{band.BandName}", cardFill, radius: 14, borderColor: cardBorder, borderThickness: 1, raycastTarget: true);
-            var cardLe = card.gameObject.AddComponent<LayoutElement>();
-            cardLe.flexibleWidth = 1f;
-            cardLe.preferredWidth = 100f;
+            TourUiTheme.SetLayout(card, width: 100f, flexW: 1f, flexH: 1f);
 
             var focusRing = TourUiTheme.AddFocusRing(card, radius: 14);
+            TourUiTheme.AddVLayout(card, spacing: 10f, padding: new RectOffset(20, 20, 16, 14), expandWidth: true, expandHeight: false);
 
-            var vlg = card.gameObject.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(20, 20, 17, 15);
-            vlg.spacing = 10f;
-            vlg.childAlignment = TextAnchor.UpperLeft;
-            vlg.childControlWidth = true;
-            vlg.childControlHeight = true;
-            vlg.childForceExpandWidth = true;
-            vlg.childForceExpandHeight = false;
-
-            // A. Card Top Row
+            // A. Card Top Row (natural height >= 58px so 26pt Band Name + Era Pill never clip!)
             var topRow = TourUiTheme.CreateChild(card, "TopRow");
-            var topHlg = topRow.gameObject.AddComponent<HorizontalLayoutGroup>();
-            topHlg.spacing = 13f;
-            topHlg.childAlignment = TextAnchor.MiddleLeft;
-            topHlg.childControlWidth = true;
-            topHlg.childControlHeight = true;
-            topHlg.childForceExpandWidth = false;
-            topHlg.childForceExpandHeight = false;
+            TourUiTheme.SetLayout(topRow, minH: 58f, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(topRow, spacing: 13f, align: TextAnchor.MiddleLeft);
 
             Color embBg = isActive
                 ? TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.22f)
@@ -695,34 +629,20 @@ namespace YARG.Tour.UI
                     : TourUiTheme.BorderStrong;
 
             var emblem = TourUiTheme.CreatePanel(topRow, "Emblem", embBg, radius: 11, borderColor: embBorder);
-            var emblemLe = emblem.gameObject.AddComponent<LayoutElement>();
-            emblemLe.preferredWidth = 46f;
-            emblemLe.preferredHeight = 46f;
-            var embLayout = emblem.gameObject.AddComponent<HorizontalLayoutGroup>();
-            embLayout.childAlignment = TextAnchor.MiddleCenter;
-            embLayout.childControlWidth = true;
-            embLayout.childControlHeight = true;
+            TourUiTheme.SetLayout(emblem, width: 48f, height: 48f, flexW: 0f, flexH: 0f);
+            TourUiTheme.AddHLayout(emblem, align: TextAnchor.MiddleCenter);
             TourUiTheme.CreateText(emblem, TourUiTheme.BuildMonogram(band.BandName), 20f, embText, FontWeight.Heavy, TextAlignmentOptions.Center);
 
             var titleBlock = TourUiTheme.CreateChild(topRow, "TitleBlock");
-            titleBlock.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
-            var tbVlg = titleBlock.gameObject.AddComponent<VerticalLayoutGroup>();
-            tbVlg.spacing = 4f;
-            tbVlg.childControlWidth = true;
-            tbVlg.childControlHeight = true;
-            tbVlg.childForceExpandWidth = true;
-            tbVlg.childForceExpandHeight = false;
+            TourUiTheme.SetLayout(titleBlock, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddVLayout(titleBlock, spacing: 4f, align: TextAnchor.MiddleLeft);
 
-            TourUiTheme.CreateText(titleBlock, band.BandName, 26f, TourUiTheme.TextPrimary, FontWeight.Heavy, uppercase: true);
+            var nameTxt = TourUiTheme.CreateText(titleBlock, band.BandName, 26f, TourUiTheme.TextPrimary, FontWeight.Heavy, uppercase: true);
+            TourUiTheme.SetLayout(nameTxt, height: 32f, flexW: 1f, flexH: 0f);
 
             var subLine = TourUiTheme.CreateChild(titleBlock, "EraRow");
-            var subHlg = subLine.gameObject.AddComponent<HorizontalLayoutGroup>();
-            subHlg.spacing = 8f;
-            subHlg.childAlignment = TextAnchor.MiddleLeft;
-            subHlg.childControlWidth = true;
-            subHlg.childControlHeight = true;
-            subHlg.childForceExpandWidth = false;
-            subHlg.childForceExpandHeight = false;
+            TourUiTheme.SetLayout(subLine, height: 22f, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(subLine, spacing: 8f, align: TextAnchor.MiddleLeft);
 
             Color eraColor = era.EraNumber >= 3 ? TourUiTheme.Gold : era.EraNumber == 2 ? TourUiTheme.Cyan : TourUiTheme.Hex("#CBD5E1");
             TourUiTheme.CreatePill(
@@ -774,24 +694,18 @@ namespace YARG.Tour.UI
 
             // B. Fans Progress Bar
             var fansWrap = TourUiTheme.CreateChild(card, "FansWrap");
-            var fansVlg = fansWrap.gameObject.AddComponent<VerticalLayoutGroup>();
-            fansVlg.spacing = 4f;
-            fansVlg.childControlWidth = true;
-            fansVlg.childControlHeight = true;
-            fansVlg.childForceExpandWidth = true;
-            fansVlg.childForceExpandHeight = false;
+            TourUiTheme.SetLayout(fansWrap, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddVLayout(fansWrap, spacing: 5f);
 
             var fansHead = TourUiTheme.CreateChild(fansWrap, "FansHead");
-            var fhHlg = fansHead.gameObject.AddComponent<HorizontalLayoutGroup>();
-            fhHlg.childControlWidth = true;
-            fhHlg.childControlHeight = true;
-            fhHlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(fansHead, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(fansHead, align: TextAnchor.MiddleLeft);
 
             string nextLabel = era.IsMaxEra
                 ? $"Max Era Reached ({era.TransportName})"
                 : $"Fans Progress {arrow} Era {era.EraNumber + 1} ({GetNextTransportName(era.EraNumber + 1)})";
             var leftFanLbl = TourUiTheme.CreateText(fansHead, nextLabel, 11.5f, TourUiTheme.TextSecondary, FontWeight.SemiBold);
-            leftFanLbl.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            TourUiTheme.SetLayout(leftFanLbl, flexW: 1f, flexH: 0f);
 
             float fanRatio = era.IsMaxEra
                 ? 1f
@@ -805,49 +719,30 @@ namespace YARG.Tour.UI
             Color fanBarColor = era.EraNumber >= 3 ? TourUiTheme.Gold : isActive ? TourUiTheme.Cyan : TourUiTheme.TextSecondary;
             TourUiTheme.CreateProgressBar(fansWrap, fanRatio, fanBarColor, height: 6.5f);
 
-            // C. Split Career Rank Boxes (Arena vs Session Pro)
+            // C. Split Career Rank Boxes
             var ranksRow = TourUiTheme.CreateChild(card, "SplitRanks");
-            var ranksHlg = ranksRow.gameObject.AddComponent<HorizontalLayoutGroup>();
-            ranksHlg.spacing = 10f;
-            ranksHlg.childControlWidth = true;
-            ranksHlg.childControlHeight = true;
-            ranksHlg.childForceExpandWidth = true;
-            ranksHlg.childForceExpandHeight = true;
+            TourUiTheme.SetLayout(ranksRow, height: 78f, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(ranksRow, spacing: 10f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
 
             BuildRankBox(ranksRow, $"ARENA TOUR {dot} PLASTIC", arena, TourUiTheme.Cyan);
             BuildRankBox(ranksRow, $"SESSION PRO {dot} REAL", session, TourUiTheme.Emerald);
 
-            // Flex spacer pushes Roster Row neatly to the bottom of the card
-            var flexSpacer = TourUiTheme.CreateChild(card, "Flex");
-            flexSpacer.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1f;
+            TourUiTheme.CreateSpacer(card, flexH: true);
 
             // D. Roster Row + CTA
             var rosterDivider = TourUiTheme.CreateChild(card, "Divider");
-            var rdLe = rosterDivider.gameObject.AddComponent<LayoutElement>();
-            rdLe.preferredHeight = 1f;
-            rdLe.minHeight = 1f;
+            TourUiTheme.SetLayout(rosterDivider, height: 1f, flexW: 1f, flexH: 0f);
             var rdImg = rosterDivider.gameObject.AddComponent<Image>();
             rdImg.color = TourUiTheme.BorderSubtle;
             rdImg.raycastTarget = false;
 
             var rosterRow = TourUiTheme.CreateChild(card, "RosterRow");
-            var rrHlg = rosterRow.gameObject.AddComponent<HorizontalLayoutGroup>();
-            rrHlg.spacing = 8f;
-            rrHlg.childAlignment = TextAnchor.MiddleLeft;
-            rrHlg.childControlWidth = true;
-            rrHlg.childControlHeight = true;
-            rrHlg.childForceExpandWidth = false;
-            rrHlg.childForceExpandHeight = false;
+            TourUiTheme.SetLayout(rosterRow, height: 34f, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(rosterRow, spacing: 8f, align: TextAnchor.MiddleLeft);
 
             var chipsWrap = TourUiTheme.CreateChild(rosterRow, "MemberChips");
-            chipsWrap.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
-            var chipsHlg = chipsWrap.gameObject.AddComponent<HorizontalLayoutGroup>();
-            chipsHlg.spacing = 6f;
-            chipsHlg.childAlignment = TextAnchor.MiddleLeft;
-            chipsHlg.childControlWidth = true;
-            chipsHlg.childControlHeight = true;
-            chipsHlg.childForceExpandWidth = false;
-            chipsHlg.childForceExpandHeight = false;
+            TourUiTheme.SetLayout(chipsWrap, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(chipsWrap, spacing: 6f, align: TextAnchor.MiddleLeft);
 
             if (members.Count == 0)
             {
@@ -855,7 +750,7 @@ namespace YARG.Tour.UI
             }
             else
             {
-                foreach (var member in members.Take(4))
+                foreach (var member in members.Take(3))
                 {
                     var badge = AccountContainer.GetBadgeInfo(member.EquippedBadgeId);
                     string badgePart = badge != null
@@ -922,29 +817,22 @@ namespace YARG.Tour.UI
         private static void BuildRankBox(Transform parent, string kicker, CareerRankInfo rank, Color accent)
         {
             var box = TourUiTheme.CreatePanel(parent, $"Rank_{kicker}", TourUiTheme.BgSurfaceDark, radius: 9, borderColor: TourUiTheme.BorderSubtle);
-            box.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
-
-            var vlg = box.gameObject.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(11, 11, 8, 8);
-            vlg.spacing = 3f;
-            vlg.childControlWidth = true;
-            vlg.childControlHeight = true;
-            vlg.childForceExpandWidth = true;
-            vlg.childForceExpandHeight = false;
+            TourUiTheme.SetLayout(box, flexW: 1f, flexH: 1f);
+            TourUiTheme.AddVLayout(box, spacing: 4f, padding: new RectOffset(11, 11, 8, 8));
 
             var top = TourUiTheme.CreateChild(box, "Top");
-            var hlg = top.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(top, height: 15f, flexW: 1f, flexH: 0f);
+            TourUiTheme.AddHLayout(top, align: TextAnchor.MiddleLeft);
 
             var kLbl = TourUiTheme.CreateText(top, kicker, 9.5f, accent, FontWeight.Bold, uppercase: true);
-            kLbl.characterSpacing = 2.5f;
-            kLbl.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            kLbl.characterSpacing = 2f;
+            TourUiTheme.SetLayout(kLbl, height: 14f, flexW: 1f, flexH: 0f);
 
-            TourUiTheme.CreateText(top, $"RANK {rank.Rank}", 9.5f, TourUiTheme.TextMuted, FontWeight.Bold, TextAlignmentOptions.MidlineRight);
+            var lvlLbl = TourUiTheme.CreateText(top, $"RANK {rank.Rank}", 9.5f, TourUiTheme.TextMuted, FontWeight.Bold, TextAlignmentOptions.MidlineRight);
+            TourUiTheme.SetLayout(lvlLbl, height: 14f, flexW: 0f, flexH: 0f);
 
-            TourUiTheme.CreateText(box, rank.Title, 16.5f, TourUiTheme.TextPrimary, FontWeight.Bold, uppercase: true);
+            var rankTitle = TourUiTheme.CreateText(box, rank.Title, 16.5f, TourUiTheme.TextPrimary, FontWeight.Bold, uppercase: true);
+            TourUiTheme.SetLayout(rankTitle, height: 22f, flexW: 1f, flexH: 0f);
 
             float xpRatio = rank.IsMaxRank
                 ? 1f
@@ -957,28 +845,17 @@ namespace YARG.Tour.UI
             var card = TourUiTheme.CreatePanel(
                 rowParent,
                 "CreateBandCard",
-                TourUiTheme.WithAlpha(TourUiTheme.BgPane, 0.62f),
+                TourUiTheme.WithAlpha(TourUiTheme.BgPane, 0.65f),
                 radius: 14,
                 borderColor: TourUiTheme.BorderStrong,
                 borderThickness: 2,
                 raycastTarget: true);
-            var cardLe = card.gameObject.AddComponent<LayoutElement>();
-            cardLe.flexibleWidth = 1f;
-            cardLe.preferredWidth = 100f;
+            TourUiTheme.SetLayout(card, width: 100f, flexW: 1f, flexH: 1f);
 
             var focusRing = TourUiTheme.AddFocusRing(card, radius: 14);
+            TourUiTheme.AddVLayout(card, spacing: 10f, padding: new RectOffset(28, 28, 20, 20), align: TextAnchor.MiddleCenter, expandWidth: false, expandHeight: false);
 
-            var vlg = card.gameObject.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(28, 28, 22, 22);
-            vlg.spacing = 10f;
-            vlg.childAlignment = TextAnchor.MiddleCenter;
-            vlg.childControlWidth = true;
-            vlg.childControlHeight = true;
-            vlg.childForceExpandWidth = false;
-            vlg.childForceExpandHeight = false;
-
-            var flexTop = TourUiTheme.CreateChild(card, "TopFlex");
-            flexTop.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1f;
+            TourUiTheme.CreateSpacer(card, flexH: true);
 
             var plusCircle = TourUiTheme.CreatePanel(
                 card,
@@ -987,13 +864,8 @@ namespace YARG.Tour.UI
                 radius: 28,
                 borderColor: TourUiTheme.WithAlpha(TourUiTheme.Cyan, 0.45f),
                 borderThickness: 2);
-            var pcLe = plusCircle.gameObject.AddComponent<LayoutElement>();
-            pcLe.preferredWidth = 56f;
-            pcLe.preferredHeight = 56f;
-            var pcLayout = plusCircle.gameObject.AddComponent<HorizontalLayoutGroup>();
-            pcLayout.childAlignment = TextAnchor.MiddleCenter;
-            pcLayout.childControlWidth = true;
-            pcLayout.childControlHeight = true;
+            TourUiTheme.SetLayout(plusCircle, width: 56f, height: 56f, flexW: 0f, flexH: 0f);
+            TourUiTheme.AddHLayout(plusCircle, align: TextAnchor.MiddleCenter);
             TourUiTheme.CreateText(plusCircle, "+", 32f, TourUiTheme.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center);
 
             TourUiTheme.CreateText(card, "+ CREATE NEW BAND", 26f, TourUiTheme.TextPrimary, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true);
@@ -1006,23 +878,17 @@ namespace YARG.Tour.UI
                 FontWeight.Regular,
                 TextAlignmentOptions.Center,
                 wrap: true);
-            var descLe = desc.gameObject.AddComponent<LayoutElement>();
-            descLe.preferredWidth = 460f;
+            TourUiTheme.SetLayout(desc, width: 460f, flexW: 0f, flexH: 0f);
 
             var chipsRow = TourUiTheme.CreateChild(card, "MetaChips");
-            var chipsHlg = chipsRow.gameObject.AddComponent<HorizontalLayoutGroup>();
-            chipsHlg.spacing = 8f;
-            chipsHlg.childAlignment = TextAnchor.MiddleCenter;
-            chipsHlg.childControlWidth = true;
-            chipsHlg.childControlHeight = true;
-            chipsHlg.childForceExpandWidth = false;
+            TourUiTheme.SetLayout(chipsRow, flexW: 0f, flexH: 0f);
+            TourUiTheme.AddHLayout(chipsRow, spacing: 8f, align: TextAnchor.MiddleCenter);
 
-            TourUiTheme.CreatePill(chipsRow, "STARTS: LOCAL GARAGE", new Color(1f, 1f, 1f, 0.04f), TourUiTheme.TextSecondary, TourUiTheme.BorderSubtle, 9.5f, 9, 3);
-            TourUiTheme.CreatePill(chipsRow, "SPLIT CAREER READY", new Color(1f, 1f, 1f, 0.04f), TourUiTheme.TextSecondary, TourUiTheme.BorderSubtle, 9.5f, 9, 3);
-            TourUiTheme.CreatePill(chipsRow, "UP TO 4+ PLAYERS", new Color(1f, 1f, 1f, 0.04f), TourUiTheme.TextSecondary, TourUiTheme.BorderSubtle, 9.5f, 9, 3);
+            TourUiTheme.CreatePill(chipsRow, "STARTS: LOCAL GARAGE", new Color(1f, 1f, 1f, 0.04f), TourUiTheme.TextSecondary, TourUiTheme.BorderSubtle, 9.5f, 9, 4);
+            TourUiTheme.CreatePill(chipsRow, "SPLIT CAREER READY", new Color(1f, 1f, 1f, 0.04f), TourUiTheme.TextSecondary, TourUiTheme.BorderSubtle, 9.5f, 9, 4);
+            TourUiTheme.CreatePill(chipsRow, "UP TO 4+ PLAYERS", new Color(1f, 1f, 1f, 0.04f), TourUiTheme.TextSecondary, TourUiTheme.BorderSubtle, 9.5f, 9, 4);
 
-            var flexBot = TourUiTheme.CreateChild(card, "BotFlex");
-            flexBot.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1f;
+            TourUiTheme.CreateSpacer(card, flexH: true);
 
             TourUiTheme.MakeInteractive(
                 card,
@@ -1053,26 +919,12 @@ namespace YARG.Tour.UI
         private void BuildRecentRunsBody(RectTransform parent, BandRecord band, string dot)
         {
             var bodyWrap = TourUiTheme.CreateChild(parent, "RecentRunsBody");
-            var bodyLe = bodyWrap.gameObject.AddComponent<LayoutElement>();
-            bodyLe.flexibleHeight = 1f;
-            bodyLe.flexibleWidth = 1f;
-            bodyLe.minHeight = 0f;
-
-            var pad = bodyWrap.gameObject.AddComponent<VerticalLayoutGroup>();
-            pad.padding = new RectOffset(32, 32, 14, 14);
-            pad.childControlWidth = true;
-            pad.childControlHeight = true;
-            pad.childForceExpandWidth = true;
-            pad.childForceExpandHeight = true;
+            TourUiTheme.SetLayout(bodyWrap, flexW: 1f, flexH: 1f, minH: 0f);
+            TourUiTheme.AddVLayout(bodyWrap, padding: new RectOffset(32, 32, 14, 14), expandWidth: true, expandHeight: true);
 
             var pane = TourUiTheme.CreatePanel(bodyWrap, "RunsPane", TourUiTheme.BgPane, radius: 14, borderColor: TourUiTheme.BorderSubtle);
-            var paneVlg = pane.gameObject.AddComponent<VerticalLayoutGroup>();
-            paneVlg.padding = new RectOffset(18, 18, 14, 14);
-            paneVlg.spacing = 10f;
-            paneVlg.childControlWidth = true;
-            paneVlg.childControlHeight = true;
-            paneVlg.childForceExpandWidth = true;
-            paneVlg.childForceExpandHeight = false;
+            TourUiTheme.SetLayout(pane, flexW: 1f, flexH: 1f, minH: 0f);
+            TourUiTheme.AddVLayout(pane, spacing: 10f, padding: new RectOffset(18, 18, 14, 14));
 
             var runs = AccountContainer.GetRecentBandRuns(band.Id, limit: 30);
             TourUiTheme.CreateText(
@@ -1088,13 +940,8 @@ namespace YARG.Tour.UI
             if (runs.Count == 0)
             {
                 var empty = TourUiTheme.CreatePanel(_runsScroll.content, "EmptyRuns", TourUiTheme.BgSurface, radius: 10, borderColor: TourUiTheme.BorderSubtle);
-                var emptyLe = empty.gameObject.AddComponent<LayoutElement>();
-                emptyLe.preferredHeight = 76f;
-                var emptyHlg = empty.gameObject.AddComponent<HorizontalLayoutGroup>();
-                emptyHlg.padding = new RectOffset(20, 20, 0, 0);
-                emptyHlg.childAlignment = TextAnchor.MiddleCenter;
-                emptyHlg.childControlWidth = true;
-                emptyHlg.childControlHeight = true;
+                TourUiTheme.SetLayout(empty, height: 76f, flexW: 1f, flexH: 0f);
+                TourUiTheme.AddHLayout(empty, padding: new RectOffset(20, 20, 0, 0), align: TextAnchor.MiddleCenter);
                 TourUiTheme.CreateText(empty, "No completed songs recorded for this Band yet. Jump into a Tour Gig or Quickplay!", 14f, TourUiTheme.TextSecondary, FontWeight.Medium, TextAlignmentOptions.Center);
                 return;
             }
@@ -1103,17 +950,8 @@ namespace YARG.Tour.UI
             foreach (var run in runs)
             {
                 var row = TourUiTheme.CreatePanel(_runsScroll.content, "RunRow", TourUiTheme.BgSurface, radius: 9, borderColor: TourUiTheme.BorderSubtle);
-                var rowLe = row.gameObject.AddComponent<LayoutElement>();
-                rowLe.preferredHeight = 46f;
-                rowLe.minHeight = 46f;
-
-                var hlg = row.gameObject.AddComponent<HorizontalLayoutGroup>();
-                hlg.padding = new RectOffset(14, 14, 6, 6);
-                hlg.spacing = 12f;
-                hlg.childAlignment = TextAnchor.MiddleLeft;
-                hlg.childControlWidth = true;
-                hlg.childControlHeight = true;
-                hlg.childForceExpandWidth = false;
+                TourUiTheme.SetLayout(row, height: 46f, flexW: 1f, flexH: 0f);
+                TourUiTheme.AddHLayout(row, spacing: 12f, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleLeft);
 
                 var mode = (CareerTrackMode) run.TrackMode;
                 var (tag, col) = mode switch
@@ -1126,7 +964,7 @@ namespace YARG.Tour.UI
                 TourUiTheme.CreatePill(row, tag, TourUiTheme.WithAlpha(col, 0.16f), col, TourUiTheme.WithAlpha(col, 0.38f), 9.5f, 8, 3);
 
                 var songLbl = TourUiTheme.CreateText(row, run.SongName, 14.5f, TourUiTheme.TextPrimary, FontWeight.Bold);
-                songLbl.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+                TourUiTheme.SetLayout(songLbl, flexW: 1f, flexH: 0f);
 
                 string starStr = run.BandStars >= 6 ? $"GOLD {star}" : $"{run.BandStars}{star}";
                 TourUiTheme.CreatePill(row, starStr, new Color(1f, 1f, 1f, 0.06f), TourUiTheme.Gold, TourUiTheme.BorderSubtle, 10f, 8, 2);
