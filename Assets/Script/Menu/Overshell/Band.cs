@@ -656,6 +656,19 @@ namespace YARG.Menu.Overshell
             }
         }
 
+        public void RefreshKeyShift(Card source)
+        {
+            foreach (var card in Seating.CardsInSeatOrder)
+            {
+                if (card != source && !card.IsJoining)
+                {
+                    card.Refresh();
+                }
+            }
+
+            PublishCardsChanged();
+        }
+
         public Card LeaderFor(Card card) => FirstSingerBefore(card) ?? card;
 
         public VocalChartInfo VocalChartFor(Card card)
@@ -854,7 +867,7 @@ namespace YARG.Menu.Overshell
         private void RestartWithChosenProfile(Card card)
         {
             SyncModeToController(card.Player);
-            if (!card.IsControllerlessClickJoin)
+            if (!card.IsControllerlessClickJoin || card.Player.Profile.GameMode == GameMode.ProGuitar)
             {
                 Initialize(card);
                 return;
@@ -953,7 +966,8 @@ namespace YARG.Menu.Overshell
         {
             foreach (var mode in ProfileSettingsCatalog.GAME_MODES)
             {
-                if (mode != GameMode.Vocals && player.DeviceInfo.HasGameplayBindingsForMode(mode))
+                if (mode is not (GameMode.Vocals or GameMode.ProGuitar) &&
+                    player.DeviceInfo.HasGameplayBindingsForMode(mode))
                 {
                     return mode;
                 }
@@ -966,7 +980,7 @@ namespace YARG.Menu.Overshell
         {
             var profile = player.Profile;
             var deviceInfo = player.DeviceInfo;
-            if (profile.IsBot || !deviceInfo.HasControllerAssigned)
+            if (profile.IsBot || !deviceInfo.HasControllerAssigned || profile.GameMode == GameMode.ProGuitar)
             {
                 return false;
             }

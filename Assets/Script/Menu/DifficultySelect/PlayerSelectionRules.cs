@@ -318,7 +318,7 @@ namespace YARG.Menu.DifficultySelect
             var instruments = new HashSet<Instrument>();
             foreach (var mode in EnumExtensions<GameMode>.Values)
             {
-                if (mode is GameMode.Menu or GameMode.ProGuitar)
+                if (mode is GameMode.Menu)
                 {
                     continue;
                 }
@@ -364,7 +364,7 @@ namespace YARG.Menu.DifficultySelect
                 return false;
             }
 
-            if (profile.IsBot)
+            if (profile.IsBot || mode == GameMode.ProGuitar)
             {
                 return true;
             }
@@ -382,7 +382,7 @@ namespace YARG.Menu.DifficultySelect
                 key: "Menu.DifficultySelect.Band.NoModeParts",
                 f1: modeName);
 
-            if (profile.IsBot)
+            if (profile.IsBot || mode == GameMode.ProGuitar)
             {
                 return noModePartsText;
             }
@@ -415,7 +415,7 @@ namespace YARG.Menu.DifficultySelect
         /// </summary>
         public static bool IsModePlayable(YargPlayer player, GameMode mode, bool canGetMicrophone)
         {
-            if (mode is GameMode.Menu or GameMode.ProGuitar)
+            if (mode is GameMode.Menu)
             {
                 return false;
             }
@@ -423,6 +423,11 @@ namespace YARG.Menu.DifficultySelect
             if (player.Profile.IsBot)
             {
                 return mode == player.Profile.GameMode;
+            }
+
+            if (mode == GameMode.ProGuitar)
+            {
+                return true;
             }
 
             if (mode == GameMode.Vocals)

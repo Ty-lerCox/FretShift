@@ -678,7 +678,7 @@ namespace YARG.Menu.Overshell
             }
 
             _opened.Clear();
-            Band.PublishCardsChanged();
+            Band.RefreshKeyShift(this);
             ShowNavigatedScreen(RowKey.LinkTo(ScreenId.KeyShift));
         }
 

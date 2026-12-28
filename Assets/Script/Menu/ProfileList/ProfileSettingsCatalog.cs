@@ -86,7 +86,9 @@ namespace YARG.Menu.ProfileList
             else
             {
                 profile.GameMode = mode;
-                profile.CurrentInstrument = mode.PossibleInstruments()[0];
+                profile.CurrentInstrument = mode == GameMode.ProGuitar
+                    ? Instrument.ProGuitar_22Fret
+                    : mode.PossibleInstruments()[0];
             }
 
             if (!IsEngineAllowed(mode, profile.EnginePreset))
