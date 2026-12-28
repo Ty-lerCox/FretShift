@@ -425,7 +425,17 @@ namespace YARG.Menu.MusicLibrary
                         MenuData.Colors.HeaderSecondary,
                         700);
 
-                    _sortInfoHeaderPrimaryText.text = ZString.Concat(sortingBy, sortKey);
+                    if (SettingsManager.Settings.OnlyShowPlayableSongs.Value)
+                    {
+                        var bandTag = TextColorer.StyleString("  [ACTIVE BAND]",
+                            MenuData.Colors.ConfirmButton,
+                            700);
+                        _sortInfoHeaderPrimaryText.text = ZString.Concat(sortingBy, sortKey, bandTag);
+                    }
+                    else
+                    {
+                        _sortInfoHeaderPrimaryText.text = ZString.Concat(sortingBy, sortKey);
+                    }
                 }
 
                 string countText;

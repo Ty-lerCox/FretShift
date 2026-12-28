@@ -14,6 +14,108 @@ namespace YARG.Accounts
     {
         private const int MAX_ACHIEVEMENT_PASSES = 3;
 
+        public static List<AccountRunRewards> ProcessSongCompletionWithBand(
+            AccountDatabase db,
+            AchievementEngine engine,
+            AccountSongRunContext run,
+            Guid? activeBandId,
+            out BandRunProgressionResult? bandResult)
+        {
+            bandResult = null;
+            var accountRewards = ProcessSongCompletion(db, engine, run);
+
+            if (db == null || run == null || run.SongSpeed < 1.0f || !activeBandId.HasValue || activeBandId.Value == Guid.Empty)
+            {
+                return accountRewards;
+            }
+
+            var validSeats = run.Seats.Where(s => s.IsScoreValid).ToList();
+            if (validSeats.Count == 0)
+            {
+                return accountRewards;
+            }
+
+            var bandBefore = db.GetBand(activeBandId.Value);
+            if (bandBefore == null)
+            {
+                return accountRewards;
+            }
+
+            var (trackMode, fansEarned, arenaXp, sessionXp) = SplitCareerCalculator.ComputeRunBreakdown(run);
+            if (fansEarned <= 0 && arenaXp <= 0 && sessionXp <= 0)
+            {
+                return accountRewards;
+            }
+
+            int prevEra = bandBefore.CurrentEra;
+            var prevArenaRank = SplitCareerCalculator.GetArenaRank(bandBefore.ArenaXp);
+            var prevSessionRank = SplitCareerCalculator.GetSessionProRank(bandBefore.SessionProXp);
+
+            long newFans = bandBefore.TotalFans + fansEarned;
+            var newEraInfo = SplitCareerCalculator.GetEraForFans(newFans);
+
+            foreach (var seat in validSeats)
+            {
+                if (seat.AccountId != Guid.Empty)
+                {
+                    string role = SplitCareerCalculator.FormatRoleLabel(seat.Instrument, seat.GameMode);
+                    db.EnsureBandMember(bandBefore.Id, seat.AccountId, role);
+                }
+            }
+
+            var runRecord = new BandSongRunRecord
+            {
+                BandId = bandBefore.Id,
+                RunId = run.RunId != Guid.Empty ? run.RunId : Guid.NewGuid(),
+                GigId = string.Empty,
+                SongHash = run.SongHash ?? string.Empty,
+                SongName = string.IsNullOrWhiteSpace(run.SongName) ? "Song" : run.SongName,
+                TrackMode = (int) trackMode,
+                HumanBandSize = run.HumanBandSize,
+                BandScore = run.BandScore,
+                BandStars = Math.Clamp(run.BandStars, 0, 6),
+                FansEarned = fansEarned,
+                ArenaXpEarned = arenaXp,
+                SessionProXpEarned = sessionXp,
+                CompletedAt = DateTime.UtcNow,
+            };
+
+            var updated = db.ApplyBandRunProgression(
+                bandBefore.Id,
+                runRecord,
+                newEraInfo.EraNumber,
+                newEraInfo.TransportTier);
+
+            if (updated != null)
+            {
+                var newArenaRank = SplitCareerCalculator.GetArenaRank(updated.ArenaXp);
+                var newSessionRank = SplitCareerCalculator.GetSessionProRank(updated.SessionProXp);
+
+                bandResult = new BandRunProgressionResult
+                {
+                    BandId = updated.Id,
+                    BandName = updated.BandName,
+                    TrackMode = trackMode,
+                    FansEarned = fansEarned,
+                    ArenaXpEarned = arenaXp,
+                    SessionProXpEarned = sessionXp,
+                    TotalFansAfter = updated.TotalFans,
+                    PreviousEra = prevEra,
+                    NewEra = updated.CurrentEra,
+                    NewEraName = newEraInfo.EraName,
+                    NewTransportName = newEraInfo.TransportName,
+                    PreviousArenaRank = prevArenaRank.Rank,
+                    NewArenaRank = newArenaRank.Rank,
+                    ArenaRankTitle = newArenaRank.Title,
+                    PreviousSessionProRank = prevSessionRank.Rank,
+                    NewSessionProRank = newSessionRank.Rank,
+                    SessionProRankTitle = newSessionRank.Title,
+                };
+            }
+
+            return accountRewards;
+        }
+
         public static List<AccountRunRewards> ProcessSongCompletion(
             AccountDatabase db,
             AchievementEngine engine,

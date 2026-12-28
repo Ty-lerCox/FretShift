@@ -4,6 +4,7 @@ using System.Linq;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Events;
+using YARG.Accounts;
 using YARG.Core;
 using YARG.Core.Extensions;
 using YARG.Core.Song;
@@ -25,7 +26,8 @@ namespace YARG.Menu.MusicLibrary
         // Keep this synchronized with Menu.MusicLibrary.Popup.Item in en-US.json.
         private static readonly string[] POPUP_ITEM_ORDER =
         {
-            "RandomSong", "BackToTop", "ScanSongs", "SortBy", "GoToSection", "StartTheSet", "Filters", "PlayShow",
+            "RandomSong", "BackToTop", "ScanSongs", "SortBy", "GoToSection", "StartTheSet", "Filters",
+            "ActiveBandFilter", "BandHub", "PlayShow",
             "AddToFavorites", "AddToSetlist", "AddToPlaylist", "AddPlaylistToSetlist",
             "SaveSetlistToPlaylist", "RemoveFromFavorites", "RemoveFromSetlist", "RemoveFromPlaylist",
             "CreateNewPlaylist", "RenamePlaylist", "DeleteSetlist", "DeletePlaylist", "CollapseAll", "ExpandAll",
@@ -400,6 +402,45 @@ namespace YARG.Menu.MusicLibrary
                 Close();
                 _musicLibrary.OpenFilters();
             });
+
+            if (_musicLibrary.MenuState == MenuState.Library && !_musicLibrary.PlaylistMode)
+            {
+                bool activeFilterOn = SettingsManager.Settings.OnlyShowPlayableSongs.Value;
+                var summary = SongContainer.GetActiveBandPlayableSummary();
+                string filterLabel = activeFilterOn
+                    ? $"Active Band Filter: ON ({summary.PlayableCount:N0}/{summary.TotalCount:N0})"
+                    : $"Active Band Filter: OFF ({summary.PlayableCount:N0} playable)";
+                AddItem("ActiveBandFilter", filterLabel, () =>
+                {
+                    bool next = !SettingsManager.Settings.OnlyShowPlayableSongs.Value;
+                    SettingsManager.Settings.OnlyShowPlayableSongs.Value = next;
+                    var updated = SongContainer.GetActiveBandPlayableSummary();
+                    Close();
+                    if (next)
+                    {
+                        ToastManager.ToastSuccess(
+                            $"Active Band Filter ON: {updated.PlayableCount:N0}/{updated.TotalCount:N0} songs ({updated.ActiveInputsLabel})");
+                    }
+                    else
+                    {
+                        ToastManager.ToastInformation(
+                            $"Active Band Filter OFF: showing all {updated.TotalCount:N0} songs");
+                    }
+                });
+
+                if (AccountContainer.IsInitialized)
+                {
+                    var band = AccountContainer.GetActiveBand();
+                    string bandLabel = band != null
+                        ? $"Band Hub: {band.BandName} (Era {band.CurrentEra} | {band.TotalFans:N0} Fans)"
+                        : "Band Hub & Career";
+                    AddItem("BandHub", bandLabel, () =>
+                    {
+                        Close();
+                        AccountDialogs.ShowBandHubDialog();
+                    });
+                }
+            }
 
             if (SettingsManager.Settings.EnablePlayAShow.Value)
             {

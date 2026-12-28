@@ -27,6 +27,10 @@ namespace YARG.Accounts
             _db.CreateTable<AccountSongCompletionRecord>();
             _db.CreateTable<AccountAchievementRecord>();
             _db.CreateTable<AccountUnlockRecord>();
+            _db.CreateTable<BandRecord>();
+            _db.CreateTable<BandMemberRecord>();
+            _db.CreateTable<BandSongRunRecord>();
+            _db.CreateTable<AccountMetaRecord>();
 
             EnsureAdditiveMigrations();
 
@@ -39,6 +43,12 @@ namespace YARG.Accounts
             _db.Execute(
                 @"CREATE INDEX IF NOT EXISTS IX_AccountSongCompletions_Account_Song
                   ON AccountSongCompletions(AccountId, SongHash)");
+            _db.Execute(
+                @"CREATE UNIQUE INDEX IF NOT EXISTS UX_BandMembers_Band_Account
+                  ON BandMembers(BandId, AccountId)");
+            _db.Execute(
+                @"CREATE INDEX IF NOT EXISTS IX_BandSongRuns_Band
+                  ON BandSongRuns(BandId, CompletedAt)");
         }
 
         public List<PlayerAccountRecord> GetAllAccounts()
@@ -523,6 +533,264 @@ namespace YARG.Accounts
             }
         }
 
+        // ---- Band Entity & Meta CRUD ----
+
+        public List<BandRecord> GetAllBands()
+        {
+            lock (_lock)
+            {
+                return _db.Table<BandRecord>()
+                    .ToList()
+                    .OrderByDescending(b => b.LastPlayedAt)
+                    .ThenBy(b => b.BandName, StringComparer.CurrentCultureIgnoreCase)
+                    .ToList();
+            }
+        }
+
+        public BandRecord? GetBand(Guid bandId)
+        {
+            if (bandId == Guid.Empty)
+            {
+                return null;
+            }
+
+            lock (_lock)
+            {
+                return _db.Find<BandRecord>(bandId);
+            }
+        }
+
+        public BandRecord CreateBand(string bandName)
+        {
+            string cleanName = SanitizeBandName(bandName);
+            lock (_lock)
+            {
+                var now = DateTime.UtcNow;
+                var band = new BandRecord
+                {
+                    Id = Guid.NewGuid(),
+                    BandName = cleanName,
+                    CurrentEra = 1,
+                    TransportTier = 0,
+                    TotalFans = 0,
+                    ArenaXp = 0,
+                    SessionProXp = 0,
+                    TotalSongsPlayed = 0,
+                    TotalGigsCompleted = 0,
+                    CreatedAt = now,
+                    LastPlayedAt = now,
+                };
+                _db.Insert(band);
+                return band;
+            }
+        }
+
+        public bool RenameBand(Guid bandId, string newName)
+        {
+            string cleanName = SanitizeBandName(newName);
+            if (bandId == Guid.Empty || string.IsNullOrWhiteSpace(cleanName))
+            {
+                return false;
+            }
+
+            lock (_lock)
+            {
+                var band = _db.Find<BandRecord>(bandId);
+                if (band == null)
+                {
+                    return false;
+                }
+
+                band.BandName = cleanName;
+                _db.Update(band);
+                return true;
+            }
+        }
+
+        public Guid? GetActiveBandId()
+        {
+            lock (_lock)
+            {
+                var meta = _db.Find<AccountMetaRecord>("ActiveBandId");
+                if (meta != null && Guid.TryParse(meta.Value, out var id) && _db.Find<BandRecord>(id) != null)
+                {
+                    return id;
+                }
+
+                var first = _db.Table<BandRecord>().FirstOrDefault();
+                return first?.Id;
+            }
+        }
+
+        public bool SetActiveBandId(Guid bandId)
+        {
+            if (bandId == Guid.Empty)
+            {
+                return false;
+            }
+
+            lock (_lock)
+            {
+                if (_db.Find<BandRecord>(bandId) == null)
+                {
+                    return false;
+                }
+
+                _db.InsertOrReplace(new AccountMetaRecord
+                {
+                    Key = "ActiveBandId",
+                    Value = bandId.ToString("D"),
+                });
+                return true;
+            }
+        }
+
+        public void EnsureBandMember(Guid bandId, Guid accountId, string roleLabel)
+        {
+            if (bandId == Guid.Empty || accountId == Guid.Empty)
+            {
+                return;
+            }
+
+            string cleanRole = string.IsNullOrWhiteSpace(roleLabel) ? "Member" : roleLabel.Trim();
+            lock (_lock)
+            {
+                if (_db.Find<BandRecord>(bandId) == null || _db.Find<PlayerAccountRecord>(accountId) == null)
+                {
+                    return;
+                }
+
+                var existing = _db.Table<BandMemberRecord>()
+                    .FirstOrDefault(m => m.BandId == bandId && m.AccountId == accountId);
+                if (existing == null)
+                {
+                    _db.Insert(new BandMemberRecord
+                    {
+                        BandId = bandId,
+                        AccountId = accountId,
+                        RoleLabel = cleanRole,
+                        JoinedAt = DateTime.UtcNow,
+                    });
+                }
+                else if (!string.Equals(existing.RoleLabel, cleanRole, StringComparison.OrdinalIgnoreCase))
+                {
+                    // If a member plays a different role than before, promote label cleanly (or combine)
+                    if (existing.RoleLabel == "Member")
+                    {
+                        existing.RoleLabel = cleanRole;
+                    }
+                    else if (!existing.RoleLabel.Contains(cleanRole, StringComparison.OrdinalIgnoreCase))
+                    {
+                        existing.RoleLabel = existing.RoleLabel.Contains("/")
+                            ? "Multi-Instrument"
+                            : $"{existing.RoleLabel} / {cleanRole}";
+                    }
+                    _db.Update(existing);
+                }
+            }
+        }
+
+        public List<BandMemberView> GetBandMembers(Guid bandId)
+        {
+            if (bandId == Guid.Empty)
+            {
+                return new List<BandMemberView>();
+            }
+
+            lock (_lock)
+            {
+                var links = _db.Table<BandMemberRecord>()
+                    .Where(m => m.BandId == bandId)
+                    .OrderBy(m => m.JoinedAt)
+                    .ToList();
+
+                var views = new List<BandMemberView>(links.Count);
+                foreach (var link in links)
+                {
+                    var acc = _db.Find<PlayerAccountRecord>(link.AccountId);
+                    if (acc == null)
+                    {
+                        continue;
+                    }
+
+                    views.Add(new BandMemberView
+                    {
+                        AccountId = acc.Id,
+                        DisplayName = acc.DisplayName,
+                        EquippedBadgeId = acc.EquippedBadgeId ?? string.Empty,
+                        RoleLabel = link.RoleLabel,
+                        JoinedAt = link.JoinedAt,
+                    });
+                }
+                return views;
+            }
+        }
+
+        public List<BandSongRunRecord> GetRecentBandRuns(Guid bandId, int limit = 20)
+        {
+            if (bandId == Guid.Empty)
+            {
+                return new List<BandSongRunRecord>();
+            }
+
+            lock (_lock)
+            {
+                return _db.Table<BandSongRunRecord>()
+                    .Where(r => r.BandId == bandId)
+                    .OrderByDescending(r => r.Id)
+                    .Take(limit)
+                    .ToList();
+            }
+        }
+
+        public BandRecord? ApplyBandRunProgression(
+            Guid bandId,
+            BandSongRunRecord runRecord,
+            int newEra,
+            int newTransportTier)
+        {
+            if (bandId == Guid.Empty)
+            {
+                return null;
+            }
+
+            lock (_lock)
+            {
+                BandRecord? updated = null;
+                _db.RunInTransaction(() =>
+                {
+                    var band = _db.Find<BandRecord>(bandId);
+                    if (band == null)
+                    {
+                        return;
+                    }
+
+                    band.TotalFans += Math.Max(0, runRecord.FansEarned);
+                    band.ArenaXp += Math.Max(0, runRecord.ArenaXpEarned);
+                    band.SessionProXp += Math.Max(0, runRecord.SessionProXpEarned);
+                    band.TotalSongsPlayed += 1;
+                    band.CurrentEra = Math.Max(band.CurrentEra, newEra);
+                    band.TransportTier = Math.Max(band.TransportTier, newTransportTier);
+                    band.LastPlayedAt = runRecord.CompletedAt;
+
+                    _db.Update(band);
+                    _db.Insert(runRecord);
+                    updated = band;
+                });
+                return updated;
+            }
+        }
+
+        private static string SanitizeBandName(string? name)
+        {
+            string trimmed = (name ?? string.Empty).Trim();
+            if (trimmed.Length > 36)
+            {
+                trimmed = trimmed.Substring(0, 36).Trim();
+            }
+            return trimmed.Length > 0 ? trimmed : "The House Band";
+        }
+
         public AccountAggregateStats ComputeAggregateStats(Guid accountId)
         {
             lock (_lock)
@@ -608,6 +876,10 @@ namespace YARG.Accounts
                 stats.TotalGoldStarSongs = bestStarsBySong.Values.Count(s => s >= 6);
                 stats.TotalFiveStarSongs = bestStarsBySong.Values.Count(s => s >= 5);
                 stats.TotalFcSongs = fcSongs.Count;
+
+                var (personalArenaXp, personalSessionXp) = SplitCareerCalculator.ComputePersonalSplitXp(completions);
+                stats.PersonalArenaXp = personalArenaXp;
+                stats.PersonalSessionProXp = personalSessionXp;
 
                 return stats;
             }

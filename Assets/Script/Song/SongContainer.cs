@@ -392,19 +392,80 @@ namespace YARG.Song
 
         private static HashSet<GameMode> _playableGameModes;
         private static VocalChartSelection _playableVocalPreference;
+        private static int _playableLibraryRevision = -1;
+
+        public static (int PlayableCount, int TotalCount, string ActiveInputsLabel) GetActiveBandPlayableSummary()
+        {
+            int total = _songs.Length;
+            var modeLabels = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int activeCount = 0;
+
+            foreach (var p in PlayerContainer.Players)
+            {
+                if (p.SittingOut)
+                {
+                    continue;
+                }
+
+                activeCount++;
+                string label = FormatGameModeShortName(p.Profile.GameMode);
+                if (seen.Add(label))
+                {
+                    modeLabels.Add(label);
+                }
+            }
+
+            if (activeCount == 0)
+            {
+                return (total, total, "No active players");
+            }
+
+            var playableCategories = GetPlayableSongs();
+            int playableCount = 0;
+            foreach (var cat in playableCategories)
+            {
+                playableCount += cat.Songs.Length;
+            }
+
+            return (playableCount, total, string.Join(", ", modeLabels));
+        }
+
+        private static string FormatGameModeShortName(GameMode mode) => mode switch
+        {
+            GameMode.FiveFretGuitar => "Guitar/Bass",
+            GameMode.SixFretGuitar  => "6-Fret Guitar",
+            GameMode.FourLaneDrums  => "Drums",
+            GameMode.FiveLaneDrums  => "5-Lane Drums",
+            GameMode.EliteDrums     => "Elite Drums",
+            GameMode.ProGuitar      => "Real Guitar",
+            GameMode.ProKeys        => "Pro Keys",
+            GameMode.Vocals         => "Vocals",
+            GameMode.PartyVocals    => "Vocals",
+            _                       => mode.ToString(),
+        };
+
         private static SongCategory[] GetPlayableSongs()
         {
             HashSet<GameMode> gameModes = new();
             foreach (var player in PlayerContainer.Players)
             {
-                gameModes.Add(player.Profile.GameMode);
+                if (!player.SittingOut)
+                {
+                    gameModes.Add(player.Profile.GameMode);
+                }
             }
 
             var vocalPreference = ScoreContainer.GetRequestedVocalChartSelection();
-            if (_playables == null || !_playableGameModes.SetEquals(gameModes) || _playableVocalPreference != vocalPreference)
+            if (_playables == null ||
+                _playableLibraryRevision != LibraryRevision ||
+                _playableGameModes == null ||
+                !_playableGameModes.SetEquals(gameModes) ||
+                _playableVocalPreference != vocalPreference)
             {
                 _playableGameModes = gameModes;
                 _playableVocalPreference = vocalPreference;
+                _playableLibraryRevision = LibraryRevision;
                 if (gameModes.Count == 0)
                 {
                     _playables = _sortTitles;
@@ -425,12 +486,16 @@ namespace YARG.Song
                         }
                         else
                         {
-                            foreach (var instrument in gameMode.PossibleInstruments())
+                            var possibleInstruments = gameMode.PossibleInstruments();
+                            foreach (var song in _songs)
                             {
-                                if (HasInstrument(instrument))
+                                foreach (var instrument in possibleInstruments)
                                 {
-                                    foreach (var songs in _sortedSongs.Instruments[instrument].Values)
-                                        set.UnionWith(songs);
+                                    if (song.HasInstrument(instrument))
+                                    {
+                                        set.Add(song);
+                                        break;
+                                    }
                                 }
                             }
                         }

@@ -763,6 +763,18 @@ namespace YARG.Menu.Overshell
                     }
                     break;
                 }
+                case AccountActionKind.OpenBandHub:
+                {
+                    Guid? activeId = AccountContainer.GetActiveAccountId(profile.Id);
+                    AccountDialogs.ShowBandHubDialog(
+                        onChanged: () =>
+                        {
+                            Refresh();
+                            Band.RefreshAccount(this);
+                        },
+                        founderAccountId: activeId);
+                    break;
+                }
             }
         }
 

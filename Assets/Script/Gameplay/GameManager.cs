@@ -985,17 +985,12 @@ namespace YARG.Gameplay
                 {
                     var profile = player.Player.Profile;
                     Guid? accountId = AccountContainer.GetActiveAccountId(profile.Id);
-                    if (!accountId.HasValue)
-                    {
-                        continue;
-                    }
-
                     var vocalSession = player.Player.VocalSession;
                     var scoreInstrument = vocalSession?.ScoreInstrument ?? profile.CurrentInstrument;
 
                     ctx.Seats.Add(new AccountRunSeatSummary
                     {
-                        AccountId = accountId.Value,
+                        AccountId = accountId ?? Guid.Empty,
                         ProfileId = profile.Id,
                         ProfileName = profile.Name,
                         Instrument = scoreInstrument,
@@ -1018,7 +1013,7 @@ namespace YARG.Gameplay
                     return;
                 }
 
-                var rewardsList = AccountContainer.RecordSongCompletion(ctx);
+                var rewardsList = AccountContainer.RecordSongCompletion(ctx, out var bandResult);
                 foreach (var reward in rewardsList)
                 {
                     if (reward.SongCurrencyEarned > 0)
@@ -1034,6 +1029,36 @@ namespace YARG.Gameplay
                             : string.Empty;
                         ToastManager.ToastSuccess(
                             $"Achievement Unlocked ({reward.AccountName}): {ach.Name} (+${ach.RewardCurrency:N0}{badgeSuffix})");
+                    }
+                }
+
+                if (bandResult != null)
+                {
+                    string xpDetail = bandResult.ArenaXpEarned > 0 && bandResult.SessionProXpEarned > 0
+                        ? $"Arena +{bandResult.ArenaXpEarned} XP, Session Pro +{bandResult.SessionProXpEarned} XP"
+                        : bandResult.SessionProXpEarned > 0
+                            ? $"Session Pro +{bandResult.SessionProXpEarned} XP"
+                            : $"Arena +{bandResult.ArenaXpEarned} XP";
+
+                    ToastManager.ToastSuccess(
+                        $"{bandResult.BandName}: +{bandResult.FansEarned:N0} Fans ({xpDetail})");
+
+                    if (bandResult.EraUpgraded)
+                    {
+                        ToastManager.ToastSuccess(
+                            $"ERA UNLOCKED! {bandResult.BandName} reached Era {bandResult.NewEra}: {bandResult.NewEraName} ({bandResult.NewTransportName})!");
+                    }
+
+                    if (bandResult.ArenaRankedUp)
+                    {
+                        ToastManager.ToastSuccess(
+                            $"Arena Tour Rank Up ({bandResult.BandName}): Rank {bandResult.NewArenaRank} — {bandResult.ArenaRankTitle}!");
+                    }
+
+                    if (bandResult.SessionProRankedUp)
+                    {
+                        ToastManager.ToastSuccess(
+                            $"Session Pro Rank Up ({bandResult.BandName}): Rank {bandResult.NewSessionProRank} — {bandResult.SessionProRankTitle}!");
                     }
                 }
             }

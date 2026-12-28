@@ -142,6 +142,7 @@ namespace YARG.Menu.Overshell
         SaveAsDefault,
         ViewAchievements,
         EquipBadge,
+        OpenBandHub,
     }
 
     /// <summary>

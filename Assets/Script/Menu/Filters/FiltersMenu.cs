@@ -201,12 +201,33 @@ namespace YARG.Menu.Filters
         /// </summary>
         public static Func<SongEntry, bool> ActiveFilterPredicate
         {
-            get => _activeFilterPredicateBuilt ? _activeFilterPredicate : RememberedRealGuitarPredicate();
+            get => _activeFilterPredicateBuilt ? _activeFilterPredicate : BuildStartupPredicate();
             private set
             {
                 _activeFilterPredicate = value;
                 _activeFilterPredicateBuilt = true;
             }
+        }
+
+        private static Func<SongEntry, bool> BuildStartupPredicate()
+        {
+            var realGuitarPred = RememberedRealGuitarPredicate();
+            bool onlyPlayable = SettingsManager.Settings?.OnlyShowPlayableSongs.Value == true;
+            if (!onlyPlayable)
+            {
+                return realGuitarPred;
+            }
+
+            var playableSongs = SongContainer.GetSortedCategory(SortAttribute.Playable)
+                .SelectMany(category => category.Songs)
+                .ToHashSet();
+
+            if (realGuitarPred == null)
+            {
+                return playableSongs.Contains;
+            }
+
+            return entry => playableSongs.Contains(entry) && realGuitarPred(entry);
         }
 
         private static bool _hasSavedFilters;

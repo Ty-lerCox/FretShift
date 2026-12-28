@@ -107,6 +107,13 @@ namespace YARG.Accounts
                 closeOnClick: false);
             careerRow.SetBackgroundAndTextColor(SUMMARY_ROW_COLOR);
 
+            var personalArena = SplitCareerCalculator.GetArenaRank(stats.PersonalArenaXp);
+            var personalSession = SplitCareerCalculator.GetSessionProRank(stats.PersonalSessionProXp);
+            var splitRow = dialog.AddListButton(
+                $"Personal Arena: Rank {personalArena.Rank} ({personalArena.Title})  |  Session Pro: Rank {personalSession.Rank} ({personalSession.Title})",
+                closeOnClick: false);
+            splitRow.SetBackgroundAndTextColor(SUMMARY_ROW_COLOR);
+
             var tracksBtn = dialog.AddListButton(
                 trackFilter == null
                     ? "Filter by Instrument Mastery Track ->"
@@ -362,6 +369,271 @@ namespace YARG.Accounts
                 string text = $"{sign}${Math.Abs(entry.Delta):N0}  ({entry.Source})  {entry.Description}  [Bal: ${entry.BalanceAfter:N0}]  {date}";
                 var row = dialog.AddListButton(text, closeOnClick: false);
                 row.SetBackgroundAndTextColor(entry.Delta >= 0 ? LEDGER_CREDIT_COLOR : LEDGER_DEBIT_COLOR);
+            }
+        }
+
+        // ---- Band Hub & Split Career Dialogs (Milestone 3) ----
+
+        public static void ShowBandHubDialog(Action? onChanged = null, Guid? founderAccountId = null)
+        {
+            if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
+            {
+                return;
+            }
+
+            var band = AccountContainer.GetActiveBand();
+            if (band == null)
+            {
+                ShowCreateBandDialog(founderAccountId, _ =>
+                {
+                    onChanged?.Invoke();
+                });
+                return;
+            }
+
+            var era = SplitCareerCalculator.GetEraForFans(band.TotalFans);
+            var arena = SplitCareerCalculator.GetArenaRank(band.ArenaXp);
+            var session = SplitCareerCalculator.GetSessionProRank(band.SessionProXp);
+            var members = AccountContainer.GetBandMembers(band.Id);
+
+            var dialog = DialogManager.Instance.ShowList(
+                $"Band Hub — {band.BandName} (Era {era.EraNumber}: {era.EraName})");
+
+            string fanGoal = era.IsMaxEra
+                ? $"{band.TotalFans:N0} Fans (MAX ERA)"
+                : $"{band.TotalFans:N0} / {era.NextEraMinFans:N0} Fans to Era {era.EraNumber + 1}";
+            var eraRow = dialog.AddListButton(
+                $"Era {era.EraNumber}: {era.EraName}  |  Transport: {era.TransportName}  |  {fanGoal}",
+                closeOnClick: false);
+            eraRow.SetBackgroundAndTextColor(SUMMARY_ROW_COLOR);
+
+            string arenaProgress = arena.IsMaxRank
+                ? $"{arena.CurrentXp:N0} XP (MAX)"
+                : $"{arena.CurrentXp:N0} / {arena.NextRankXp:N0} XP";
+            var arenaRow = dialog.AddListButton(
+                $"Arena Tour (Plastic): Rank {arena.Rank} — {arena.Title}  [{arenaProgress}]",
+                closeOnClick: false);
+            arenaRow.SetBackgroundAndTextColor(SUMMARY_ROW_COLOR);
+
+            string sessionProgress = session.IsMaxRank
+                ? $"{session.CurrentXp:N0} XP (MAX)"
+                : $"{session.CurrentXp:N0} / {session.NextRankXp:N0} XP";
+            var sessionRow = dialog.AddListButton(
+                $"Session Pro (Real Inst): Rank {session.Rank} — {session.Title}  [{sessionProgress}]",
+                closeOnClick: false);
+            sessionRow.SetBackgroundAndTextColor(SUMMARY_ROW_COLOR);
+
+            var switchBtn = dialog.AddListButton(
+                "Switch / Create / Rename Band ->",
+                () =>
+                {
+                    DialogManager.Instance.ClearDialog();
+                    ShowBandPickerDialog(onChanged, founderAccountId);
+                },
+                closeOnClick: false);
+            switchBtn.SetBackgroundAndTextColor(ACTION_ROW_COLOR);
+
+            var runsBtn = dialog.AddListButton(
+                $"Recent Band Runs ({band.TotalSongsPlayed:N0} songs played) ->",
+                () =>
+                {
+                    DialogManager.Instance.ClearDialog();
+                    ShowBandRunsDialog(band, onChanged, founderAccountId);
+                },
+                closeOnClick: false);
+            runsBtn.SetBackgroundAndTextColor(MenuData.Colors.ConfirmButton);
+
+            if (members.Count == 0)
+            {
+                var empty = dialog.AddListButton("Roster: Complete a song with a Player Account to join this Band.", closeOnClick: false);
+                empty.DisableButton();
+            }
+            else
+            {
+                foreach (var member in members)
+                {
+                    var badge = AccountContainer.GetBadgeInfo(member.EquippedBadgeId);
+                    string badgeTag = badge != null ? $" [{badge.Tag}]" : string.Empty;
+                    var mRow = dialog.AddListButton(
+                        $"Member: {member.DisplayName}{badgeTag}  —  {member.RoleLabel}",
+                        closeOnClick: false);
+                    mRow.SetBackgroundAndTextColor(UNLOCKED_ROW_COLOR);
+                }
+            }
+        }
+
+        public static void ShowBandPickerDialog(Action? onChanged = null, Guid? founderAccountId = null)
+        {
+            if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
+            {
+                return;
+            }
+
+            var bands = AccountContainer.GetAllBands();
+            var activeBand = AccountContainer.GetActiveBand();
+
+            var dialog = DialogManager.Instance.ShowList("Select or Manage Band");
+
+            var backBtn = dialog.AddListButton(
+                "<- Back to Band Hub",
+                () =>
+                {
+                    DialogManager.Instance.ClearDialog();
+                    ShowBandHubDialog(onChanged, founderAccountId);
+                },
+                closeOnClick: false);
+            backBtn.SetBackgroundAndTextColor(SUMMARY_ROW_COLOR);
+
+            foreach (var band in bands)
+            {
+                bool isActive = activeBand != null && band.Id == activeBand.Id;
+                var era = SplitCareerCalculator.GetEraForFans(band.TotalFans);
+                string prefix = isActive ? "[ACTIVE] " : string.Empty;
+                Guid capturedId = band.Id;
+                string capturedName = band.BandName;
+
+                var btn = dialog.AddListButton(
+                    $"{prefix}{band.BandName} — Era {era.EraNumber} ({era.TransportName}) | {band.TotalFans:N0} Fans",
+                    () =>
+                    {
+                        AccountContainer.SetActiveBand(capturedId);
+                        ToastManager.ToastSuccess($"Active Band: {capturedName}");
+                        onChanged?.Invoke();
+                        DialogManager.Instance.ClearDialog();
+                        ShowBandHubDialog(onChanged, founderAccountId);
+                    },
+                    closeOnClick: false);
+
+                if (isActive)
+                {
+                    btn.SetBackgroundAndTextColor(UNLOCKED_ROW_COLOR);
+                }
+            }
+
+            if (activeBand != null)
+            {
+                var renameBtn = dialog.AddListButton(
+                    $"Rename '{activeBand.BandName}'",
+                    () =>
+                    {
+                        DialogManager.Instance.ClearDialog();
+                        ShowRenameBandDialog(activeBand, () =>
+                        {
+                            onChanged?.Invoke();
+                        });
+                    },
+                    closeOnClick: false);
+                renameBtn.SetBackgroundAndTextColor(ACTION_ROW_COLOR);
+            }
+
+            var newBtn = dialog.AddListButton(
+                "+ Create New Band",
+                () =>
+                {
+                    DialogManager.Instance.ClearDialog();
+                    ShowCreateBandDialog(founderAccountId, _ =>
+                    {
+                        onChanged?.Invoke();
+                    });
+                },
+                closeOnClick: false);
+            newBtn.SetBackgroundAndTextColor(MenuData.Colors.ConfirmButton);
+        }
+
+        public static void ShowCreateBandDialog(Guid? founderAccountId, Action<BandRecord> onCreated)
+        {
+            if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
+            {
+                return;
+            }
+
+            DialogManager.Instance.ShowRenameDialog("New Band Name", input =>
+            {
+                string trimmed = (input ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(trimmed))
+                {
+                    return;
+                }
+
+                var created = AccountContainer.CreateBand(trimmed, founderAccountId);
+                if (created != null)
+                {
+                    ToastManager.ToastSuccess($"Created & activated Band: {created.BandName}");
+                    onCreated?.Invoke(created);
+                }
+            });
+        }
+
+        public static void ShowRenameBandDialog(BandRecord band, Action onRenamed)
+        {
+            if (band == null || DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
+            {
+                return;
+            }
+
+            DialogManager.Instance.ShowRenameDialog($"Rename {band.BandName}", input =>
+            {
+                string trimmed = (input ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(trimmed))
+                {
+                    return;
+                }
+
+                if (AccountContainer.RenameBand(band.Id, trimmed))
+                {
+                    ToastManager.ToastSuccess($"Renamed Band to {trimmed}");
+                    onRenamed?.Invoke();
+                }
+            });
+        }
+
+        public static void ShowBandRunsDialog(BandRecord band, Action? onChanged = null, Guid? founderAccountId = null)
+        {
+            if (band == null || DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
+            {
+                return;
+            }
+
+            var runs = AccountContainer.GetRecentBandRuns(band.Id, limit: 25);
+            var dialog = DialogManager.Instance.ShowList($"{band.BandName} — Recent Runs");
+
+            var backBtn = dialog.AddListButton(
+                "<- Back to Band Hub",
+                () =>
+                {
+                    DialogManager.Instance.ClearDialog();
+                    ShowBandHubDialog(onChanged, founderAccountId);
+                },
+                closeOnClick: false);
+            backBtn.SetBackgroundAndTextColor(SUMMARY_ROW_COLOR);
+
+            if (runs.Count == 0)
+            {
+                var empty = dialog.AddListButton("No songs completed with this Band yet!", closeOnClick: false);
+                empty.DisableButton();
+                return;
+            }
+
+            foreach (var run in runs)
+            {
+                string trackTag = (CareerTrackMode) run.TrackMode switch
+                {
+                    CareerTrackMode.SessionPro => "[SESSION PRO]",
+                    CareerTrackMode.Hybrid     => "[HYBRID]",
+                    _                          => "[ARENA]",
+                };
+                string starText = run.BandStars >= 6 ? "GOLD*" : $"{run.BandStars}*";
+                string xpPart = run.ArenaXpEarned > 0 && run.SessionProXpEarned > 0
+                    ? $"Arena +{run.ArenaXpEarned} / Session +{run.SessionProXpEarned} XP"
+                    : run.SessionProXpEarned > 0
+                        ? $"Session +{run.SessionProXpEarned} XP"
+                        : $"Arena +{run.ArenaXpEarned} XP";
+                string date = run.CompletedAt.ToLocalTime().ToString("MMM d HH:mm");
+
+                var row = dialog.AddListButton(
+                    $"{trackTag} {run.SongName} ({starText})  |  +{run.FansEarned:N0} Fans  |  {xpPart}  [{date}]",
+                    closeOnClick: false);
+                row.SetBackgroundAndTextColor(LEDGER_CREDIT_COLOR);
             }
         }
     }

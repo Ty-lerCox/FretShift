@@ -175,6 +175,8 @@ namespace YARG.Accounts
         public long CurrencyBalance { get; set; }
         public long LifetimeCurrencyEarned { get; set; }
         public long TotalFans { get; set; }
+        public long PersonalArenaXp { get; set; }
+        public long PersonalSessionProXp { get; set; }
 
         public int TotalSongsCompleted { get; set; }
         public int UniqueSongsCompleted { get; set; }

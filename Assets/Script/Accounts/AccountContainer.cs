@@ -49,6 +49,7 @@ namespace YARG.Accounts
                 _achievements = AchievementEngine.LoadFromFileOrDefault(catalogPath);
 
                 SeedInitialAccountIfEmpty();
+                SeedInitialBandIfEmpty();
 
                 foreach (var acc in _db.GetAllAccounts())
                 {
@@ -57,7 +58,7 @@ namespace YARG.Accounts
 
                 string catalogSource = File.Exists(catalogPath) ? catalogPath : "built-in defaults";
                 YargLogger.LogInfo(
-                    $"AccountContainer initialized ({_db.GetAllAccounts().Count} accounts, {_achievements.Definitions.Count} achievements loaded from {catalogSource})");
+                    $"AccountContainer initialized ({_db.GetAllAccounts().Count} accounts, {_db.GetAllBands().Count} bands, {_achievements.Definitions.Count} achievements loaded from {catalogSource})");
             }
             catch (Exception ex)
             {
@@ -101,6 +102,32 @@ namespace YARG.Accounts
 
             YargLogger.LogInfo(
                 $"Seeded default Player Account '{primary.DisplayName}' ({primary.Id}) linked to {linked} instrument profile(s)");
+        }
+
+        private static void SeedInitialBandIfEmpty()
+        {
+            if (_db == null)
+            {
+                return;
+            }
+
+            var bands = _db.GetAllBands();
+            if (bands.Count == 0)
+            {
+                var band = _db.CreateBand("The House Band");
+                _db.SetActiveBandId(band.Id);
+                var accounts = _db.GetAllAccounts();
+                if (accounts.Count > 0)
+                {
+                    _db.EnsureBandMember(band.Id, accounts[0].Id, "Founder");
+                }
+
+                YargLogger.LogInfo($"Seeded default Band '{band.BandName}' ({band.Id})");
+            }
+            else if (!_db.GetActiveBandId().HasValue)
+            {
+                _db.SetActiveBandId(bands[0].Id);
+            }
         }
 
         public static List<PlayerAccountRecord> GetAllAccounts()
@@ -365,15 +392,105 @@ namespace YARG.Accounts
             return $"{account.DisplayName} <size=65%><color={badge.ColorHex}>[{badge.Tag}]</color></size>";
         }
 
+        // ---- Band Hub APIs ----
+
+        public static List<BandRecord> GetAllBands()
+        {
+            return _db?.GetAllBands() ?? new List<BandRecord>();
+        }
+
+        public static BandRecord? GetActiveBand()
+        {
+            if (_db == null)
+            {
+                return null;
+            }
+
+            Guid? id = _db.GetActiveBandId();
+            return id.HasValue ? _db.GetBand(id.Value) : null;
+        }
+
+        public static BandRecord? GetBand(Guid bandId)
+        {
+            return _db?.GetBand(bandId);
+        }
+
+        public static bool SetActiveBand(Guid bandId)
+        {
+            if (_db == null)
+            {
+                return false;
+            }
+
+            bool ok = _db.SetActiveBandId(bandId);
+            if (ok)
+            {
+                NotifyChanged();
+            }
+            return ok;
+        }
+
+        public static BandRecord? CreateBand(string bandName, Guid? founderAccountId = null)
+        {
+            if (_db == null)
+            {
+                return null;
+            }
+
+            var created = _db.CreateBand(bandName);
+            _db.SetActiveBandId(created.Id);
+            if (founderAccountId.HasValue && founderAccountId.Value != Guid.Empty)
+            {
+                _db.EnsureBandMember(created.Id, founderAccountId.Value, "Founder");
+            }
+            NotifyChanged();
+            return created;
+        }
+
+        public static bool RenameBand(Guid bandId, string newName)
+        {
+            if (_db == null)
+            {
+                return false;
+            }
+
+            bool ok = _db.RenameBand(bandId, newName);
+            if (ok)
+            {
+                NotifyChanged();
+            }
+            return ok;
+        }
+
+        public static List<BandMemberView> GetBandMembers(Guid bandId)
+        {
+            return _db?.GetBandMembers(bandId) ?? new List<BandMemberView>();
+        }
+
+        public static List<BandSongRunRecord> GetRecentBandRuns(Guid bandId, int limit = 20)
+        {
+            return _db?.GetRecentBandRuns(bandId, limit) ?? new List<BandSongRunRecord>();
+        }
+
         public static List<AccountRunRewards> RecordSongCompletion(AccountSongRunContext run)
         {
+            return RecordSongCompletion(run, out _);
+        }
+
+        public static List<AccountRunRewards> RecordSongCompletion(
+            AccountSongRunContext run,
+            out BandRunProgressionResult? bandResult)
+        {
+            bandResult = null;
             if (_db == null)
             {
                 return new List<AccountRunRewards>();
             }
 
-            var rewards = AccountProgressionService.ProcessSongCompletion(_db, _achievements, run);
-            if (rewards.Count > 0)
+            Guid? activeBandId = _db.GetActiveBandId();
+            var rewards = AccountProgressionService.ProcessSongCompletionWithBand(
+                _db, _achievements, run, activeBandId, out bandResult);
+            if (rewards.Count > 0 || bandResult != null)
             {
                 NotifyChanged();
             }

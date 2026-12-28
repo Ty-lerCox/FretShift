@@ -720,6 +720,17 @@ namespace YARG.Menu.Overshell
                     pick: RowPick.RunAccountAction(AccountActionKind.RenameCurrent)));
             }
 
+            var activeBand = AccountContainer.GetActiveBand();
+            string bandLabel = activeBand != null
+                ? $"{_game.Text("Menu.DifficultySelect.AccountBand")}: {activeBand.BandName} (Era {activeBand.CurrentEra} | {activeBand.TotalFans:N0} Fans)"
+                : _game.Text("Menu.DifficultySelect.AccountBand");
+            rows.Add(ShownRow.Button(
+                key: new RowKey(RowId.Option, AccountActionKind.OpenBandHub),
+                body: bandLabel,
+                pick: RowPick.RunAccountAction(AccountActionKind.OpenBandHub),
+                wrapIfLong: true,
+                allowTinyText: true));
+
             rows.Add(ShownRow.Button(
                 key: new RowKey(RowId.Option, AccountActionKind.CreateNew),
                 body: _game.Text("Menu.DifficultySelect.AccountNew"),
