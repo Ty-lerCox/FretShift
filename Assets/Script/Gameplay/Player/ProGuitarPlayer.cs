@@ -222,6 +222,12 @@ namespace YARG.Gameplay.Player
             int songTranspose = GameManager != null ? GameManager.SongTransposeSemitones : 0;
             _transposePlan = RealGuitarTranspose.ComputeForArrangement(_arrangement, songTranspose, keepStandard);
 
+            if (_transposePlan.CapoDrop > 0 && GameManager != null)
+            {
+                // Smart Capo Subtraction alters highway fret positions on this player's cloned track only
+                GameManager.ReplaySaveInhibited = true;
+            }
+
             if (_transposePlan.HasAnyChange)
             {
                 YargLogger.LogFormatInfo(

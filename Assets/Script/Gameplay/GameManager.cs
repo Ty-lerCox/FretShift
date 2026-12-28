@@ -234,6 +234,8 @@ namespace YARG.Gameplay
                 : SongTransposeContainer.GetTransposeSemitones(Song);
             if (SongTransposeSemitones != 0)
             {
+                // Replays do not store runtime transposition metadata, so prevent persisting broken replays
+                ReplaySaveInhibited = true;
                 YargLogger.LogFormatInfo("Runtime song key shift active: {0:+0;-0} semitones", SongTransposeSemitones);
             }
 
