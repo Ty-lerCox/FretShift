@@ -426,6 +426,14 @@ namespace YARG.Menu.MusicLibrary
                         ? MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.16f)
                         : null;
 
+                if (YARG.Online.OnlineSessionManager.IsOnline && YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1)
+                {
+                    var own = YARG.Online.OnlineSessionManager.EvaluateSongOwnership(song.Hash);
+                    cueText = own.FormatShortBadge();
+                    cueCol = own.AllPeersHaveSong ? MaterialTokens.Cyan : MaterialTokens.Amber;
+                    cueBg = MaterialTokens.WithAlpha(cueCol, 0.16f);
+                }
+
                 rows.Add(new SpineRowProps
                 {
                     Id = song.Hash.ToString(),

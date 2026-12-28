@@ -78,7 +78,16 @@ namespace YARG.Menu.DifficultySelect
             _focusedSeatIndex = 0;
 
             var song = GlobalVariables.State.CurrentSong;
-            _currentTranspose = song != null ? SongTransposeContainer.GetTransposeSemitones(song) : 0;
+            _currentTranspose = song != null ? YARG.Online.OnlineSessionManager.GetActiveTransposeOrDefault(song) : 0;
+            if (song != null && YARG.Online.OnlineSessionManager.IsHost)
+            {
+                YARG.Online.OnlineSessionManager.NotifyHostSelectedSong(
+                    song,
+                    _songSpeed,
+                    _currentTranspose,
+                    (byte) YARG.Settings.SettingsManager.Settings.NoFail.Value,
+                    YARG.Tour.TourSessionManager.HasActiveGig);
+            }
         }
 
         protected override void OnScreenClosed()
@@ -475,6 +484,12 @@ namespace YARG.Menu.DifficultySelect
 
         private void StepTranspose(int delta)
         {
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                ToastManager.ToastInformation("Key Shift is controlled by the Online Host.");
+                return;
+            }
+
             _currentTranspose += delta;
             if (_currentTranspose > 6) _currentTranspose = -6;
             if (_currentTranspose < -6) _currentTranspose = 6;
@@ -485,13 +500,36 @@ namespace YARG.Menu.DifficultySelect
                 SongTransposeContainer.SetTransposeSemitones(song.Hash.ToString(), _currentTranspose, song.RealGuitarDefaultTranspose);
             }
 
+            if (YARG.Online.OnlineSessionManager.IsHost)
+            {
+                YARG.Online.OnlineSessionManager.NotifyHostSongSettingsChanged(
+                    _songSpeed,
+                    _currentTranspose,
+                    (byte) YARG.Settings.SettingsManager.Settings.NoFail.Value);
+            }
+
             RefreshScreen();
         }
 
         private void CycleSongSpeed()
         {
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                ToastManager.ToastInformation("Song Speed is controlled by the Online Host.");
+                return;
+            }
+
             int idx = Array.FindIndex(SPEED_STEPS, s => Mathf.Approximately(s, _songSpeed));
             _songSpeed = SPEED_STEPS[(idx + 1) % SPEED_STEPS.Length];
+
+            if (YARG.Online.OnlineSessionManager.IsHost)
+            {
+                YARG.Online.OnlineSessionManager.NotifyHostSongSettingsChanged(
+                    _songSpeed,
+                    _currentTranspose,
+                    (byte) YARG.Settings.SettingsManager.Settings.NoFail.Value);
+            }
+
             RefreshScreen();
         }
 
@@ -501,6 +539,12 @@ namespace YARG.Menu.DifficultySelect
             if (song == null)
             {
                 ToastManager.ToastWarning("No song selected.");
+                return;
+            }
+
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                ToastManager.ToastInformation("Waiting for Online Host to launch the song...");
                 return;
             }
 
@@ -514,6 +558,12 @@ namespace YARG.Menu.DifficultySelect
             foreach (var p in _humanPlayers)
             {
                 p.SittingOut = _sittingOutProfileIds.Contains(p.Profile.Id);
+            }
+
+            if (YARG.Online.OnlineSessionManager.IsHost &&
+                !YARG.Online.OnlineSessionManager.TryHostLaunchGameplay(song, _songSpeed, _currentTranspose, out _))
+            {
+                return;
             }
 
             GlobalVariables.State.SongSpeed = _songSpeed;

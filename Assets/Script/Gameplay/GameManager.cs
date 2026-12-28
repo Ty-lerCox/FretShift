@@ -224,6 +224,8 @@ namespace YARG.Gameplay
 
         private Action<EngineManager.EngineContainer, double> _updateUnisonParticipant;
 
+        private YARG.Online.OnlineGameplayCoordinator _onlineCoordinator;
+
         private void Awake()
         {
             // Set references
@@ -240,12 +242,15 @@ namespace YARG.Gameplay
             _bandComboType = SettingsManager.Settings.BandComboTypeSetting.Value;
             SongTransposeSemitones = ReplayInfo != null
                 ? 0
-                : SongTransposeContainer.GetTransposeSemitones(Song);
-            if (SongTransposeSemitones != 0)
+                : YARG.Online.OnlineSessionManager.GetActiveTransposeOrDefault(Song);
+            if (SongTransposeSemitones != 0 || YARG.Online.OnlineSessionManager.IsOnline)
             {
-                // Replays do not store runtime transposition metadata, so prevent persisting broken replays
+                // Replays do not store runtime transposition or Phase A online remote metadata
                 ReplaySaveInhibited = true;
-                YargLogger.LogFormatInfo("Runtime song key shift active: {0:+0;-0} semitones", SongTransposeSemitones);
+                if (SongTransposeSemitones != 0)
+                {
+                    YargLogger.LogFormatInfo("Runtime song key shift active: {0:+0;-0} semitones", SongTransposeSemitones);
+                }
             }
 
             Navigator.Instance.PopAllSchemes();
@@ -378,7 +383,7 @@ namespace YARG.Gameplay
                 player.GameplayUpdate();
             }
 
-            int totalScore = 0;
+            int totalScore = _onlineCoordinator != null ? _onlineCoordinator.RemoteBandScoreContribution : 0;
             foreach (var player in _players)
             {
                 totalScore += player.Score;
@@ -762,25 +767,30 @@ namespace YARG.Gameplay
                 YargLogger.LogException(e, "Failed to save replay!");
             }
 
+            _onlineCoordinator?.OnLocalSongEnded();
+
+            var localScoreCards = _players.Select(player => new PlayerScoreCard
+            {
+                IsHighScore = !player.Player.IsReplay && !player.Player.IsRemote && player.IsActive && player.Score > player.LastHighScore,
+                Player = player.Player,
+                Stats = player.BaseStats,
+                IsReplay = player.Player.IsReplay
+            }).ToList();
+
+            if (_onlineCoordinator != null)
+            {
+                localScoreCards.AddRange(_onlineCoordinator.BuildRemoteScoreCards());
+            }
+
             // Pass the score info to the stats screen
             GlobalVariables.State.ScoreScreenStats = new ScoreScreenStats
             {
-                PlayerScores = _players.Select(player => new PlayerScoreCard
-                {
-                    IsHighScore = !player.Player.IsReplay && player.IsActive && player.Score > player.LastHighScore,
-                    Player = player.Player,
-                    Stats = player.BaseStats,
-                    IsReplay = player.Player.IsReplay
-                }).ToArray(),
+                PlayerScores = localScoreCards.ToArray(),
                 BandScore = BandScore,
                 BandStars = (int) BandStars,
 
-                // TODO: When online comes out, change
-                // .Where(player => !player.Player.Profile.IsBot)
-                // to:
-                // .Where(player => !(player.Player.Profile.IsBot || player.Player.IsRemote))
                 MeanAverageOffset = ActivePlayers
-                    .Where(player => !player.IsBot)
+                    .Where(player => !(player.Player.Profile.IsBot || player.Player.IsRemote))
                     .Select(player => player.BaseStats.GetAverageOffset())
                     .DefaultIfEmpty(0)
                     .Average(),
@@ -789,7 +799,10 @@ namespace YARG.Gameplay
             };
 
             RecordScores(replayInfo);
-            RecordAccountProgression();
+            if (!YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                RecordAccountProgression();
+            }
 
             // Go to the score screen
             GlobalVariables.Instance.LoadScene(SceneIndex.Score);
@@ -1323,6 +1336,11 @@ namespace YARG.Gameplay
 
         private void OnApplicationFocus(bool hasFocus)
         {
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                return;
+            }
+
             if (!hasFocus && !Paused && SettingsManager.Settings.PauseOnFocusLoss.Value)
             {
                 SetPaused(true);

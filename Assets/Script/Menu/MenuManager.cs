@@ -35,6 +35,7 @@ namespace YARG.Menu
             TourHub,
             AccountHub,
             GearShop,
+            OnlineLobby,
         }
 
         /// <summary>
@@ -123,6 +124,17 @@ namespace YARG.Menu
                 var menuObj = shopGo.AddComponent<MenuObject>();
                 menuObj.Configure(Menu.GearShop, hideBelow: true, supportsOvershell: false);
                 shopGo.AddComponent<GearShopMenu>();
+            }
+
+            if (!existing.Any(m => m.Menu == Menu.OnlineLobby))
+            {
+                var onlineGo = new GameObject("OnlineLobbyMenu", typeof(RectTransform));
+                onlineGo.SetActive(false);
+                onlineGo.transform.SetParent(transform, false);
+                YARG.UI.Material10Ft.MaterialLayout.ConfigureOverlayCanvas(onlineGo);
+                var menuObj = onlineGo.AddComponent<MenuObject>();
+                menuObj.Configure(Menu.OnlineLobby, hideBelow: true, supportsOvershell: false);
+                onlineGo.AddComponent<YARG.Online.UI.OnlineLobbyMenu>();
             }
         }
 

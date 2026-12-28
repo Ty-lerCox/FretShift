@@ -156,6 +156,15 @@ namespace YARG.Tour
                 }
             }
 
+            if (YARG.Online.OnlineSessionManager.IsOnline && YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1)
+            {
+                var shared = list.Where(s => YARG.Online.OnlineSessionManager.IsSongOwnedByAllPeers(s.Hash)).ToList();
+                if (shared.Count > 0)
+                {
+                    return shared;
+                }
+            }
+
             return list;
         }
 

@@ -275,7 +275,8 @@ namespace YARG.Gameplay
 
             _failMeter.Initialize(EngineManager, this);
 
-            bool tourForceFail = YARG.Tour.TourSessionManager.IsActiveGigForcingFail;
+            bool onlineForceFail = YARG.Online.OnlineSessionManager.ActiveRunCommand?.ForceNoSafetyNet ?? false;
+            bool tourForceFail = YARG.Tour.TourSessionManager.IsActiveGigForcingFail || onlineForceFail;
             if ((!tourForceFail && SettingsManager.Settings.NoFail.Value == NoFailMode.NoMeter) || IsPractice)
             {
                 _failMeter.SetActive(false);
@@ -323,6 +324,12 @@ namespace YARG.Gameplay
 
             // Real guitar and bass: tune up (and prove the guitar is heard) before the song gets going
             YARG.Gameplay.HUD.RealGuitarTuner.ShowIfNeeded(this, _players);
+
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                _onlineCoordinator = gameObject.AddComponent<YARG.Online.OnlineGameplayCoordinator>();
+                _onlineCoordinator.Initialize(this);
+            }
         }
 
         private void ApplySampleNormalization()

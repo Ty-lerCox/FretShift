@@ -257,7 +257,8 @@ namespace YARG.Accounts
                     }
 
                     account.CurrencyBalance = candidate;
-                    if (delta > 0)
+                    bool isRefund = string.Equals(source, "WagerRefund", StringComparison.OrdinalIgnoreCase);
+                    if (delta > 0 && !isRefund)
                     {
                         account.LifetimeCurrencyEarned += delta;
                     }

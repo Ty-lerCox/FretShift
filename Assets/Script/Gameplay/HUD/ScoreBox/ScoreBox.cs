@@ -142,7 +142,7 @@ namespace YARG.Gameplay.HUD
             if (_bandComboObject.activeSelf)             {
                 _bandComboUnits = GameManager.Players.Min(e => e.BaseStats.BandComboUnits);
             }
-            _singlePlayer = GameManager.Players.Count == 1;
+            _singlePlayer = GameManager.Players.Count == 1 && !YARG.Online.OnlineSessionManager.HasRemoteSeats;
         }
 
         private void Update()

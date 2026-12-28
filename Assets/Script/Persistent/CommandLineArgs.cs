@@ -34,6 +34,9 @@ namespace YARG
         private const string DOWNLOAD_LOCATION_ARG = "-download-location";
 
         private const string PERSISTENT_DATA_PATH_ARG = "-persistent-data-path";
+        private const string ONLINE_AUTO_HOST_ARG = "-online-auto-host";
+        private const string ONLINE_AUTO_JOIN_ARG = "-online-auto-join";
+        private const string ONLINE_SELFTEST_OUT_ARG = "-online-selftest-out";
 
         public static bool Offline { get; private set; }
 
@@ -42,6 +45,11 @@ namespace YARG
         public static string Language           { get; private set; }
         public static string DownloadLocation   { get; private set; }
         public static string PersistentDataPath { get; private set; }
+
+        public static int    OnlineAutoHostPort    { get; private set; }
+        public static string OnlineAutoJoinAddress { get; private set; }
+        public static string OnlineAutoPin         { get; private set; }
+        public static string OnlineSelfTestOut     { get; private set; }
 
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSplashScreen)]
@@ -81,6 +89,36 @@ namespace YARG
                         if (i < args.Length)
                         {
                             PersistentDataPath = args[i];
+                        }
+
+                        break;
+                    case ONLINE_AUTO_HOST_ARG:
+                        if (i + 1 < args.Length && int.TryParse(args[i + 1], out int hostPort))
+                        {
+                            OnlineAutoHostPort = hostPort;
+                            i++;
+                            if (i + 1 < args.Length && !args[i + 1].StartsWith("-", StringComparison.Ordinal))
+                            {
+                                OnlineAutoPin = args[++i];
+                            }
+                        }
+
+                        break;
+                    case ONLINE_AUTO_JOIN_ARG:
+                        if (i + 1 < args.Length)
+                        {
+                            OnlineAutoJoinAddress = args[++i];
+                            if (i + 1 < args.Length && !args[i + 1].StartsWith("-", StringComparison.Ordinal))
+                            {
+                                OnlineAutoPin = args[++i];
+                            }
+                        }
+
+                        break;
+                    case ONLINE_SELFTEST_OUT_ARG:
+                        if (i + 1 < args.Length)
+                        {
+                            OnlineSelfTestOut = args[++i];
                         }
 
                         break;

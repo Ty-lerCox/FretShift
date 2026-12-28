@@ -32,6 +32,9 @@ namespace YARG.Accounts
         public static string DatabasePath { get; private set; } = string.Empty;
         public static bool IsInitialized => _db != null;
         public static int TotalAchievementsCount => _achievements.Definitions.Count;
+        internal static AccountDatabase? Database => _db;
+        internal static AchievementEngine Achievements => _achievements;
+        internal static void NotifyAccountsChanged() => AccountsChanged?.Invoke();
 
         public static void Init()
         {

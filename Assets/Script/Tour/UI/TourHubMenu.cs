@@ -345,6 +345,10 @@ namespace YARG.Tour.UI
                 LeftInlineRichText = fansInline,
                 RightStats = new[]
                 {
+                    new HeaderStatItem("ONLINE",
+                        YARG.Online.OnlineSessionManager.IsOnline ? $"{YARG.Online.OnlineSessionManager.ConnectedPeerCount}P" : "HOST/JOIN",
+                        MaterialTokens.Cyan,
+                        () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby)),
                     new HeaderStatItem("WALLET", $"${account?.CurrencyBalance ?? 0L:N0}", MaterialTokens.Emerald, OpenAccountHub),
                     new HeaderStatItem("FORGE", $"{account?.ForgeTokens ?? 0} FT", MaterialTokens.Gold, OpenGearShop),
                 },
@@ -583,11 +587,27 @@ namespace YARG.Tour.UI
                 if (slot.AssignedSong != null)
                 {
                     var state = slot.IsSubstituted ? SetlistRowState.Substituted : SetlistRowState.Ready;
+                    string? issueTitle = null;
+                    string? issueSub = null;
+                    if (YARG.Online.OnlineSessionManager.IsOnline && YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1)
+                    {
+                        var own = YARG.Online.OnlineSessionManager.EvaluateSongOwnership(
+                            YARG.Core.Song.HashWrapper.FromString(slot.AssignedSong.SongHash.AsSpan()));
+                        if (!own.AllPeersHaveSong)
+                        {
+                            unresolved++;
+                            state = SetlistRowState.NotInstalled;
+                            issueTitle = own.FormatShortBadge();
+                            issueSub = "Press Swap to pick a shared song";
+                        }
+                    }
                     setlistRows.Add(new ExceptionSetlistRowProps(
                         i,
                         slot.AssignedSong.Name,
                         slot.AssignedSong.Artist,
-                        state));
+                        state,
+                        issueTitle,
+                        issueSub));
                 }
                 else if (slot.InstalledButUnplayableForBand)
                 {

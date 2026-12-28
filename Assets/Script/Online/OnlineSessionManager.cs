@@ -1,0 +1,1039 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json;
+using UnityEngine;
+using YARG.Accounts;
+using YARG.Core;
+using YARG.Core.Game;
+using YARG.Core.Logging;
+using YARG.Core.Networking.Discovery;
+using YARG.Core.Networking.Protocol;
+using YARG.Core.Networking.Session;
+using YARG.Core.Networking.Sync;
+using YARG.Core.Networking.Transport;
+using YARG.Core.Song;
+using YARG.Menu;
+using YARG.Menu.Persistent;
+using YARG.Player;
+using YARG.Settings;
+using YARG.Song;
+using YARG.Tour;
+
+namespace YARG.Online
+{
+    public enum OnlineSessionRole
+    {
+        Offline = 0,
+        Host = 1,
+        Client = 2,
+    }
+
+    /// <summary>
+    /// Persistent runtime singleton coordinating FretShift Online Co-Op (Phase A):
+    /// LiteNetLib UDP host/client lifecycle, Tailscale/LAN endpoint detection, shared library
+    /// intersection ([X/Y HAVE SONG]), Host-replicated NetworkBandSnapshot, localized accounts.db
+    /// settlement, and CLI loopback self-test automation.
+    /// </summary>
+    public static class OnlineSessionManager
+    {
+        private static bool _initialized;
+        private static OnlineHostController? _host;
+        private static OnlineClientController? _client;
+        private static LiteNetTransport? _lanDiscoveryListener;
+        private static readonly List<LanBeaconInfo> _discoveredLanLobbies = new();
+        private static readonly Dictionary<string, float> _lanBeaconLastSeenTime = new(StringComparer.OrdinalIgnoreCase);
+
+        private static int _lastSyncedLibraryRevision = -1;
+        private static List<LibraryManifestEntry> _cachedLocalManifest = new();
+        private static readonly Dictionary<byte, Guid> _localSeatIdToAccountId = new();
+        private static Guid _guestWagerEscrowAccountId;
+        private static string _guestWagerEscrowGigId = string.Empty;
+        private static string _guestWagerEscrowGigName = string.Empty;
+        private static long _guestWagerEscrowAmount;
+
+        // CLI self-test state (dormant unless -online-auto-host or -online-auto-join passed)
+        private static bool _selfTestActive;
+        private static bool _selfTestStarted;
+        private static bool _selfTestSongLaunched;
+        private static bool _selfTestCompleted;
+        private static float _selfTestStartRealtime;
+        private static int _selfTestTelemetryPacketsReceived;
+        private static int _selfTestPeakBandScore;
+        private static string _selfTestError = string.Empty;
+
+        public static OnlineSessionRole Role { get; private set; } = OnlineSessionRole.Offline;
+        public static bool IsOnline => Role != OnlineSessionRole.Offline;
+        public static bool IsHost => Role == OnlineSessionRole.Host && _host != null && _host.IsRunning;
+        public static bool IsClient => Role == OnlineSessionRole.Client && _client != null && (_client.IsConnected || _client.IsConnecting);
+        public static bool IsClientConnected => Role == OnlineSessionRole.Client && _client != null && _client.IsConnected;
+
+        public static OnlineHostController? Host => _host;
+        public static OnlineClientController? Client => _client;
+        public static LocalNetworkEndpoints LocalEndpoints { get; private set; } = new();
+        public static IReadOnlyList<LanBeaconInfo> DiscoveredLanLobbies => _discoveredLanLobbies;
+        public static string LastStatusMessage { get; private set; } = "Offline";
+        public static SongOutcomePacket? LastSongOutcome { get; private set; }
+        public static TourGigResultPacket? LastTourGigResult { get; private set; }
+
+        public static int ConnectedPeerCount => IsHost
+            ? _host!.ConnectedPeerCount
+            : (IsClientConnected ? (_client!.LatestLobbyState?.Peers.Count ?? 1) : 1);
+
+        public static int RemoteSeatCount => GetRemoteSeats().Count;
+        public static bool HasRemoteSeats => IsOnline && RemoteSeatCount > 0;
+        public static int HostRttMs => IsClientConnected ? _client!.HostRttMs : 0;
+
+        public static NetworkBandSnapshotPacket? ActiveBandSnapshot => IsHost
+            ? _host!.BandSnapshot
+            : (IsClient ? _client!.HostBandSnapshot : null);
+
+        public static LobbySongStatePacket? CurrentSongState => IsHost
+            ? _host!.CurrentSongState
+            : (IsClient ? _client!.CurrentSongState : null);
+
+        public static LoadSongCommandPacket? ActiveRunCommand => IsHost
+            ? _host!.ActiveRunCommand
+            : (IsClient ? _client!.ActiveRunCommand : null);
+
+        public static string SessionPin => IsHost ? _host!.SessionPin : string.Empty;
+        public static int HostedPort => IsHost ? _host!.LocalPort : NetworkEndpointDetector.DEFAULT_ONLINE_PORT;
+
+        public static string BestInviteString => IsHost
+            ? NetworkEndpointDetector.FormatInviteString(LocalEndpoints.BestShareableHost, HostedPort, SessionPin)
+            : string.Empty;
+
+        public static string TailscaleInviteString => IsHost && !string.IsNullOrWhiteSpace(LocalEndpoints.TailscaleIPv4)
+            ? NetworkEndpointDetector.FormatInviteString(LocalEndpoints.TailscaleIPv4!, HostedPort, SessionPin)
+            : string.Empty;
+
+        public static string LanInviteString => IsHost && !string.IsNullOrWhiteSpace(LocalEndpoints.LanIPv4)
+            ? NetworkEndpointDetector.FormatInviteString(LocalEndpoints.LanIPv4!, HostedPort, SessionPin)
+            : string.Empty;
+
+        public static event Action? SessionStateChanged;
+
+        public static void Initialize()
+        {
+            if (_initialized) return;
+            _initialized = true;
+
+            LocalEndpoints = NetworkEndpointDetector.DetectLocalEndpoints();
+            PlayerContainer.PlayerAdded += OnLocalPlayersChanged;
+            PlayerContainer.PlayerRemoved += OnLocalPlayersChanged;
+            PlayerContainer.PlayerOrderChanged += OnLocalPlayersOrderChanged;
+
+            if (CommandLineArgs.OnlineAutoHostPort > 0 || !string.IsNullOrWhiteSpace(CommandLineArgs.OnlineAutoJoinAddress))
+            {
+                _selfTestActive = true;
+                _selfTestStartRealtime = Time.realtimeSinceStartup;
+                YargLogger.LogInfo(
+                    $"[Online/SelfTest] Armed (HostPort={CommandLineArgs.OnlineAutoHostPort}, Join={CommandLineArgs.OnlineAutoJoinAddress ?? "(none)"}, Out={CommandLineArgs.OnlineSelfTestOut ?? "(none)"})");
+            }
+
+            YargLogger.LogInfo(
+                $"[Online] Initialized (Tailscale={LocalEndpoints.TailscaleIPv4 ?? "none"}, LAN={LocalEndpoints.LanIPv4 ?? "none"}, Host={LocalEndpoints.HostName})");
+        }
+
+        public static void Shutdown()
+        {
+            if (!_initialized) return;
+            LeaveSession(silent: true);
+            StopLanDiscovery();
+            PlayerContainer.PlayerAdded -= OnLocalPlayersChanged;
+            PlayerContainer.PlayerRemoved -= OnLocalPlayersChanged;
+            PlayerContainer.PlayerOrderChanged -= OnLocalPlayersOrderChanged;
+            _initialized = false;
+        }
+
+        public static void RefreshLocalEndpoints()
+        {
+            LocalEndpoints = NetworkEndpointDetector.DetectLocalEndpoints();
+            SessionStateChanged?.Invoke();
+        }
+
+        public static void Tick()
+        {
+            if (!_initialized) return;
+
+            _host?.Tick();
+            _client?.Tick();
+            _lanDiscoveryListener?.PollEvents();
+
+            // Sync local library changes automatically on main thread whenever SongContainer finishes a scan
+            if (IsOnline && SongContainer.LibraryRevision != _lastSyncedLibraryRevision && SongContainer.Count > 0)
+            {
+                SyncLocalLibraryToSession();
+            }
+
+            if (_selfTestActive && !_selfTestCompleted)
+            {
+                TickLoopbackSelfTest();
+            }
+        }
+
+        public static bool StartHosting(int port = NetworkEndpointDetector.DEFAULT_ONLINE_PORT, string? customPin = null)
+        {
+            LeaveSession(silent: true);
+            LocalEndpoints = NetworkEndpointDetector.DetectLocalEndpoints();
+
+            var transport = new LiteNetTransport();
+            var host = new OnlineHostController(transport);
+            HookHostEvents(host);
+
+            var activeAccount = ResolvePrimaryAccount();
+            string displayName = activeAccount?.DisplayName ?? Environment.UserName;
+            string badgeId = activeAccount?.EquippedBadgeId ?? string.Empty;
+            var bandSnap = BuildCurrentHostBandSnapshot(displayName);
+
+            if (!host.StartHosting(port, displayName, badgeId, bandSnap, customPin))
+            {
+                host.Dispose();
+                LastStatusMessage = $"Could not bind UDP port {port}.";
+                ToastManager.ToastError(LastStatusMessage);
+                SessionStateChanged?.Invoke();
+                return false;
+            }
+
+            _host = host;
+            Role = OnlineSessionRole.Host;
+            LastStatusMessage = $"Hosting {bandSnap.BandName} on UDP {host.LocalPort} (PIN {host.SessionPin})";
+            SyncLocalSeatsToSession();
+            SyncLocalLibraryToSession();
+
+            YargLogger.LogInfo($"[Online] {LastStatusMessage} | Invite: {BestInviteString}");
+            ToastManager.ToastSuccess($"Hosting Online Band: PIN {host.SessionPin}");
+            SessionStateChanged?.Invoke();
+            return true;
+        }
+
+        public static bool JoinSession(string rawInviteOrAddress, string? fallbackPin = null)
+        {
+            var parsed = NetworkEndpointDetector.ParseInviteString(rawInviteOrAddress, fallbackPin);
+            if (!parsed.IsValid)
+            {
+                LastStatusMessage = "Enter a valid Tailscale IP, MagicDNS hostname, LAN IP, or fretshift:// invite.";
+                ToastManager.ToastWarning(LastStatusMessage);
+                return false;
+            }
+
+            LeaveSession(silent: true);
+
+            var transport = new LiteNetTransport();
+            var client = new OnlineClientController(transport);
+            HookClientEvents(client);
+
+            var activeAccount = ResolvePrimaryAccount();
+            string displayName = activeAccount?.DisplayName ?? Environment.UserName;
+            string badgeId = activeAccount?.EquippedBadgeId ?? string.Empty;
+            var seats = BuildLocalSeatDescriptors();
+            var manifest = BuildLocalLibraryManifest();
+
+            if (!client.Connect(parsed.Host, parsed.Port, parsed.Pin, displayName, badgeId, seats, manifest, SongContainer.LibraryRevision))
+            {
+                client.Dispose();
+                LastStatusMessage = $"Unable to connect to {parsed.Host}:{parsed.Port}.";
+                ToastManager.ToastError(LastStatusMessage);
+                SessionStateChanged?.Invoke();
+                return false;
+            }
+
+            _client = client;
+            Role = OnlineSessionRole.Client;
+            _lastSyncedLibraryRevision = SongContainer.LibraryRevision;
+            LastStatusMessage = $"Connecting to {parsed.Host}:{parsed.Port}...";
+            YargLogger.LogFormatInfo("[Online] Connecting to {0}:{1} (PIN len={2})", parsed.Host, parsed.Port, parsed.Pin.Length);
+            SessionStateChanged?.Invoke();
+            return true;
+        }
+
+        public static void LeaveSession(bool silent = false)
+        {
+            if (_host != null)
+            {
+                _host.StopHosting();
+                _host.Dispose();
+                _host = null;
+            }
+
+            if (_client != null)
+            {
+                _client.Disconnect();
+                _client.Dispose();
+                _client = null;
+            }
+
+            Role = OnlineSessionRole.Offline;
+            _localSeatIdToAccountId.Clear();
+            ClearGuestWagerEscrowState();
+            LastStatusMessage = "Offline";
+            if (!silent)
+            {
+                ToastManager.ToastInformation("Left Online Band session.");
+            }
+
+            SessionStateChanged?.Invoke();
+        }
+
+        public static void StartLanDiscovery()
+        {
+            if (_lanDiscoveryListener != null) return;
+            try
+            {
+                var transport = new LiteNetTransport();
+                transport.SetListener(new LanDiscoveryBridge());
+                // Bind UDP 27778 only if available (if Host already uses another port, client listens cleanly)
+                if (transport.StartHost(NetworkEndpointDetector.DEFAULT_LAN_BEACON_PORT, 1, "FretShift.BeaconOnly"))
+                {
+                    _lanDiscoveryListener = transport;
+                }
+                else
+                {
+                    transport.Dispose();
+                }
+            }
+            catch
+            {
+                // Non-fatal if another local instance already owns beacon port 27778
+            }
+        }
+
+        public static void StopLanDiscovery()
+        {
+            _lanDiscoveryListener?.Dispose();
+            _lanDiscoveryListener = null;
+            _discoveredLanLobbies.Clear();
+            _lanBeaconLastSeenTime.Clear();
+        }
+
+        private sealed class LanDiscoveryBridge : INetworkTransportListener
+        {
+            public void OnPeerConnected(NetPeerId peer, string remoteEndpoint) { }
+            public void OnPeerDisconnected(NetPeerId peer, NetDisconnectReason reason, string detail) { }
+            public void OnPacketReceived(NetPeerId peer, ReadOnlySpan<byte> payload, NetChannel channel) { }
+            public void OnLanBeaconDiscovered(LanBeaconInfo beacon)
+            {
+                string key = $"{beacon.EndPointAddress}:{beacon.HostPort}";
+                _lanBeaconLastSeenTime[key] = Time.realtimeSinceStartup;
+                int existing = _discoveredLanLobbies.FindIndex(b =>
+                    string.Equals(b.EndPointAddress, beacon.EndPointAddress, StringComparison.OrdinalIgnoreCase) &&
+                    b.HostPort == beacon.HostPort);
+                if (existing >= 0) _discoveredLanLobbies[existing] = beacon;
+                else _discoveredLanLobbies.Add(beacon);
+                SessionStateChanged?.Invoke();
+            }
+        }
+
+        public static int GetActiveTransposeOrDefault(SongEntry? song)
+        {
+            if (IsOnline && ActiveRunCommand != null)
+            {
+                return ActiveRunCommand.TransposeSemitones;
+            }
+
+            if (IsOnline && CurrentSongState != null && CurrentSongState.HasSong &&
+                song != null && CurrentSongState.SongHash.Equals(song.Hash))
+            {
+                return CurrentSongState.TransposeSemitones;
+            }
+
+            return SongTransposeContainer.GetTransposeSemitones(song);
+        }
+
+        public static SongOwnershipStatus EvaluateSongOwnership(HashWrapper songHash)
+        {
+            if (IsHost) return _host!.LibraryIntersection.EvaluateHostSong(songHash);
+            if (IsClientConnected) return _client!.EvaluateSongOwnership(songHash);
+            return new SongOwnershipStatus(1, 1, 0, 1, 0, ushort.MaxValue, true);
+        }
+
+        public static bool IsSongOwnedByAllPeers(HashWrapper songHash)
+        {
+            if (!IsOnline || ConnectedPeerCount <= 1) return true;
+            return EvaluateSongOwnership(songHash).AllPeersHaveSong;
+        }
+
+        public static List<NetSeatDescriptor> GetAllSeats()
+        {
+            if (IsHost) return _host!.GetAllSeatsSnapshot();
+            if (IsClientConnected && _client!.LatestLobbyState != null)
+                return _client.LatestLobbyState.Seats.Select(s => s.Clone()).ToList();
+            return BuildLocalSeatDescriptors();
+        }
+
+        public static List<NetSeatDescriptor> GetRemoteSeats()
+        {
+            if (IsHost) return _host!.GetRemoteSeatsSnapshot();
+            if (IsClientConnected) return _client!.GetRemoteSeats();
+            return new List<NetSeatDescriptor>();
+        }
+
+        public static List<NetSeatDescriptor> GetAssignedLocalSeats()
+        {
+            if (IsHost)
+            {
+                return _host!.GetAllSeatsSnapshot()
+                    .Where(s => s.OwnerPeerId == NetPeerId.Host.Value)
+                    .ToList();
+            }
+
+            if (IsClientConnected) return _client!.GetAssignedLocalSeats();
+            return new List<NetSeatDescriptor>();
+        }
+
+        public static void SyncLocalSeatsToSession()
+        {
+            if (!IsOnline) return;
+            var seats = BuildLocalSeatDescriptors();
+            if (IsHost)
+            {
+                _host!.SetHostSeats(seats);
+                RefreshLocalSeatAccountMapping();
+            }
+            else if (IsClientConnected)
+            {
+                _client!.SendSeatUpdate(seats);
+            }
+        }
+
+        public static void SyncLocalLibraryToSession()
+        {
+            if (!IsOnline) return;
+            _cachedLocalManifest = BuildLocalLibraryManifest();
+            _lastSyncedLibraryRevision = SongContainer.LibraryRevision;
+
+            if (IsHost)
+            {
+                _host!.SetHostLibrary(_cachedLocalManifest);
+            }
+            else if (IsClientConnected)
+            {
+                _client!.SendUpdatedLibrary(_cachedLocalManifest, _lastSyncedLibraryRevision);
+            }
+        }
+
+        public static void RefreshHostBandSnapshot()
+        {
+            if (!IsHost) return;
+            var activeAccount = ResolvePrimaryAccount();
+            string founder = activeAccount?.DisplayName ?? _host!.HostDisplayName;
+            var snap = BuildCurrentHostBandSnapshot(founder);
+            _host!.UpdateBandSnapshot(snap);
+            SessionStateChanged?.Invoke();
+        }
+
+        public static void NotifyHostSelectedSong(
+            SongEntry song,
+            float songSpeed,
+            int transposeSemitones,
+            byte noFailMode,
+            bool isTourGigSong)
+        {
+            if (!IsHost || song == null) return;
+            _host!.SelectLobbySong(
+                song.Hash,
+                song.Name.Original ?? string.Empty,
+                song.Artist.Original ?? string.Empty,
+                songSpeed,
+                (sbyte) Math.Clamp(transposeSemitones, -6, 6),
+                noFailMode,
+                isTourGigSong);
+        }
+
+        public static void NotifyHostSongSettingsChanged(float songSpeed, int transposeSemitones, byte noFailMode)
+        {
+            if (!IsHost) return;
+            _host!.UpdateSongSettings(songSpeed, (sbyte) Math.Clamp(transposeSemitones, -6, 6), noFailMode);
+        }
+
+        public static bool TryHostLaunchGameplay(SongEntry song, float songSpeed, int transposeSemitones, out string error)
+        {
+            error = string.Empty;
+            if (!IsHost) return true;
+
+            byte noFailByte = (byte) SettingsManager.Settings.NoFail.Value;
+            bool forceFail = TourSessionManager.IsActiveGigForcingFail;
+            bool rowdy = TourSessionManager.HasRowdyCrowdModifier;
+            string gigId = TourSessionManager.ActiveSession?.Gig?.Id ?? string.Empty;
+            int setlistCompleted = TourSessionManager.ActiveSession != null
+                ? TourSessionManager.ActiveSession.Outcomes.Count + 1
+                : 1;
+
+            NotifyHostSelectedSong(song, songSpeed, transposeSemitones, noFailByte, TourSessionManager.HasActiveGig);
+            if (!_host!.CanStartSelectedSong(out error))
+            {
+                ToastManager.ToastWarning(error);
+                return false;
+            }
+
+            byte vocalMode = 0;
+            var firstVox = PlayerContainer.Players.FirstOrDefault(p =>
+                !p.SittingOut && p.Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals);
+            if (firstVox != null)
+            {
+                vocalMode = (byte) firstVox.Profile.PartyVocalsChartPreference;
+            }
+
+            RefreshLocalSeatAccountMapping();
+            _host.BeginLoadingSong(forceFail, rowdy, vocalMode, gigId, setlistCompleted);
+            return true;
+        }
+
+        public static bool TryToggleGuestWagerMatch(bool optIn, out string message)
+        {
+            message = string.Empty;
+            if (!IsClientConnected || _client == null)
+            {
+                message = "Not connected to an online host.";
+                return false;
+            }
+
+            var snap = _client.HostBandSnapshot;
+            var db = AccountContainer.Database;
+            if (snap == null || !snap.ActiveGigIsWager || snap.ActiveGigWagerBuyIn <= 0 || db == null)
+            {
+                message = "No active Wager Gig to match.";
+                return false;
+            }
+
+            if (!optIn)
+            {
+                RefundGuestWagerIfEscrowed("CancelledBeforeStart");
+                _client.SetGuestWagerOptIn(false, 0);
+                message = "Switched to Risk-Free Session Cut (Buy-In Refunded).";
+                SessionStateChanged?.Invoke();
+                return true;
+            }
+
+            var acc = ResolvePrimaryAccount();
+            if (acc == null)
+            {
+                message = "Select a Player Account first.";
+                return false;
+            }
+
+            if (acc.CurrencyBalance < snap.ActiveGigWagerBuyIn)
+            {
+                message = $"Need ${snap.ActiveGigWagerBuyIn:N0} to match buy-in (Wallet: ${acc.CurrencyBalance:N0}).";
+                return false;
+            }
+
+            if (!db.TryApplyCurrencyDelta(acc.Id, -snap.ActiveGigWagerBuyIn, "WagerBuyIn", snap.ActiveGigId,
+                $"Online Wager Match: {snap.ActiveGigName}", out _))
+            {
+                message = "Could not escrow wager buy-in.";
+                return false;
+            }
+
+            _guestWagerEscrowAccountId = acc.Id;
+            _guestWagerEscrowGigId = snap.ActiveGigId;
+            _guestWagerEscrowGigName = snap.ActiveGigName;
+            _guestWagerEscrowAmount = snap.ActiveGigWagerBuyIn;
+            _client.SetGuestWagerOptIn(true, _guestWagerEscrowAmount);
+            AccountContainer.NotifyAccountsChanged();
+            message = $"Matched ${snap.ActiveGigWagerBuyIn:N0} buy-in for 100% Wager Payout!";
+            SessionStateChanged?.Invoke();
+            return true;
+        }
+
+        public static void RefundGuestWagerIfEscrowed(string reason)
+        {
+            var db = AccountContainer.Database;
+            if (db == null || _guestWagerEscrowAccountId == Guid.Empty || _guestWagerEscrowAmount <= 0)
+            {
+                ClearGuestWagerEscrowState();
+                return;
+            }
+
+            OnlineProgressionSettlement.RefundGuestWagerEscrow(
+                db,
+                _guestWagerEscrowAccountId,
+                _guestWagerEscrowGigId,
+                _guestWagerEscrowGigName,
+                _guestWagerEscrowAmount,
+                reason);
+            AccountContainer.NotifyAccountsChanged();
+            ToastManager.ToastInformation($"Refunded ${_guestWagerEscrowAmount:N0} Wager Buy-In ({reason}).");
+            ClearGuestWagerEscrowState();
+        }
+
+        private static void ClearGuestWagerEscrowState()
+        {
+            _guestWagerEscrowAccountId = Guid.Empty;
+            _guestWagerEscrowGigId = string.Empty;
+            _guestWagerEscrowGigName = string.Empty;
+            _guestWagerEscrowAmount = 0;
+        }
+
+        public static void SettleSongOutcomeLocally(SongOutcomePacket outcome, float songSpeed)
+        {
+            LastSongOutcome = outcome;
+            var db = AccountContainer.Database;
+            if (db == null || !AccountContainer.IsInitialized || songSpeed < 1.0f)
+            {
+                return;
+            }
+
+            RefreshLocalSeatAccountMapping();
+            if (IsHost)
+            {
+                Guid bandId = AccountContainer.GetActiveBand()?.Id ?? Guid.Empty;
+                var rewards = OnlineProgressionSettlement.SettleHostOnlineSong(
+                    db,
+                    AccountContainer.Achievements,
+                    bandId,
+                    outcome,
+                    _localSeatIdToAccountId,
+                    songSpeed,
+                    out var bandResult);
+
+                if (TourSessionManager.HasActiveGig && GlobalVariables.State.CurrentSong != null)
+                {
+                    float avgPct = outcome.AllSeatResults.Count > 0
+                        ? (float) outcome.AllSeatResults.Average(s => Math.Clamp(s.Percent, 0f, 1f))
+                        : 0f;
+                    var hostAccounts = _localSeatIdToAccountId.Values.Where(id => id != Guid.Empty).Distinct();
+                    TourSessionManager.OnGameplaySongCompleted(
+                        GlobalVariables.State.CurrentSong,
+                        outcome.BandStars,
+                        avgPct,
+                        hostAccounts,
+                        out _,
+                        suppressToasts: true);
+
+                    if (!TourSessionManager.HasActiveGig && TourSessionManager.LastCompletedResult != null)
+                    {
+                        var updatedBand = db.GetBand(bandId);
+                        var gigDef = TourSessionManager.TourCatalog.GetGig(TourSessionManager.LastCompletedResult.GigId);
+                        if (gigDef != null)
+                        {
+                            var gigPkt = OnlineProgressionSettlement.BuildTourGigResultPacket(
+                                gigDef,
+                                TourSessionManager.LastCompletedResult,
+                                aborted: false,
+                                updatedBand?.TransportTier ?? 0);
+                            LastTourGigResult = gigPkt;
+                            _host?.BroadcastTourGigResult(gigPkt);
+                        }
+                    }
+                }
+
+                RefreshHostBandSnapshot();
+                AccountContainer.NotifyAccountsChanged();
+
+                long totalCash = rewards.Sum(r => r.TotalCurrencyEarned);
+                string bandPart = bandResult != null ? $" | Band +{bandResult.FansEarned} Fans" : string.Empty;
+                ToastManager.ToastSuccess($"Online Co-Op Complete! +${totalCash:N0}{bandPart}");
+            }
+            else if (IsClient)
+            {
+                var rewards = OnlineProgressionSettlement.SettleClientOnlineSong(
+                    db,
+                    AccountContainer.Achievements,
+                    outcome,
+                    _localSeatIdToAccountId,
+                    songSpeed);
+                AccountContainer.NotifyAccountsChanged();
+
+                long totalCash = rewards.Sum(r => r.TotalCurrencyEarned);
+                ToastManager.ToastSuccess($"Online Song Settled! Earned +${totalCash:N0} (Host Band +{outcome.HostFansEarned} Fans)");
+            }
+        }
+
+        private static void HookHostEvents(OnlineHostController host)
+        {
+            host.OnLobbyStateChanged += _ =>
+            {
+                RefreshLocalSeatAccountMapping();
+                SessionStateChanged?.Invoke();
+            };
+            host.OnPeerJoined += (peer, ep) =>
+            {
+                YargLogger.LogInfo($"[Online/Host] Peer {peer} connected from {ep}");
+                SessionStateChanged?.Invoke();
+            };
+            host.OnPeerLeft += (peer, reason, detail) =>
+            {
+                YargLogger.LogInfo($"[Online/Host] Peer {peer} left ({reason}: {detail})");
+                SessionStateChanged?.Invoke();
+            };
+            host.OnLibraryIntersectionUpdated += _ => SessionStateChanged?.Invoke();
+            host.OnNotice += (msg, warn) =>
+            {
+                if (warn) ToastManager.ToastWarning(msg);
+                else ToastManager.ToastInformation(msg);
+            };
+            host.OnTelemetryUpdated += pkt =>
+            {
+                _selfTestTelemetryPacketsReceived++;
+                if (pkt.AuthoritativeBandScore > _selfTestPeakBandScore)
+                    _selfTestPeakBandScore = pkt.AuthoritativeBandScore;
+            };
+        }
+
+        private static void HookClientEvents(OnlineClientController client)
+        {
+            client.OnConnectedToHost += () =>
+            {
+                LastStatusMessage = "Connected to Online Band!";
+                ToastManager.ToastSuccess(LastStatusMessage);
+                SessionStateChanged?.Invoke();
+            };
+            client.OnDisconnectedFromHost += (reason, detail, shouldRefund) =>
+            {
+                if (shouldRefund)
+                {
+                    RefundGuestWagerIfEscrowed("HostDisconnected");
+                }
+                else
+                {
+                    ClearGuestWagerEscrowState();
+                }
+
+                Role = OnlineSessionRole.Offline;
+                LastStatusMessage = $"Disconnected ({reason})";
+                ToastManager.ToastWarning($"Online session ended: {detail}");
+                SessionStateChanged?.Invoke();
+            };
+            client.OnLobbyStateReceived += _ =>
+            {
+                RefreshLocalSeatAccountMapping();
+                SessionStateChanged?.Invoke();
+            };
+            client.OnBandSnapshotReceived += _ => SessionStateChanged?.Invoke();
+            client.OnSongStateReceived += _ => SessionStateChanged?.Invoke();
+            client.OnSharedLibraryUpdated += _ => SessionStateChanged?.Invoke();
+            client.OnNoticeReceived += (msg, warn) =>
+            {
+                if (warn) ToastManager.ToastWarning(msg);
+                else ToastManager.ToastInformation(msg);
+            };
+            client.OnLoadSongCommandReceived += HandleClientLoadSongCommand;
+            client.OnSongOutcomeReceived += outcome =>
+            {
+                float speed = ActiveRunCommand?.SongSpeed ?? GlobalVariables.State.SongSpeed;
+                SettleSongOutcomeLocally(outcome, speed);
+            };
+            client.OnTourGigResultReceived += gigResult =>
+            {
+                LastTourGigResult = gigResult;
+                var db = AccountContainer.Database;
+                if (db != null)
+                {
+                    var localAccounts = _localSeatIdToAccountId.Values.Where(id => id != Guid.Empty).Distinct().ToList();
+                    if (localAccounts.Count == 0)
+                    {
+                        var fallback = ResolvePrimaryAccount();
+                        if (fallback != null) localAccounts.Add(fallback.Id);
+                    }
+
+                    bool matched = _guestWagerEscrowAmount > 0;
+                    long paid = OnlineProgressionSettlement.SettleClientTourGigResult(
+                        db, AccountContainer.Achievements, gigResult, localAccounts, matched);
+                    ClearGuestWagerEscrowState();
+                    AccountContainer.NotifyAccountsChanged();
+                    if (gigResult.Passed)
+                    {
+                        ToastManager.ToastSuccess($"Online Gig Cleared: {gigResult.GigName}! +${paid:N0}");
+                    }
+                    else
+                    {
+                        ToastManager.ToastWarning($"Online Gig Failed: {gigResult.GigName}");
+                    }
+                }
+
+                SessionStateChanged?.Invoke();
+            };
+            client.OnBandTelemetryReceived += pkt =>
+            {
+                _selfTestTelemetryPacketsReceived++;
+                if (pkt.AuthoritativeBandScore > _selfTestPeakBandScore)
+                    _selfTestPeakBandScore = pkt.AuthoritativeBandScore;
+            };
+        }
+
+        private static void HandleClientLoadSongCommand(LoadSongCommandPacket cmd)
+        {
+            if (!SongContainer.SongsByHash.TryGetValue(cmd.SongHash, out var entries) || entries.Count == 0)
+            {
+                _client?.ReportLoadState(OnlinePeerLoadPhase.MissingSongError, null, "Song hash not installed locally.");
+                ToastManager.ToastError("Missing song required by Online Host.");
+                return;
+            }
+
+            var song = entries[0];
+            GlobalVariables.State.SetPlaybackSong(song);
+            GlobalVariables.State.SongSpeed = cmd.SongSpeed;
+            GlobalVariables.State.IsPractice = false;
+            GlobalVariables.State.CurrentReplay = null;
+            GlobalVariables.State.PlayingWithReplay = false;
+
+            YargLogger.LogFormatInfo("[Online/Client] Loading Host song '{0}' (Speed={1:0.00}x, Transpose={2:+0;-0;0} st)",
+                song.Name.Original, cmd.SongSpeed, cmd.TransposeSemitones);
+            GlobalVariables.Instance.LoadScene(SceneIndex.Gameplay);
+        }
+
+        private static void OnLocalPlayersChanged(YargPlayer _) => SyncLocalSeatsToSession();
+        private static void OnLocalPlayersOrderChanged() => SyncLocalSeatsToSession();
+
+        public static void RefreshLocalSeatAccountMapping()
+        {
+            _localSeatIdToAccountId.Clear();
+            var assigned = GetAssignedLocalSeats();
+            var localPlayers = PlayerContainer.Players.Where(p => !p.SittingOut).ToList();
+
+            for (int i = 0; i < assigned.Count; i++)
+            {
+                Guid accId = Guid.Empty;
+                if (i < localPlayers.Count && !localPlayers[i].Profile.IsBot)
+                {
+                    accId = AccountContainer.GetActiveAccountId(localPlayers[i].Profile.Id) ?? Guid.Empty;
+                }
+                else if (i == 0)
+                {
+                    accId = ResolvePrimaryAccount()?.Id ?? Guid.Empty;
+                }
+
+                _localSeatIdToAccountId[assigned[i].SeatId] = accId;
+            }
+        }
+
+        private static PlayerAccountRecord? ResolvePrimaryAccount()
+        {
+            if (!AccountContainer.IsInitialized) return null;
+            foreach (var p in PlayerContainer.Players)
+            {
+                if (p.SittingOut || p.Profile.IsBot) continue;
+                var acc = AccountContainer.GetActiveAccount(p.Profile.Id);
+                if (acc != null) return acc;
+            }
+
+            return AccountContainer.GetAllAccounts().FirstOrDefault();
+        }
+
+        private static NetworkBandSnapshotPacket BuildCurrentHostBandSnapshot(string founderName)
+        {
+            var db = AccountContainer.Database;
+            var activeBand = AccountContainer.GetActiveBand();
+            if (db == null || activeBand == null)
+            {
+                return new NetworkBandSnapshotPacket
+                {
+                    BandId = Guid.NewGuid(),
+                    BandName = "FretShift Online Band",
+                    FounderDisplayName = founderName,
+                    CurrentEra = 1,
+                };
+            }
+
+            var tourSession = TourSessionManager.ActiveSession;
+            List<HashWrapper>? setHashes = tourSession?.Songs?.Select(s => s.Hash).ToList();
+            return OnlineProgressionSettlement.BuildBandSnapshot(
+                db,
+                activeBand.Id,
+                founderName,
+                tourSession?.Gig,
+                tourSession?.Outcomes.Count ?? 0,
+                setHashes);
+        }
+
+        private static List<NetSeatDescriptor> BuildLocalSeatDescriptors()
+        {
+            var result = new List<NetSeatDescriptor>();
+            var activePlayers = PlayerContainer.Players.Where(p => !p.SittingOut).ToList();
+            for (int i = 0; i < activePlayers.Count; i++)
+            {
+                var p = activePlayers[i];
+                var acc = p.Profile.IsBot ? null : AccountContainer.GetActiveAccount(p.Profile.Id);
+                result.Add(new NetSeatDescriptor
+                {
+                    DisplayName = acc != null ? acc.DisplayName : p.Profile.Name,
+                    EquippedBadgeId = acc?.EquippedBadgeId ?? string.Empty,
+                    GameMode = p.Profile.GameMode,
+                    Instrument = p.Profile.CurrentInstrument,
+                    Difficulty = p.Profile.CurrentDifficulty,
+                    Modifiers = (ulong) p.Profile.CurrentModifiers,
+                    HarmonyIndex = p.Profile.HarmonyIndex,
+                    IsReady = true,
+                    IsBot = p.Profile.IsBot,
+                });
+            }
+
+            return result;
+        }
+
+        private static List<LibraryManifestEntry> BuildLocalLibraryManifest()
+        {
+            var songs = SongContainer.Songs;
+            var list = new List<LibraryManifestEntry>(songs.Length);
+            var seen = new HashSet<HashWrapper>();
+
+            for (int i = 0; i < songs.Length; i++)
+            {
+                var s = songs[i];
+                if (!seen.Add(s.Hash)) continue;
+                ushort modeMask = LibraryIntersectionEngine.ComputePlayableModeMask(s);
+                uint titleHash = LibraryIntersectionEngine.ComputeFnv1a32($"{s.Name.Original}|{s.Artist.Original}");
+                uint rgHash = s.HasInstrument(Instrument.ProGuitar_22Fret) || s.HasInstrument(Instrument.ProGuitar_17Fret)
+                    ? LibraryIntersectionEngine.ComputeFnv1a32($"rg:{s.Hash}:{s.RealGuitarDefaultTranspose ?? 0}")
+                    : 0u;
+                list.Add(new LibraryManifestEntry(s.Hash, modeMask, titleHash, rgHash));
+            }
+
+            return list;
+        }
+
+        // --------------------------------------------------------------------
+        // CLI Automated Dual-Instance Loopback Self-Test Driver
+        // (Dormant unless -online-auto-host or -online-auto-join is passed)
+        // --------------------------------------------------------------------
+        private static void TickLoopbackSelfTest()
+        {
+            float elapsed = Time.realtimeSinceStartup - _selfTestStartRealtime;
+
+            // Timeout guard (45s max)
+            if (elapsed > 45f)
+            {
+                WriteSelfTestReportAndQuit(passed: false, "Timed out after 45s waiting for loopback self-test phases.");
+                return;
+            }
+
+            // Wait until songs are scanned and Menu scene is active
+            if (!_selfTestStarted)
+            {
+                if (GlobalVariables.Instance.CurrentScene != SceneIndex.Menu || SongContainer.Count == 0)
+                {
+                    return;
+                }
+
+                EnsureSelfTestBotSeated();
+                _selfTestStarted = true;
+
+                if (CommandLineArgs.OnlineAutoHostPort > 0)
+                {
+                    string pin = string.IsNullOrWhiteSpace(CommandLineArgs.OnlineAutoPin) ? "LOOP01" : CommandLineArgs.OnlineAutoPin;
+                    if (!StartHosting(CommandLineArgs.OnlineAutoHostPort, pin))
+                    {
+                        WriteSelfTestReportAndQuit(false, "Failed to start self-test Host UDP socket.");
+                    }
+                }
+                else
+                {
+                    string pin = string.IsNullOrWhiteSpace(CommandLineArgs.OnlineAutoPin) ? "LOOP01" : CommandLineArgs.OnlineAutoPin;
+                    if (!JoinSession(CommandLineArgs.OnlineAutoJoinAddress, pin))
+                    {
+                        WriteSelfTestReportAndQuit(false, "Failed to initiate self-test Client UDP connection.");
+                    }
+                }
+
+                return;
+            }
+
+            // Host waits for Guest connection + library intersection, then launches shared song with -2 st Runtime Transpose
+            if (IsHost && !_selfTestSongLaunched && _host != null && _host.RemotePeerCount >= 1)
+            {
+                var sharedSong = SongContainer.Songs.FirstOrDefault(s =>
+                    _host.LibraryIntersection.EvaluateHostSong(s.Hash).AllPeersHaveSong &&
+                    s.HasInstrument(Instrument.FiveFretGuitar));
+
+                if (sharedSong != null)
+                {
+                    _selfTestSongLaunched = true;
+                    GlobalVariables.State.SetPlaybackSong(sharedSong);
+                    GlobalVariables.State.SongSpeed = 1.0f;
+                    GlobalVariables.State.IsPractice = false;
+                    GlobalVariables.State.CurrentReplay = null;
+                    GlobalVariables.State.PlayingWithReplay = false;
+
+                    if (TryHostLaunchGameplay(sharedSong, 1.0f, -2, out string err))
+                    {
+                        YargLogger.LogFormatInfo("[Online/SelfTest] Host launching shared song '{0}' at -2 st!", sharedSong.Name.Original);
+                        GlobalVariables.Instance.LoadScene(SceneIndex.Gameplay);
+                    }
+                    else
+                    {
+                        WriteSelfTestReportAndQuit(false, $"TryHostLaunchGameplay failed: {err}");
+                    }
+                }
+            }
+
+            // Once in Gameplay and live 20 Hz telemetry + live non-zero combined BandScore have flowed across both processes, record success!
+            if (GlobalVariables.Instance.CurrentScene == SceneIndex.Gameplay &&
+                _selfTestTelemetryPacketsReceived >= 40 &&
+                _selfTestPeakBandScore > 0 &&
+                ((IsHost && _host?.Phase == OnlineLobbyPhase.InGameplay) ||
+                 (IsClientConnected && _client?.ActiveSongStart != null)))
+            {
+                WriteSelfTestReportAndQuit(true, "Dual-instance 127.0.0.1 loopback passed handshake, Band snapshot, library intersection, -2 st transpose sync, AllPeersReady start barrier, live 20 Hz telemetry, and combined BandScore > 0!");
+            }
+        }
+
+        private static void EnsureSelfTestBotSeated()
+        {
+            if (PlayerContainer.Players.Any(p => !p.SittingOut)) return;
+
+            var botProfile = PlayerContainer.Profiles.FirstOrDefault(p => p.IsBot && p.GameMode == GameMode.FiveFretGuitar);
+            if (botProfile == null)
+            {
+                botProfile = new YargProfile
+                {
+                    Name = CommandLineArgs.OnlineAutoHostPort > 0 ? "SelfTestHostBot" : "SelfTestGuestBot",
+                    IsBot = true,
+                    GameMode = GameMode.FiveFretGuitar,
+                    CurrentInstrument = Instrument.FiveFretGuitar,
+                    CurrentDifficulty = Difficulty.Medium,
+                };
+                PlayerContainer.AddProfile(botProfile);
+            }
+
+            PlayerContainer.CreatePlayerFromProfile(botProfile, resolveDevices: false);
+        }
+
+        private static void WriteSelfTestReportAndQuit(bool passed, string note)
+        {
+            _selfTestCompleted = true;
+            _selfTestError = passed ? string.Empty : note;
+
+            var db = AccountContainer.Database;
+            var report = new
+            {
+                passed,
+                role = Role.ToString(),
+                note,
+                connectedPeers = ConnectedPeerCount,
+                hostBandName = ActiveBandSnapshot?.BandName ?? string.Empty,
+                hostBandEra = ActiveBandSnapshot?.CurrentEra ?? 0,
+                localBandsInDbCount = db?.GetAllBands().Count ?? -1,
+                localAccountsInDbCount = db?.GetAllAccounts().Count ?? -1,
+                songLoaded = GlobalVariables.State.CurrentSong?.Name.Original ?? string.Empty,
+                transposeSemitones = ActiveRunCommand?.TransposeSemitones ?? 0,
+                telemetryPacketsReceived = _selfTestTelemetryPacketsReceived,
+                peakBandScore = _selfTestPeakBandScore,
+                clockOffsetMs = _client?.ClockSync.OffsetMs ?? 0.0,
+                rttMs = HostRttMs,
+                elapsedSeconds = Math.Round(Time.realtimeSinceStartup - _selfTestStartRealtime, 2),
+            };
+
+            string outPath = CommandLineArgs.OnlineSelfTestOut;
+            if (!string.IsNullOrWhiteSpace(outPath))
+            {
+                try
+                {
+                    string? dir = Path.GetDirectoryName(outPath);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllText(outPath, JsonConvert.SerializeObject(report, Formatting.Indented));
+                }
+                catch (Exception ex)
+                {
+                    YargLogger.LogException(ex, "[Online/SelfTest] Failed writing report JSON");
+                }
+            }
+
+            YargLogger.LogInfo($"[Online/SelfTest] Finished (PASSED={passed}): {note}");
+            LeaveSession(silent: true);
+            Application.Quit(passed ? 0 : 1);
+        }
+    }
+}

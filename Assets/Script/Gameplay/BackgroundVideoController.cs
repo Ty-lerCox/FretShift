@@ -326,7 +326,8 @@ namespace YARG.Gameplay
             // that leaves the player alone instead of pausing or parking it.
             _heldSeekPending = true;
 
-            if (waitForSeek && SettingsManager.Settings.WaitForSongVideo.Value && !_holdingSongForSeek)
+            if (waitForSeek && SettingsManager.Settings.WaitForSongVideo.Value && !_holdingSongForSeek &&
+                !YARG.Online.OnlineSessionManager.IsOnline)
             {
                 _holdingSongForSeek = true;
                 _gameManager.OverridePause();

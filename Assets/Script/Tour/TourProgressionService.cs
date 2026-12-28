@@ -229,7 +229,7 @@ namespace YARG.Tour
             return true;
         }
 
-        private static List<AchievementDefinition> EvaluateCumulativeAchievements(
+        public static List<AchievementDefinition> EvaluateCumulativeAchievements(
             AccountDatabase db,
             AchievementEngine achievements,
             Guid accountId)
