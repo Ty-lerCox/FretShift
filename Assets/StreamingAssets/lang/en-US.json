@@ -3022,6 +3022,23 @@
                 "Name": "Show Remote Online Highways",
                 "Description": "Render live scrolling highways and vocal pitch tracks for remote bandmates during Online Co-Op (up to 4 instrument lanes plus shared Vocals). Turn off to use compact side telemetry cards instead."
             },
+            "OnlineLiveAudioBroadcast": {
+                "Name": "Online Live Audio Broadcast (Beta)",
+                "Description": "Opt-in 5 ms UDP live audio broadcast of your Real Guitar or Vocal Mic to online bandmates with automatic Performer-Lead timeline staggering. Off by default (Studio Stems Only). Headphones strongly recommended for Vocals."
+            },
+            "OnlineLiveAudioGuitarAmpSim": {
+                "Name": "Live Broadcast Guitar Amp/Cab Tone",
+                "Description": "Applies a lightweight zero-latency tube amp and cabinet tone shaper to your Real Guitar DI cable signal when broadcasting live audio to online bandmates."
+            },
+            "OnlineLiveAudioListenDefault": {
+                "Name": "Online Remote Live Audio Mode",
+                "Description": "How you hear bandmates who broadcast live Real Guitar or Vocals. Off = Studio Stems Only (1-click fallback anytime in Lobby or Pause).",
+                "Dropdown": {
+                    "Off": "Off (Studio Stems Only)",
+                    "Mix50": "Mix 50% (Live + Studio)",
+                    "Live100": "Live 100% (Auto-Duck Studio)"
+                }
+            },
             "ShowPlayerNameWhenStartingSong": {
                 "Name": "Show Player Name When Starting Song",
                 "Description": "If enabled, the player name and instrument icon will appear when the song starts."

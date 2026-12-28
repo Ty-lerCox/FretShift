@@ -285,6 +285,28 @@ namespace YARG.Online.UI
                         YARG.Settings.SettingsManager.SaveSettings();
                         MarkDirty();
                     });
+                bool liveTxHost = YARG.Settings.SettingsManager.Settings.OnlineLiveAudioBroadcast.Value;
+                AddRow("toggle_live_tx_host",
+                    $"BROADCAST LIVE AUDIO: {(liveTxHost ? "ON (5MS)" : "OFF")}",
+                    liveTxHost ? "Streaming Real Guitar / Vocal Mic with Performer-Lead stagger" : "Studio Stems Only (opt-in 5 ms UDP broadcast)",
+                    liveTxHost ? "TX ON" : "OFF",
+                    liveTxHost ? MaterialTokens.EmeraldBright : MaterialTokens.TextMuted,
+                    () =>
+                    {
+                        OnlineSessionManager.ToggleLiveAudioBroadcast();
+                        MarkDirty();
+                    });
+                var listenModeHost = YARG.Settings.SettingsManager.Settings.OnlineLiveAudioListenDefault.Value;
+                AddRow("toggle_live_rx_host",
+                    $"HEAR BAND LIVE AUDIO: {OnlineSessionManager.FormatLiveAudioListenMode(listenModeHost)}",
+                    "1-click fallback to Studio Stems if ping/Wi-Fi degrades",
+                    OnlineSessionManager.FormatLiveAudioListenMode(listenModeHost),
+                    listenModeHost == YARG.Core.Networking.Protocol.LiveAudioListenMode.Off ? MaterialTokens.TextMuted : MaterialTokens.Cyan,
+                    () =>
+                    {
+                        OnlineSessionManager.CycleDefaultLiveAudioListenMode();
+                        MarkDirty();
+                    });
                 AddRow("toggle_pause",
                     $"ALLOW CLIENT PAUSE: {(host.AllowClientPause ? "ON" : "OFF")}",
                     "Trusted friends can pause the band (15s cooldown)",
@@ -323,6 +345,28 @@ namespace YARG.Online.UI
                     {
                         YARG.Settings.SettingsManager.Settings.ShowRemoteHighways.Value = !showRemoteHwGuest;
                         YARG.Settings.SettingsManager.SaveSettings();
+                        MarkDirty();
+                    });
+                bool liveTxGuest = YARG.Settings.SettingsManager.Settings.OnlineLiveAudioBroadcast.Value;
+                AddRow("toggle_live_tx_guest",
+                    $"BROADCAST LIVE AUDIO: {(liveTxGuest ? "ON (5MS)" : "OFF")}",
+                    liveTxGuest ? "Streaming Real Guitar / Vocal Mic with Performer-Lead stagger" : "Studio Stems Only (opt-in 5 ms UDP broadcast)",
+                    liveTxGuest ? "TX ON" : "OFF",
+                    liveTxGuest ? MaterialTokens.EmeraldBright : MaterialTokens.TextMuted,
+                    () =>
+                    {
+                        OnlineSessionManager.ToggleLiveAudioBroadcast();
+                        MarkDirty();
+                    });
+                var listenModeGuest = YARG.Settings.SettingsManager.Settings.OnlineLiveAudioListenDefault.Value;
+                AddRow("toggle_live_rx_guest",
+                    $"HEAR BAND LIVE AUDIO: {OnlineSessionManager.FormatLiveAudioListenMode(listenModeGuest)}",
+                    "1-click fallback to Studio Stems if ping/Wi-Fi degrades",
+                    OnlineSessionManager.FormatLiveAudioListenMode(listenModeGuest),
+                    listenModeGuest == YARG.Core.Networking.Protocol.LiveAudioListenMode.Off ? MaterialTokens.TextMuted : MaterialTokens.Cyan,
+                    () =>
+                    {
+                        OnlineSessionManager.CycleDefaultLiveAudioListenMode();
                         MarkDirty();
                     });
 

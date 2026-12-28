@@ -46,6 +46,9 @@ namespace YARG.Settings
                 nameof(Settings.NoFail),
                 nameof(Settings.ReduceNoteSpeedByDifficulty),
                 nameof(Settings.ShowRemoteHighways),
+                nameof(Settings.OnlineLiveAudioBroadcast),
+                nameof(Settings.OnlineLiveAudioGuitarAmpSim),
+                nameof(Settings.OnlineLiveAudioListenDefault),
 
                 new HeaderMetadata("StatusBar"),
                 nameof(Settings.ShowBattery),

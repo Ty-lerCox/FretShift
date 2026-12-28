@@ -484,6 +484,117 @@ namespace YARG.Online
             return maxRtt;
         }
 
+        // ---- Phase C: Opt-In Live Real-Guitar & Vocal Audio Preferences ----
+
+        private static readonly Dictionary<byte, LiveAudioListenMode> _perSeatListenOverrides = new();
+
+        public static LiveAudioBroadcastFlags GetLocalLiveAudioBroadcastFlags()
+        {
+            if (YARG.Settings.SettingsManager.Settings?.OnlineLiveAudioBroadcast?.Value != true)
+            {
+                return LiveAudioBroadcastFlags.None;
+            }
+
+            var flags = LiveAudioBroadcastFlags.None;
+            foreach (var p in PlayerContainer.Players)
+            {
+                if (p.Profile.IsBot) continue;
+                if (p.Profile.GameMode == GameMode.ProGuitar) flags |= LiveAudioBroadcastFlags.RealGuitar;
+                else if (p.Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals) flags |= LiveAudioBroadcastFlags.Vocals;
+            }
+
+            return flags;
+        }
+
+        public static void SyncLiveAudioBroadcastFlags()
+        {
+            var flags = GetLocalLiveAudioBroadcastFlags();
+            if (IsHost)
+            {
+                _host!.SetHostLiveAudioBroadcast(flags);
+            }
+            else if (IsClientConnected)
+            {
+                _client!.SendPeerActivity(_client.LocalActivity, _client.LocalReady, flags);
+            }
+        }
+
+        public static bool ToggleLiveAudioBroadcast()
+        {
+            var setting = YARG.Settings.SettingsManager.Settings?.OnlineLiveAudioBroadcast;
+            if (setting == null) return false;
+
+            setting.Value = !setting.Value;
+            YARG.Settings.SettingsManager.SaveSettings();
+            SyncLiveAudioBroadcastFlags();
+
+            if (setting.Value)
+            {
+                bool hasVocal = PlayerContainer.Players.Any(p => !p.Profile.IsBot && p.Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals);
+                if (hasVocal)
+                {
+                    ToastManager.ToastInformation("Live Audio Broadcast ON (5 ms UDP). Headphones recommended for Vocals to prevent backing-track echo.");
+                }
+                else
+                {
+                    ToastManager.ToastSuccess("Live Audio Broadcast ON (5 ms UDP + Performer-Lead stagger).");
+                }
+            }
+            else
+            {
+                ToastManager.ToastInformation("Live Audio Broadcast OFF (Studio Stems Only).");
+            }
+
+            SessionStateChanged?.Invoke();
+            return setting.Value;
+        }
+
+        public static LiveAudioListenMode GetRemoteSeatListenMode(byte seatId)
+        {
+            if (_perSeatListenOverrides.TryGetValue(seatId, out var mode))
+            {
+                return mode;
+            }
+
+            return YARG.Settings.SettingsManager.Settings?.OnlineLiveAudioListenDefault?.Value
+                ?? LiveAudioListenMode.Off;
+        }
+
+        public static void SetRemoteSeatListenMode(byte seatId, LiveAudioListenMode mode)
+        {
+            _perSeatListenOverrides[seatId] = mode;
+            SessionStateChanged?.Invoke();
+        }
+
+        public static LiveAudioListenMode CycleDefaultLiveAudioListenMode()
+        {
+            var setting = YARG.Settings.SettingsManager.Settings?.OnlineLiveAudioListenDefault;
+            var current = setting?.Value ?? LiveAudioListenMode.Off;
+            var next = current switch
+            {
+                LiveAudioListenMode.Off => LiveAudioListenMode.Mix50,
+                LiveAudioListenMode.Mix50 => LiveAudioListenMode.Live100,
+                _ => LiveAudioListenMode.Off,
+            };
+
+            if (setting != null)
+            {
+                setting.Value = next;
+                YARG.Settings.SettingsManager.SaveSettings();
+            }
+
+            _perSeatListenOverrides.Clear();
+            SessionStateChanged?.Invoke();
+            return next;
+        }
+
+        public static string FormatLiveAudioListenMode(LiveAudioListenMode mode) => mode switch
+        {
+            LiveAudioListenMode.Mix50 => "MIX 50%",
+            LiveAudioListenMode.Live100 => "LIVE 100%",
+            _ => "OFF (STUDIO)",
+        };
+
         public static List<NetSeatDescriptor> GetAllSeats()
         {
             if (IsHost) return _host!.GetAllSeatsSnapshot();

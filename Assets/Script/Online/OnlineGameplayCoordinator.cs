@@ -32,6 +32,7 @@ namespace YARG.Online
 
         private GameManager _gameManager = null!;
         private RemoteBandmatesHud? _hud;
+        private OnlineLiveAudioBridge? _liveAudioBridge;
 
         private readonly List<(byte SeatId, BasePlayer Player)> _localSeatBindings = new();
         private readonly List<(BasePlayer Player, Action<GameInput> Handler)> _localInputHandlers = new();
@@ -74,6 +75,15 @@ namespace YARG.Online
 
             BindLocalAndRemoteSeats();
             RegisterRemoteStemsAndEngineOnlineState();
+            OnlineSessionManager.SyncLiveAudioBroadcastFlags();
+
+            _liveAudioBridge = new OnlineLiveAudioBridge();
+            _liveAudioBridge.Initialize(
+                () => _gameManager != null ? _gameManager.InputTime : 0.0,
+                _localSeatBindings,
+                _remoteSeatsById,
+                OnlineSessionManager.GetLocalLiveAudioBroadcastFlags());
+
             SubscribeNetworkEvents();
             OnlineSessionManager.SetLocalActivity(OnlinePeerActivity.InGameplay);
 
@@ -99,6 +109,9 @@ namespace YARG.Online
         private void OnDestroy()
         {
             UnsubscribeNetworkEvents();
+            _liveAudioBridge?.Dispose();
+            _liveAudioBridge = null;
+
             for (int i = 0; i < _localInputHandlers.Count; i++)
             {
                 var (bp, handler) = _localInputHandlers[i];
@@ -203,6 +216,18 @@ namespace YARG.Online
             }
 
             CheckAndSendLocalCriticalEvents();
+
+            _liveAudioBridge?.TickMainThread(frame =>
+            {
+                if (OnlineSessionManager.IsHost)
+                {
+                    OnlineSessionManager.Host?.SubmitHostLiveAudioFrame(frame);
+                }
+                else if (OnlineSessionManager.IsClientConnected)
+                {
+                    OnlineSessionManager.Client?.SendLocalLiveAudioFrame(frame);
+                }
+            });
 
             if (Time.unscaledTime >= _nextInputBatchSendTime)
             {
@@ -471,6 +496,20 @@ namespace YARG.Online
             }
         }
 
+        private void OnRemoteLiveAudioFrameReceived(LiveAudioFramePacket frame)
+        {
+            _liveAudioBridge?.IngestRemoteFrame(frame);
+        }
+
+        public void ApplyLiveAudioListenModeToAllRemoteSeats(LiveAudioListenMode mode)
+        {
+            if (_liveAudioBridge == null) return;
+            foreach (var seatId in _remoteSeatsById.Keys)
+            {
+                _liveAudioBridge.SetRemoteSeatListenMode(seatId, mode);
+            }
+        }
+
         private void HandleLobbyStateChangedDuringGameplay(LobbyStatePacket lobby)
         {
             if (lobby == null || _remoteSeatsById.Count == 0) return;
@@ -524,6 +563,7 @@ namespace YARG.Online
                 }
 
                 _remoteInputReassemblers.Remove(seatId);
+                _liveAudioBridge?.RemoveRemoteSeat(seatId);
                 _hud?.RemoveCard(seatId);
             }
         }
@@ -732,6 +772,7 @@ namespace YARG.Online
                 OnlineSessionManager.Host.OnAuthoritativeSongStart += OnHostSongStart;
                 OnlineSessionManager.Host.OnTelemetryUpdated += OnBandTelemetryReceived;
                 OnlineSessionManager.Host.OnRemoteInputBatchReceived += OnRemoteInputBatchReceived;
+                OnlineSessionManager.Host.OnRemoteLiveAudioFrameReceived += OnRemoteLiveAudioFrameReceived;
                 OnlineSessionManager.Host.OnCriticalEvent += OnCriticalEventReceived;
                 OnlineSessionManager.Host.OnPauseStateChanged += OnPauseStateReceived;
                 OnlineSessionManager.Host.OnLobbyStateChanged += HandleLobbyStateChangedDuringGameplay;
@@ -742,6 +783,7 @@ namespace YARG.Online
                 OnlineSessionManager.Client.OnSongStartScheduled += OnClientSongStart;
                 OnlineSessionManager.Client.OnBandTelemetryReceived += OnBandTelemetryReceived;
                 OnlineSessionManager.Client.OnRemoteInputBatchReceived += OnRemoteInputBatchReceived;
+                OnlineSessionManager.Client.OnRemoteLiveAudioFrameReceived += OnRemoteLiveAudioFrameReceived;
                 OnlineSessionManager.Client.OnCriticalEventReceived += OnCriticalEventReceived;
                 OnlineSessionManager.Client.OnPauseStateReceived += OnPauseStateReceived;
                 OnlineSessionManager.Client.OnLobbyStateReceived += HandleLobbyStateChangedDuringGameplay;
@@ -755,6 +797,7 @@ namespace YARG.Online
                 OnlineSessionManager.Host.OnAuthoritativeSongStart -= OnHostSongStart;
                 OnlineSessionManager.Host.OnTelemetryUpdated -= OnBandTelemetryReceived;
                 OnlineSessionManager.Host.OnRemoteInputBatchReceived -= OnRemoteInputBatchReceived;
+                OnlineSessionManager.Host.OnRemoteLiveAudioFrameReceived -= OnRemoteLiveAudioFrameReceived;
                 OnlineSessionManager.Host.OnCriticalEvent -= OnCriticalEventReceived;
                 OnlineSessionManager.Host.OnPauseStateChanged -= OnPauseStateReceived;
                 OnlineSessionManager.Host.OnLobbyStateChanged -= HandleLobbyStateChangedDuringGameplay;
@@ -765,6 +808,7 @@ namespace YARG.Online
                 OnlineSessionManager.Client.OnSongStartScheduled -= OnClientSongStart;
                 OnlineSessionManager.Client.OnBandTelemetryReceived -= OnBandTelemetryReceived;
                 OnlineSessionManager.Client.OnRemoteInputBatchReceived -= OnRemoteInputBatchReceived;
+                OnlineSessionManager.Client.OnRemoteLiveAudioFrameReceived -= OnRemoteLiveAudioFrameReceived;
                 OnlineSessionManager.Client.OnCriticalEventReceived -= OnCriticalEventReceived;
                 OnlineSessionManager.Client.OnPauseStateReceived -= OnPauseStateReceived;
                 OnlineSessionManager.Client.OnLobbyStateReceived -= HandleLobbyStateChangedDuringGameplay;

@@ -65,6 +65,11 @@ namespace YARG.Audio.BASS
         // Silence and a worker which has not started yet are both healthy.
         public bool HasFailed => _workerExited && !_stopRequested;
 
+        /// <summary>
+        /// Phase C opt-in raw mono mic audio tap (samples, count, sampleRate). Null when broadcast is OFF.
+        /// </summary>
+        public Action<float[], int, int>? RawSamplesTap;
+
         public BassMicAnalyzer(IBassMicSampleSource source, Func<bool> isOutputRecording, Func<double> getInputTime)
         {
             _source = source;
@@ -201,6 +206,7 @@ namespace YARG.Audio.BASS
                 }
                 else
                 {
+                    RawSamplesTap?.Invoke(_readBuffer, samplesRead, _source.SampleRate);
                     AssembleFrames(_readBuffer, samplesRead, readTime, backlogBytes);
                 }
 

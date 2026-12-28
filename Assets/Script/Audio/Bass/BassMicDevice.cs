@@ -18,6 +18,30 @@ namespace YARG.Audio.BASS
         private readonly object          _lifecycleLock = new();
         private          bool                 _disposed;
         private          bool                 _analyzerAvailable;
+        private          Action<float[], int, int>? _rawAudioTap;
+
+        /// <summary>
+        /// Phase C opt-in raw mono mic sample tap (samples, count, sampleRate) for 5 ms live vocal broadcast.
+        /// </summary>
+        public event Action<float[], int, int>? OnRawAudioBlock
+        {
+            add
+            {
+                lock (_lifecycleLock)
+                {
+                    _rawAudioTap += value;
+                    if (_analyzer != null) _analyzer.RawSamplesTap = _rawAudioTap;
+                }
+            }
+            remove
+            {
+                lock (_lifecycleLock)
+                {
+                    _rawAudioTap -= value;
+                    if (_analyzer != null) _analyzer.RawSamplesTap = _rawAudioTap;
+                }
+            }
+        }
 
         internal BassMicDevice(IBassMicSource source, InputDeviceInfo input) : base(source.DisplayName)
         {
@@ -96,7 +120,10 @@ namespace YARG.Audio.BASS
         public bool ResetRawToLive() => _source.ResetToLive();
 
         private BassMicAnalyzer CreateAnalyzer() =>
-            new(_source, () => IsRecordingOutput, () => InputManager.CurrentInputTime);
+            new(_source, () => IsRecordingOutput, () => InputManager.CurrentInputTime)
+            {
+                RawSamplesTap = _rawAudioTap,
+            };
 
         private void RecreateAnalyzer()
         {

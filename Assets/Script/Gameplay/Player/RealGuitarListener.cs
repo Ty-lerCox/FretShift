@@ -47,6 +47,12 @@ namespace YARG.Gameplay.Player
         private bool _exclusive;
         private readonly RealGuitarInputs.Choice _choice;
 
+        /// <summary>
+        /// Phase C opt-in audio tap delivering concert-key mono float blocks (samples, count, sampleRate)
+        /// during active gameplay. Null when live audio broadcast is OFF (zero overhead).
+        /// </summary>
+        public event Action<float[], int, int>? OnAudioBlockForBroadcast;
+
         // ASIO opened for input only, by this listener
         private volatile int _asioDevice = -1;
         private AsioProcedure? _asioProc;
@@ -691,17 +697,24 @@ namespace YARG.Gameplay.Player
                 // Monitor audio: during tuning always play RAW unshifted guitar so tuning matches the strings;
                 // during gameplay with a non-zero monitor shift, run BassPitchShiftDsp on monitor output ONLY
                 // while _detector continues receiving RAW unshifted _mono (0 ms extra detection latency!).
+                var broadcastTap = OnAudioBlockForBroadcast;
+                bool wantBroadcast = !_tuning && _active && broadcastTap != null;
                 float[] monitorBuffer = _mono;
                 int monitorFrames = frames;
                 bool wantMonitor = _hearGuitar || _tuning;
-                bool wantShift = !_tuning && _hearGuitar && _monitorPitchShiftSemitones != 0;
-                if (wantMonitor && wantShift)
+                bool wantShift = !_tuning && (_hearGuitar || wantBroadcast) && _monitorPitchShiftSemitones != 0;
+                if ((wantMonitor || wantBroadcast) && wantShift)
                 {
                     monitorFrames = ProcessMonitorPitchShift(frames, out monitorBuffer);
                 }
                 else if (_wasShiftActive)
                 {
                     _wasShiftActive = false;
+                }
+
+                if (wantBroadcast && monitorFrames > 0)
+                {
+                    broadcastTap!.Invoke(monitorBuffer, monitorFrames, _sampleRate);
                 }
 
                 var guitarMonitor = _guitarMonitor;

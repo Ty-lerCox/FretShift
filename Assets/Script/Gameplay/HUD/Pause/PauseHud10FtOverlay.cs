@@ -242,11 +242,18 @@ namespace YARG.Gameplay.HUD
                             : "QUIT TO MENU";
 
             int prevIdx = _pauseSpine.FocusedIndex;
+            var liveRxMode = SettingsManager.Settings.OnlineLiveAudioListenDefault.Value;
+            string liveRxLabel = YARG.Online.OnlineSessionManager.FormatLiveAudioListenMode(liveRxMode);
+            Color liveRxColor = liveRxMode == YARG.Core.Networking.Protocol.LiveAudioListenMode.Off
+                ? MaterialTokens.TextSecondary
+                : MaterialTokens.Cyan;
+
             if (isOnlineClient)
             {
                 _pauseSpine.Bind(new[]
                 {
                     new SpineRowProps { Id = "resume", Title = "WAITING FOR HOST TO RESUME", Subtitle = "Only the Online Host can unpause the band", RightCueText = "HOST", FocusedRightCueText = "LOCKED", RightCueColor = MaterialTokens.TextMuted },
+                    new SpineRowProps { Id = "live_audio_rx", Title = $"LIVE AUDIO: {liveRxLabel}", Subtitle = "1-click switch between Studio Stems, Mix 50%, or Live 100%", RightCueText = liveRxLabel, FocusedRightCueText = "CYCLE", RightCueColor = liveRxColor },
                     new SpineRowProps { Id = "quick_settings", Title = "QUICK AUDIO & OFFSET", RightCueText = $"{audioCal:+#;-#;0} MS", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary },
                     new SpineRowProps { Id = "quit", Title = quitTitle, RightCueText = "EXIT", FocusedRightCueText = "CONFIRM", RightCueColor = MaterialTokens.CrimsonSoft },
                 });
@@ -256,6 +263,7 @@ namespace YARG.Gameplay.HUD
                 _pauseSpine.Bind(new[]
                 {
                     new SpineRowProps { Id = "resume", Title = "RESUME BAND", RightCueText = "[GREEN]", FocusedRightCueText = "[GREEN]", RightCueColor = MaterialTokens.Cyan },
+                    new SpineRowProps { Id = "live_audio_rx", Title = $"LIVE AUDIO: {liveRxLabel}", Subtitle = "1-click switch between Studio Stems, Mix 50%, or Live 100%", RightCueText = liveRxLabel, FocusedRightCueText = "CYCLE", RightCueColor = liveRxColor },
                     new SpineRowProps { Id = "quick_settings", Title = "QUICK AUDIO & OFFSET", RightCueText = $"{audioCal:+#;-#;0} MS", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary },
                     new SpineRowProps { Id = "restart", Title = "RESTART BAND SONG", RightCueText = "[YELLOW]", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary },
                     new SpineRowProps { Id = "quit", Title = quitTitle, RightCueText = "EXIT", FocusedRightCueText = "CONFIRM", RightCueColor = MaterialTokens.CrimsonSoft },
@@ -318,6 +326,14 @@ namespace YARG.Gameplay.HUD
                 case "resume":
                     Manager?.PopAllMenusWithResume();
                     break;
+                case "live_audio_rx":
+                {
+                    var next = YARG.Online.OnlineSessionManager.CycleDefaultLiveAudioListenMode();
+                    GameplayManager?.OnlineCoordinator?.ApplyLiveAudioListenModeToAllRemoteSeats(next);
+                    YARG.Menu.Persistent.ToastManager.ToastInformation($"Online Live Audio: {YARG.Online.OnlineSessionManager.FormatLiveAudioListenMode(next)}");
+                    RefreshScreen();
+                    break;
+                }
                 case "quick_settings":
                     Manager?.PushMenu(PauseMenuManager.Menu.QuickSettings);
                     break;
