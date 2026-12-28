@@ -669,6 +669,19 @@ namespace YARG.Menu.Overshell
             PublishCardsChanged();
         }
 
+        public void RefreshAccount(Card source)
+        {
+            foreach (var card in Seating.CardsInSeatOrder)
+            {
+                if (card != source && !card.IsJoining)
+                {
+                    card.Refresh();
+                }
+            }
+
+            PublishCardsChanged();
+        }
+
         public Card LeaderFor(Card card) => FirstSingerBefore(card) ?? card;
 
         public VocalChartInfo VocalChartFor(Card card)

@@ -1,0 +1,178 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace YARG.Accounts
+{
+    /// <summary>
+    /// Pure C# song-completion progression pipeline: records completions per account,
+    /// awards difficulty/star-scaled currency, and evaluates multi-pass achievement unlocks.
+    /// Free of Unity dependencies so it can be exercised directly by headless unit tests.
+    /// </summary>
+    public static class AccountProgressionService
+    {
+        private const int MAX_ACHIEVEMENT_PASSES = 3;
+
+        public static List<AccountRunRewards> ProcessSongCompletion(
+            AccountDatabase db,
+            AchievementEngine engine,
+            AccountSongRunContext run)
+        {
+            var results = new List<AccountRunRewards>();
+            if (db == null || engine == null || run == null || run.Seats.Count == 0)
+            {
+                return results;
+            }
+
+            if (run.SongSpeed < 1.0f)
+            {
+                return results;
+            }
+
+            if (run.RunId == Guid.Empty)
+            {
+                run.RunId = Guid.NewGuid();
+            }
+
+            var seatsByAccount = run.Seats
+                .Where(s => s.AccountId != Guid.Empty && s.IsScoreValid)
+                .GroupBy(s => s.AccountId)
+                .ToList();
+
+            if (seatsByAccount.Count == 0)
+            {
+                return results;
+            }
+
+            var now = DateTime.UtcNow;
+            string songTitle = string.IsNullOrWhiteSpace(run.SongName) ? "Song" : run.SongName;
+            bool anyRunSeatHasRevives = run.Seats.Any(s => s.StarPowerRevives > 0);
+
+            foreach (var group in seatsByAccount)
+            {
+                Guid accountId = group.Key;
+                var account = db.GetAccount(accountId);
+                if (account == null)
+                {
+                    continue;
+                }
+
+                var seats = group.ToList();
+                string songHash = run.SongHash ?? string.Empty;
+                int priorBestStars = db.GetBestStarsForSong(accountId, songHash);
+
+                var payoutInputs = new List<SeatPayoutInput>(seats.Count);
+                foreach (var seat in seats)
+                {
+                    payoutInputs.Add(new SeatPayoutInput(
+                        seat.Instrument,
+                        seat.GameMode,
+                        seat.Difficulty,
+                        seat.Stars,
+                        seat.IsFc));
+                }
+
+                long songPayout = CurrencyPayoutCalculator.ComputeSongPayout(
+                    payoutInputs,
+                    run.HumanBandSize,
+                    priorBestStars,
+                    run.SongSpeed);
+
+                bool dualWielding = seats.Count >= 2;
+                for (int i = 0; i < seats.Count; i++)
+                {
+                    var seat = seats[i];
+                    int recordedRevives = anyRunSeatHasRevives
+                        ? Math.Max(0, seat.StarPowerRevives)
+                        : (i == 0 ? Math.Max(0, run.BandRevives) : 0);
+                    db.RecordSongCompletion(new AccountSongCompletionRecord
+                    {
+                        AccountId = accountId,
+                        RunId = run.RunId,
+                        SongHash = run.SongHash ?? string.Empty,
+                        SongName = songTitle,
+                        Instrument = (int) seat.Instrument,
+                        GameMode = (int) seat.GameMode,
+                        Difficulty = (int) seat.Difficulty,
+                        Score = seat.Score,
+                        BandScore = run.BandScore,
+                        Stars = Math.Clamp(seat.Stars, 0, 6),
+                        BandStars = Math.Clamp(run.BandStars, 0, 6),
+                        Percent = seat.Percent,
+                        MaxCombo = seat.MaxCombo,
+                        IsFc = seat.IsFc,
+                        HumanBandSize = run.HumanBandSize,
+                        DualWielding = dualWielding,
+                        BandRevives = recordedRevives,
+                        SetlistSongsCompleted = Math.Max(0, run.SetlistSongsCompleted),
+                        CompletedAt = now,
+                    });
+                }
+
+                long balance = account.CurrencyBalance;
+                long creditedSongPayout = 0;
+                if (songPayout > 0 && db.TryApplyCurrencyDelta(
+                    accountId,
+                    songPayout,
+                    "SongCompletion",
+                    run.RunId.ToString(),
+                    $"Completed {songTitle}",
+                    out long postSongBalance))
+                {
+                    creditedSongPayout = songPayout;
+                    balance = postSongBalance;
+                }
+
+                var rewards = new AccountRunRewards
+                {
+                    AccountId = accountId,
+                    AccountName = account.DisplayName,
+                    SongCurrencyEarned = creditedSongPayout,
+                    NewBalance = balance,
+                };
+
+                // Re-evaluate up to MAX_ACHIEVEMENT_PASSES times so currency awarded by an achievement
+                // immediately triggers LifetimeCurrency achievements like Making Bank.
+                for (int pass = 0; pass < MAX_ACHIEVEMENT_PASSES; pass++)
+                {
+                    var stats = db.ComputeAggregateStats(accountId);
+                    var alreadyUnlocked = db.GetUnlockedAchievements(accountId).Keys.ToList();
+                    var newlySatisfied = engine.EvaluateNewUnlocks(stats, run, seats, alreadyUnlocked);
+
+                    if (newlySatisfied.Count == 0)
+                    {
+                        break;
+                    }
+
+                    bool anyUnlockedThisPass = false;
+                    foreach (var def in newlySatisfied)
+                    {
+                        if (db.TryUnlockAchievement(
+                            accountId,
+                            def.Id,
+                            def.Name,
+                            def.RewardCurrency,
+                            out long postAchBalance))
+                        {
+                            anyUnlockedThisPass = true;
+                            balance = postAchBalance;
+                            rewards.AchievementCurrencyEarned += def.RewardCurrency;
+                            rewards.NewlyUnlocked.Add(def);
+                        }
+                    }
+
+                    if (!anyUnlockedThisPass)
+                    {
+                        break;
+                    }
+                }
+
+                rewards.NewBalance = balance;
+                results.Add(rewards);
+            }
+
+            return results;
+        }
+    }
+}

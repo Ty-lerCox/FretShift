@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using UnityEngine;
+using YARG.Accounts;
 using YARG.Core;
 using YARG.Core.Audio;
 using YARG.Core.Chart;
@@ -71,6 +72,9 @@ namespace YARG.Menu.Overshell
                     break;
                 case ScreenId.KeyShift:
                     BuildKeyShiftPicker(card, rows);
+                    break;
+                case ScreenId.Account:
+                    BuildAccountPicker(card, rows);
                     break;
                 case ScreenId.Instrument:
                     if (!BuildInstrumentPicker(card, rows) && card.IsAtHome)
@@ -367,6 +371,8 @@ namespace YARG.Menu.Overshell
                     enabled: !card.IsReady && card.Options.Difficulties.Count > 0);
             }
 
+            AddAccountRow(card, rows, enabled: !card.IsReady);
+
             var currentSong = _band.Songs?.CurrentSong;
             if (currentSong != null)
             {
@@ -614,6 +620,91 @@ namespace YARG.Menu.Overshell
                     wrapIfLong: true,
                     allowTinyText: true));
             }
+
+            AddDoneRow(rows);
+        }
+
+        private void AddAccountRow(Card card, List<ShownRow> rows, bool enabled)
+        {
+            var profile = card.Player.Profile;
+            if (profile.IsBot || card.Player.IsReplay || !AccountContainer.IsInitialized)
+            {
+                return;
+            }
+
+            var activeAccount = AccountContainer.GetActiveAccount(profile.Id);
+            string body = activeAccount != null
+                ? $"{activeAccount.DisplayName} (${activeAccount.CurrencyBalance:N0})"
+                : _game.Text("Menu.DifficultySelect.AccountGuest");
+            if (AccountContainer.HasSessionOverride(profile.Id))
+            {
+                body += " *";
+            }
+
+            AddScreenRow(
+                rows: rows,
+                header: _game.Text("Menu.DifficultySelect.Account"),
+                body: body,
+                screen: ScreenId.Account,
+                enabled: enabled,
+                height: CardView.TWO_LINE_ROW_HEIGHT);
+        }
+
+        private void BuildAccountPicker(Card card, List<ShownRow> rows)
+        {
+            var profile = card.Player.Profile;
+            Guid? activeId = AccountContainer.GetActiveAccountId(profile.Id);
+            var activeAccount = activeId.HasValue ? AccountContainer.GetAccount(activeId.Value) : null;
+            int totalAchievements = AccountContainer.TotalAchievementsCount;
+
+            foreach (var account in AccountContainer.GetAllAccounts())
+            {
+                int unlocked = AccountContainer.GetUnlockedCount(account.Id);
+                string label = $"{account.DisplayName} (${account.CurrencyBalance:N0} | {unlocked}/{totalAchievements})";
+                rows.Add(ShownRow.Button(
+                    key: new RowKey(RowId.Option, account.Id),
+                    body: label,
+                    pick: RowPick.ChooseAccount(account.Id),
+                    isCurrent: activeId == account.Id,
+                    isDefault: activeId == account.Id,
+                    wrapIfLong: true,
+                    allowTinyText: true));
+            }
+
+            rows.Add(ShownRow.Button(
+                key: new RowKey(RowId.Option, Guid.Empty),
+                body: _game.Text("Menu.DifficultySelect.AccountGuest"),
+                pick: RowPick.ChooseAccount(null),
+                isCurrent: !activeId.HasValue,
+                isDefault: !activeId.HasValue));
+
+            if (AccountContainer.HasSessionOverride(profile.Id))
+            {
+                rows.Add(ShownRow.Button(
+                    key: new RowKey(RowId.Option, AccountActionKind.SaveAsDefault),
+                    body: _game.Text("Menu.DifficultySelect.AccountSetDefault", new object[] { profile.Name }),
+                    pick: RowPick.RunAccountAction(AccountActionKind.SaveAsDefault),
+                    wrapIfLong: true,
+                    allowTinyText: true));
+            }
+
+            if (activeAccount != null)
+            {
+                rows.Add(ShownRow.Button(
+                    key: new RowKey(RowId.Option, AccountActionKind.ViewAchievements),
+                    body: _game.Text("Menu.DifficultySelect.AccountAchievements"),
+                    pick: RowPick.RunAccountAction(AccountActionKind.ViewAchievements)));
+
+                rows.Add(ShownRow.Button(
+                    key: new RowKey(RowId.Option, AccountActionKind.RenameCurrent),
+                    body: _game.Text("Menu.DifficultySelect.AccountRename"),
+                    pick: RowPick.RunAccountAction(AccountActionKind.RenameCurrent)));
+            }
+
+            rows.Add(ShownRow.Button(
+                key: new RowKey(RowId.Option, AccountActionKind.CreateNew),
+                body: _game.Text("Menu.DifficultySelect.AccountNew"),
+                pick: RowPick.RunAccountAction(AccountActionKind.CreateNew)));
 
             AddDoneRow(rows);
         }
@@ -878,6 +969,7 @@ namespace YARG.Menu.Overshell
 
             if (!card.Player.IsReplay)
             {
+                AddAccountRow(card, rows, enabled: true);
                 rows.Add(ScreenLinkRow(
                     body: _game.Text("Menu.DifficultySelect.Band.ChangeProfile"),
                     screen: ScreenId.ProfilePicker));

@@ -1,0 +1,390 @@
+{
+  "Version": 1,
+  "Achievements": [
+    {
+      "Id": "first_gig",
+      "Name": "First Gig",
+      "Description": "Complete your first song on a Player Account.",
+      "Category": "Milestones",
+      "RewardCurrency": 150,
+      "RuleType": "SongsCompleted",
+      "TargetValue": 1
+    },
+    {
+      "Id": "warming_up",
+      "Name": "Warming Up",
+      "Description": "Complete 10 songs on this account.",
+      "Category": "Milestones",
+      "RewardCurrency": 400,
+      "RuleType": "SongsCompleted",
+      "TargetValue": 10
+    },
+    {
+      "Id": "road_warrior",
+      "Name": "Road Warrior",
+      "Description": "Complete 50 songs on this account.",
+      "Category": "Milestones",
+      "RewardCurrency": 1500,
+      "RuleType": "SongsCompleted",
+      "TargetValue": 50
+    },
+    {
+      "Id": "century_club",
+      "Name": "Century Club",
+      "Description": "Complete 100 songs on this account.",
+      "Category": "Milestones",
+      "RewardCurrency": 3000,
+      "RuleType": "SongsCompleted",
+      "TargetValue": 100
+    },
+    {
+      "Id": "diverse_setlist",
+      "Name": "Deep Catalog",
+      "Description": "Complete 25 different songs on this account.",
+      "Category": "Milestones",
+      "RewardCurrency": 1000,
+      "RuleType": "UniqueSongsCompleted",
+      "TargetValue": 25
+    },
+    {
+      "Id": "star_collector",
+      "Name": "Star Collector",
+      "Description": "Accumulate 50 total best stars across songs.",
+      "Category": "Milestones",
+      "RewardCurrency": 500,
+      "RuleType": "TotalStars",
+      "TargetValue": 50
+    },
+    {
+      "Id": "constellation",
+      "Name": "Constellation",
+      "Description": "Accumulate 250 total best stars across songs.",
+      "Category": "Milestones",
+      "RewardCurrency": 2000,
+      "RuleType": "TotalStars",
+      "TargetValue": 250
+    },
+    {
+      "Id": "supernova",
+      "Name": "Supernova",
+      "Description": "Accumulate 500 total best stars across songs.",
+      "Category": "Milestones",
+      "RewardCurrency": 4000,
+      "RuleType": "TotalStars",
+      "TargetValue": 500
+    },
+    {
+      "Id": "setlist_survivor",
+      "Name": "Setlist Survivor",
+      "Description": "Complete 3 songs in a single Setlist / Play a Show session.",
+      "Category": "Milestones",
+      "RewardCurrency": 600,
+      "RuleType": "SetlistLength",
+      "TargetValue": 3
+    },
+    {
+      "Id": "marathon_set",
+      "Name": "Marathon Set",
+      "Description": "Complete 5 songs in a single Setlist / Play a Show session.",
+      "Category": "Milestones",
+      "RewardCurrency": 1200,
+      "RuleType": "SetlistLength",
+      "TargetValue": 5
+    },
+    {
+      "Id": "flawless_fretwork",
+      "Name": "Flawless Fretwork",
+      "Description": "Score a 100% Full Combo on Guitar on Expert.",
+      "Category": "Instrument Mastery",
+      "RewardCurrency": 1000,
+      "RuleType": "SingleRunPerformance",
+      "InstrumentFilter": "Guitar",
+      "MinDifficulty": "Expert",
+      "RequireFc": true
+    },
+    {
+      "Id": "flawless_groove",
+      "Name": "Flawless Groove",
+      "Description": "Score a 100% Full Combo on Bass on Expert.",
+      "Category": "Instrument Mastery",
+      "RewardCurrency": 1000,
+      "RuleType": "SingleRunPerformance",
+      "InstrumentFilter": "Bass",
+      "MinDifficulty": "Expert",
+      "RequireFc": true
+    },
+    {
+      "Id": "flawless_drumming",
+      "Name": "Flawless Drumming",
+      "Description": "Score a 100% Full Combo on Drums on Expert.",
+      "Category": "Instrument Mastery",
+      "RewardCurrency": 1250,
+      "RuleType": "SingleRunPerformance",
+      "InstrumentFilter": "Drums",
+      "MinDifficulty": "Expert",
+      "RequireFc": true
+    },
+    {
+      "Id": "flawless_singing",
+      "Name": "Flawless Singing",
+      "Description": "Score a 100% Full Combo on Vocals on Expert.",
+      "Category": "Instrument Mastery",
+      "RewardCurrency": 1000,
+      "RuleType": "SingleRunPerformance",
+      "InstrumentFilter": "Vocals",
+      "MinDifficulty": "Expert",
+      "RequireFc": true
+    },
+    {
+      "Id": "flawless_keys",
+      "Name": "Ivory Virtuoso",
+      "Description": "Score a 100% Full Combo on Keys or Pro Keys on Expert.",
+      "Category": "Instrument Mastery",
+      "RewardCurrency": 1000,
+      "RuleType": "SingleRunPerformance",
+      "InstrumentFilter": "Keys",
+      "MinDifficulty": "Expert",
+      "RequireFc": true
+    },
+    {
+      "Id": "real_deal",
+      "Name": "The Real Deal",
+      "Description": "Earn 5 Stars on any song using Real Guitar or Real Bass.",
+      "Category": "Real Guitar",
+      "RewardCurrency": 600,
+      "RuleType": "SingleRunPerformance",
+      "InstrumentFilter": "RealGuitar",
+      "MinStars": 5
+    },
+    {
+      "Id": "real_guitar_expert",
+      "Name": "Axe Master",
+      "Description": "Earn 5 Stars on Real Guitar or Real Bass on Hard or Expert.",
+      "Category": "Real Guitar",
+      "RewardCurrency": 1200,
+      "RuleType": "SingleRunPerformance",
+      "InstrumentFilter": "RealGuitar",
+      "MinDifficulty": "Hard",
+      "MinStars": 5
+    },
+    {
+      "Id": "real_guitar_fc",
+      "Name": "Real Virtuoso",
+      "Description": "Score a 100% Full Combo on Real Guitar or Real Bass.",
+      "Category": "Real Guitar",
+      "RewardCurrency": 2000,
+      "RuleType": "SingleRunPerformance",
+      "InstrumentFilter": "RealGuitar",
+      "RequireFc": true
+    },
+    {
+      "Id": "perfectionist",
+      "Name": "Perfectionist",
+      "Description": "Score a 100% Full Combo on any song and difficulty.",
+      "Category": "Performance",
+      "RewardCurrency": 400,
+      "RuleType": "FcSongs",
+      "TargetValue": 1
+    },
+    {
+      "Id": "ten_fcs",
+      "Name": "Untouchable",
+      "Description": "Score a 100% Full Combo on 10 different songs.",
+      "Category": "Performance",
+      "RewardCurrency": 2000,
+      "RuleType": "FcSongs",
+      "TargetValue": 10
+    },
+    {
+      "Id": "solid_gold_baby",
+      "Name": "Solid Gold, Baby!",
+      "Description": "Earn Gold Stars on any song.",
+      "Category": "Performance",
+      "RewardCurrency": 500,
+      "RuleType": "GoldStarSongs",
+      "TargetValue": 1
+    },
+    {
+      "Id": "golden_era",
+      "Name": "Golden Era",
+      "Description": "Earn Gold Stars on 15 different songs.",
+      "Category": "Performance",
+      "RewardCurrency": 2500,
+      "RuleType": "GoldStarSongs",
+      "TargetValue": 15
+    },
+    {
+      "Id": "sharp_shooter",
+      "Name": "Sharp Shooter",
+      "Description": "Score at least 95% notes hit on Expert on any instrument.",
+      "Category": "Performance",
+      "RewardCurrency": 500,
+      "RuleType": "SingleRunPerformance",
+      "MinDifficulty": "Expert",
+      "MinPercent": 0.95
+    },
+    {
+      "Id": "streak_100",
+      "Name": "On a Roll",
+      "Description": "Reach a 100-note streak in a single song.",
+      "Category": "Performance",
+      "RewardCurrency": 200,
+      "RuleType": "NoteStreak",
+      "TargetValue": 100
+    },
+    {
+      "Id": "streak_500",
+      "Name": "Unstoppable",
+      "Description": "Reach a 500-note streak in a single song.",
+      "Category": "Performance",
+      "RewardCurrency": 750,
+      "RuleType": "NoteStreak",
+      "TargetValue": 500
+    },
+    {
+      "Id": "streak_1000",
+      "Name": "Thousand-Note Legend",
+      "Description": "Reach a 1,000-note streak in a single song.",
+      "Category": "Performance",
+      "RewardCurrency": 1500,
+      "RuleType": "NoteStreak",
+      "TargetValue": 1000
+    },
+    {
+      "Id": "overdrive_overdose",
+      "Name": "Overdrive Overdose",
+      "Description": "Spend at least 45 seconds in Star Power / Overdrive in one song.",
+      "Category": "Performance",
+      "RewardCurrency": 500,
+      "RuleType": "TimeInStarPower",
+      "TargetValue": 45
+    },
+    {
+      "Id": "better_together",
+      "Name": "Better Together",
+      "Description": "Complete a song with 2 or more human players.",
+      "Category": "Band & Co-op",
+      "RewardCurrency": 300,
+      "RuleType": "SingleRunPerformance",
+      "MinBandSize": 2
+    },
+    {
+      "Id": "full_house",
+      "Name": "Full House",
+      "Description": "Complete a song with a full 4-player human band.",
+      "Category": "Band & Co-op",
+      "RewardCurrency": 1000,
+      "RuleType": "SingleRunPerformance",
+      "MinBandSize": 4
+    },
+    {
+      "Id": "million_point_club",
+      "Name": "Million Point Club",
+      "Description": "Score 1,000,000 or more band points in a single song.",
+      "Category": "Band & Co-op",
+      "RewardCurrency": 1500,
+      "RuleType": "BandScore",
+      "TargetValue": 1000000
+    },
+    {
+      "Id": "full_band_gold",
+      "Name": "Full Band Gold",
+      "Description": "Earn Gold Stars with 3 or more human players.",
+      "Category": "Band & Co-op",
+      "RewardCurrency": 1500,
+      "RuleType": "SingleRunPerformance",
+      "MinBandSize": 3,
+      "MinStars": 6
+    },
+    {
+      "Id": "full_band_flawless",
+      "Name": "Band of Perfection",
+      "Description": "Every human player achieves a 100% Full Combo in a 2+ player band.",
+      "Category": "Band & Co-op",
+      "RewardCurrency": 2500,
+      "RuleType": "FullBandFc",
+      "MinBandSize": 2
+    },
+    {
+      "Id": "unison_master",
+      "Name": "All Together Now",
+      "Description": "Hit every Unison Phrase in a song with 2+ human players.",
+      "Category": "Band & Co-op",
+      "RewardCurrency": 750,
+      "RuleType": "UnisonMaster",
+      "TargetValue": 2
+    },
+    {
+      "Id": "band_savior",
+      "Name": "Band Savior",
+      "Description": "Revive a failed bandmate during a song using Star Power.",
+      "Category": "Band & Co-op",
+      "RewardCurrency": 500,
+      "RuleType": "BandRevive",
+      "TargetValue": 1
+    },
+    {
+      "Id": "double_threat",
+      "Name": "Double Threat",
+      "Description": "Complete songs on 2 different instrument families on one account.",
+      "Category": "Multi-Instrument",
+      "RewardCurrency": 350,
+      "RuleType": "DistinctInstrumentFamilies",
+      "TargetValue": 2
+    },
+    {
+      "Id": "renaissance_rocker",
+      "Name": "Renaissance Rocker",
+      "Description": "Complete songs on Guitar, Bass, Drums, and Vocals on the same account.",
+      "Category": "Multi-Instrument",
+      "RewardCurrency": 1500,
+      "RuleType": "CoreFourInstruments",
+      "TargetValue": 4
+    },
+    {
+      "Id": "one_person_band",
+      "Name": "One-Person Band",
+      "Description": "Complete a song while your account is assigned to 2+ instruments at once (e.g., Real Guitar + Vocals).",
+      "Category": "Multi-Instrument",
+      "RewardCurrency": 1000,
+      "RuleType": "DualWield",
+      "TargetValue": 2
+    },
+    {
+      "Id": "moving_on_up",
+      "Name": "Moving On Up",
+      "Description": "Earn 5 Stars on Medium, Hard, and Expert on this account.",
+      "Category": "Multi-Instrument",
+      "RewardCurrency": 1000,
+      "RuleType": "DifficultyLadder",
+      "TargetValue": 3
+    },
+    {
+      "Id": "making_bank",
+      "Name": "Making Bank",
+      "Description": "Earn $5,000 in lifetime cash on this account.",
+      "Category": "Economy",
+      "RewardCurrency": 500,
+      "RuleType": "LifetimeCurrency",
+      "TargetValue": 5000
+    },
+    {
+      "Id": "high_roller",
+      "Name": "High Roller",
+      "Description": "Earn $25,000 in lifetime cash on this account.",
+      "Category": "Economy",
+      "RewardCurrency": 2500,
+      "RuleType": "LifetimeCurrency",
+      "TargetValue": 25000
+    },
+    {
+      "Id": "big_spender",
+      "Name": "Big Spender",
+      "Description": "Purchase your first unlockable item.",
+      "Category": "Economy",
+      "RewardCurrency": 300,
+      "RuleType": "UnlocksOwned",
+      "TargetValue": 1
+    }
+  ]
+}

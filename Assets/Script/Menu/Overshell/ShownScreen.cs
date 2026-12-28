@@ -17,6 +17,7 @@ namespace YARG.Menu.Overshell
         Difficulty,
         Instrument,
         KeyShift,
+        Account,
         Adjustments,
         Modifiers,
         Accessibility,
@@ -109,6 +110,8 @@ namespace YARG.Menu.Overshell
         VocalChart,
         Difficulty,
         KeyShift,
+        Account,
+        AccountAction,
         Modifier,
         Setting,
         OpenLane,
@@ -130,6 +133,14 @@ namespace YARG.Menu.Overshell
     {
         MenuControl,
         LeftyFlip,
+    }
+
+    internal enum AccountActionKind
+    {
+        CreateNew,
+        RenameCurrent,
+        SaveAsDefault,
+        ViewAchievements,
     }
 
     /// <summary>
@@ -172,6 +183,8 @@ namespace YARG.Menu.Overshell
         public PartyVocalsChartPreference Chart { get; private set; }
         public Difficulty Difficulty { get; private set; }
         public int KeyShiftSemitones { get; private set; }
+        public Guid? AccountId { get; private set; }
+        public AccountActionKind AccountAction { get; private set; }
         public Modifier Modifier { get; private set; }
         public ProfileSetting Setting { get; private set; }
         public OpenLaneDisplayType OpenLane { get; private set; }
@@ -201,6 +214,12 @@ namespace YARG.Menu.Overshell
 
         public static RowPick ChooseKeyShift(int semitones) =>
             new(RowPickKind.KeyShift) { KeyShiftSemitones = semitones };
+
+        public static RowPick ChooseAccount(Guid? accountId) =>
+            new(RowPickKind.Account) { AccountId = accountId };
+
+        public static RowPick RunAccountAction(AccountActionKind action) =>
+            new(RowPickKind.AccountAction) { AccountAction = action };
 
         public static RowPick ToggleModifier(Modifier modifier) =>
             new(RowPickKind.Modifier) { Modifier = modifier };

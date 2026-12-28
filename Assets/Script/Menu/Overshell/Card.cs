@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine.InputSystem;
+using YARG.Accounts;
 using YARG.Core;
 using YARG.Core.Audio;
 using YARG.Core.Game;
@@ -322,6 +323,12 @@ namespace YARG.Menu.Overshell
                     break;
                 case RowPickKind.KeyShift:
                     PickKeyShift(pick.KeyShiftSemitones);
+                    break;
+                case RowPickKind.Account:
+                    PickAccount(pick.AccountId);
+                    break;
+                case RowPickKind.AccountAction:
+                    RunAccountAction(pick.AccountAction);
                     break;
                 case RowPickKind.Modifier:
                     ToggleModifier(pick.Modifier, toggleOn);
@@ -680,6 +687,66 @@ namespace YARG.Menu.Overshell
             _opened.Clear();
             Band.RefreshKeyShift(this);
             ShowNavigatedScreen(RowKey.LinkTo(ScreenId.KeyShift));
+        }
+
+        private void PickAccount(Guid? accountId)
+        {
+            AccountContainer.SetSessionAccount(Player.Profile.Id, accountId, saveAsDefault: false);
+            PopScreen();
+            Band.RefreshAccount(this);
+        }
+
+        private void RunAccountAction(AccountActionKind action)
+        {
+            var profile = Player.Profile;
+            switch (action)
+            {
+                case AccountActionKind.SaveAsDefault:
+                {
+                    AccountContainer.SaveActiveAsDefault(profile.Id);
+                    var active = AccountContainer.GetActiveAccount(profile.Id);
+                    string targetName = active != null
+                        ? active.DisplayName
+                        : Band.Game.Text("Menu.DifficultySelect.AccountGuest");
+                    Band.Game.ShowToast($"Saved {targetName} as default for {profile.Name}");
+                    Refresh();
+                    Band.RefreshAccount(this);
+                    break;
+                }
+                case AccountActionKind.CreateNew:
+                {
+                    AccountDialogs.ShowCreateAccountDialog(created =>
+                    {
+                        bool hasDefault = AccountContainer.GetDefaultAccountId(profile.Id).HasValue;
+                        AccountContainer.SetSessionAccount(profile.Id, created.Id, saveAsDefault: !hasDefault);
+                        Refresh();
+                        Band.RefreshAccount(this);
+                    });
+                    break;
+                }
+                case AccountActionKind.RenameCurrent:
+                {
+                    var active = AccountContainer.GetActiveAccount(profile.Id);
+                    if (active != null)
+                    {
+                        AccountDialogs.ShowRenameAccountDialog(active, () =>
+                        {
+                            Refresh();
+                            Band.RefreshAccount(this);
+                        });
+                    }
+                    break;
+                }
+                case AccountActionKind.ViewAchievements:
+                {
+                    var active = AccountContainer.GetActiveAccount(profile.Id);
+                    if (active != null)
+                    {
+                        AccountDialogs.ShowAchievementsDialog(active);
+                    }
+                    break;
+                }
+            }
         }
 
         private void ToggleModifier(Modifier modifier, bool on)

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using YARG.Accounts;
 using YARG.Audio.BASS;
 using YARG.Core.Logging;
 using YARG.Core.Audio;
@@ -92,6 +93,8 @@ namespace YARG
             int savedCount = PlayerContainer.SaveProfiles();
             YargLogger.LogFormatInfo("Saved {0} profiles", savedCount);
 
+            AccountContainer.Init();
+
             SettingsManager.LoadStartupSettings();
             GlobalAudioHandler.Initialize<BassAudioManager>();
 
@@ -144,6 +147,7 @@ namespace YARG
             CustomContentManager.SaveAll();
 
             ReplayContainer.Destroy();
+            AccountContainer.Destroy();
             ScoreContainer.Destroy();
             InputManager.Destroy();
             PlayerContainer.Destroy();

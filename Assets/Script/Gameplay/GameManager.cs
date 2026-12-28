@@ -6,6 +6,7 @@ using Cysharp.Threading.Tasks;
 using DG.Tweening;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using YARG.Accounts;
 using YARG.Core.Audio;
 using YARG.Core.Chart;
 using YARG.Core.Engine;
@@ -787,6 +788,7 @@ namespace YARG.Gameplay
             };
 
             RecordScores(replayInfo);
+            RecordAccountProgression();
 
             // Go to the score screen
             GlobalVariables.Instance.LoadScene(SceneIndex.Score);
@@ -910,6 +912,132 @@ namespace YARG.Gameplay
                 PlayedWithReplay = GlobalVariables.State.PlayingWithReplay,
                 HasBots = HasBots,
             }, playerEntries);
+        }
+
+        private void RecordAccountProgression()
+        {
+            if (!AccountContainer.IsInitialized || IsPractice || Song == null || SongSpeed < 1.0f)
+            {
+                return;
+            }
+
+            if (ReplayInfo != null && !GlobalVariables.State.PlayingWithReplay)
+            {
+                return;
+            }
+
+            try
+            {
+                var humanPlayers = ActivePlayers
+                    .Where(player => !player.IsBot && !player.Player.IsReplay)
+                    .ToList();
+
+                if (humanPlayers.Count == 0)
+                {
+                    return;
+                }
+
+                int humanBandSize = humanPlayers.Count;
+                int humanBandScore = humanPlayers.Sum(p => p.Score + p.BaseStats.BandBonusScore);
+                int humanBandStars = !HasBots
+                    ? Mathf.Clamp((int) BandStars, 0, 6)
+                    : humanBandSize == 1
+                        ? Mathf.Clamp((int) humanPlayers[0].Stars, 0, 6)
+                        : humanPlayers.Min(p => Mathf.Clamp((int) p.Stars, 0, 6));
+
+                bool allHumansFc = humanPlayers.All(p => p.IsFc && p.Player.IsScoreValid);
+                int bandRevives = humanPlayers.Sum(p => p.BaseStats.StarPowerRevives);
+
+                int totalUnisons = 0;
+                int hitUnisons = 0;
+                if (!HasBots && humanBandSize >= 2 && EngineManager?.UnisonEvents != null)
+                {
+                    foreach (var unison in EngineManager.UnisonEvents)
+                    {
+                        if (unison.PartCount >= 2)
+                        {
+                            totalUnisons++;
+                            if (unison.EveryoneSucceeded)
+                            {
+                                hitUnisons++;
+                            }
+                        }
+                    }
+                }
+
+                var ctx = new AccountSongRunContext
+                {
+                    RunId = Guid.NewGuid(),
+                    SongHash = Song.Hash.ToString(),
+                    SongName = Song.Name,
+                    SongSpeed = SongSpeed,
+                    BandScore = humanBandScore,
+                    BandStars = humanBandStars,
+                    HumanBandSize = humanBandSize,
+                    AllHumansFc = allHumansFc,
+                    BandRevives = bandRevives,
+                    TotalUnisonPhrases = totalUnisons,
+                    UnisonPhrasesHit = hitUnisons,
+                    SetlistSongsCompleted = Setlist.IsPlaying ? Setlist.Index + 1 : 0,
+                };
+
+                foreach (var player in humanPlayers)
+                {
+                    var profile = player.Player.Profile;
+                    Guid? accountId = AccountContainer.GetActiveAccountId(profile.Id);
+                    if (!accountId.HasValue)
+                    {
+                        continue;
+                    }
+
+                    var vocalSession = player.Player.VocalSession;
+                    var scoreInstrument = vocalSession?.ScoreInstrument ?? profile.CurrentInstrument;
+
+                    ctx.Seats.Add(new AccountRunSeatSummary
+                    {
+                        AccountId = accountId.Value,
+                        ProfileId = profile.Id,
+                        ProfileName = profile.Name,
+                        Instrument = scoreInstrument,
+                        GameMode = profile.GameMode,
+                        Difficulty = profile.CurrentDifficulty,
+                        Score = player.Score,
+                        Stars = Mathf.Clamp((int) player.Stars, 0, 6),
+                        Percent = player.BaseStats.Percent,
+                        MaxCombo = player.BaseStats.MaxCombo,
+                        IsFc = player.IsFc,
+                        StarPowerActivations = player.BaseStats.StarPowerActivationCount,
+                        TimeInStarPower = player.BaseStats.TimeInStarPower,
+                        StarPowerRevives = player.BaseStats.StarPowerRevives,
+                        IsScoreValid = player.Player.IsScoreValid,
+                    });
+                }
+
+                if (ctx.Seats.Count == 0)
+                {
+                    return;
+                }
+
+                var rewardsList = AccountContainer.RecordSongCompletion(ctx);
+                foreach (var reward in rewardsList)
+                {
+                    if (reward.SongCurrencyEarned > 0)
+                    {
+                        ToastManager.ToastSuccess(
+                            $"{reward.AccountName} earned +${reward.SongCurrencyEarned:N0} (Wallet: ${reward.NewBalance:N0})");
+                    }
+
+                    foreach (var ach in reward.NewlyUnlocked)
+                    {
+                        ToastManager.ToastSuccess(
+                            $"Achievement Unlocked ({reward.AccountName}): {ach.Name} (+${ach.RewardCurrency:N0})");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                YargLogger.LogException(ex, "Failed to record account progression");
+            }
         }
 
         public void ForceQuitSong()
