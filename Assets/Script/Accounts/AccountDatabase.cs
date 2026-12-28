@@ -32,6 +32,7 @@ namespace YARG.Accounts
             _db.CreateTable<BandMemberRecord>();
             _db.CreateTable<BandSongRunRecord>();
             _db.CreateTable<BandGigCompletionRecord>();
+            _db.CreateTable<BandCompletedTourRecord>();
             _db.CreateTable<AccountMetaRecord>();
 
             EnsureAdditiveMigrations();
@@ -54,6 +55,9 @@ namespace YARG.Accounts
             _db.Execute(
                 @"CREATE INDEX IF NOT EXISTS IX_BandGigCompletions_Band
                   ON BandGigCompletions(BandId, CompletedAt)");
+            _db.Execute(
+                @"CREATE UNIQUE INDEX IF NOT EXISTS UX_BandCompletedTours_Band_Tour
+                  ON BandCompletedTours(BandId, TourId)");
         }
 
         public List<PlayerAccountRecord> GetAllAccounts()
@@ -535,6 +539,25 @@ namespace YARG.Accounts
             {
                 _db.Execute("UPDATE PlayerAccounts SET ForgeTokens = 0 WHERE ForgeTokens IS NULL");
             }
+
+            // Strictly additive Active Tour Commitment columns on Bands
+            var bandColumns = _db.GetTableInfo("Bands");
+            EnsureAdditiveTextColumn("Bands", bandColumns, "ActiveTourId");
+            EnsureAdditiveTextColumn("Bands", bandColumns, "ActiveTourName");
+            EnsureAdditiveTextColumn("Bands", bandColumns, "ActiveTourSnapshotJson");
+        }
+
+        private void EnsureAdditiveTextColumn(string tableName, List<SQLiteConnection.ColumnInfo> existingCols, string colName)
+        {
+            bool exists = existingCols.Any(c => string.Equals(c.Name, colName, StringComparison.OrdinalIgnoreCase));
+            if (!exists)
+            {
+                _db.Execute($"ALTER TABLE {tableName} ADD COLUMN {colName} TEXT NOT NULL DEFAULT ''");
+            }
+            else
+            {
+                _db.Execute($"UPDATE {tableName} SET {colName} = '' WHERE {colName} IS NULL");
+            }
         }
 
         public bool AddForgeTokens(Guid accountId, int delta, out int newTokenBalance)
@@ -688,6 +711,231 @@ namespace YARG.Accounts
             }
 
             return set;
+        }
+
+        // ---- Active Tour Commitment & Completed Tour History ----
+
+        public bool CommitBandToTour(Guid bandId, string tourId, string tourName, string snapshotJson)
+        {
+            if (bandId == Guid.Empty || string.IsNullOrWhiteSpace(tourId))
+            {
+                return false;
+            }
+
+            lock (_lock)
+            {
+                var band = _db.Find<BandRecord>(bandId);
+                if (band == null)
+                {
+                    return false;
+                }
+
+                band.ActiveTourId = tourId.Trim();
+                band.ActiveTourName = (tourName ?? tourId).Trim();
+                band.ActiveTourSnapshotJson = snapshotJson ?? string.Empty;
+                band.LastPlayedAt = DateTime.UtcNow;
+                _db.Update(band);
+                return true;
+            }
+        }
+
+        public bool AbandonBandActiveTour(Guid bandId)
+        {
+            if (bandId == Guid.Empty)
+            {
+                return false;
+            }
+
+            lock (_lock)
+            {
+                var band = _db.Find<BandRecord>(bandId);
+                if (band == null)
+                {
+                    return false;
+                }
+
+                band.ActiveTourId = string.Empty;
+                band.ActiveTourName = string.Empty;
+                band.ActiveTourSnapshotJson = string.Empty;
+                _db.Update(band);
+                return true;
+            }
+        }
+
+        public BandRecord? RecordBandTourCompletion(
+            Guid bandId,
+            string tourId,
+            string tourName,
+            string tourCategory,
+            int gigsCompleted,
+            int totalGigs,
+            long bonusCashPerAccount,
+            long bonusFans,
+            int bonusForgeTokens,
+            IReadOnlyCollection<Guid>? participatingAccountIds)
+        {
+            if (bandId == Guid.Empty || string.IsNullOrWhiteSpace(tourId))
+            {
+                return null;
+            }
+
+            string cleanTourId = tourId.Trim();
+            string cleanTourName = string.IsNullOrWhiteSpace(tourName) ? cleanTourId : tourName.Trim();
+            string cleanCat = (tourCategory ?? string.Empty).Trim();
+
+            lock (_lock)
+            {
+                BandRecord? updated = null;
+                var now = DateTime.UtcNow;
+
+                _db.RunInTransaction(() =>
+                {
+                    var band = _db.Find<BandRecord>(bandId);
+                    if (band == null)
+                    {
+                        return;
+                    }
+
+                    var existing = _db.Table<BandCompletedTourRecord>()
+                        .FirstOrDefault(r => r.BandId == bandId && r.TourId == cleanTourId);
+                    if (existing != null)
+                    {
+                        existing.TourName = cleanTourName;
+                        existing.TourCategory = cleanCat;
+                        existing.GigsCompleted = Math.Max(existing.GigsCompleted, gigsCompleted);
+                        existing.TotalGigs = Math.Max(existing.TotalGigs, totalGigs);
+                        existing.CompletedAt = now;
+                        existing.TimesCompleted += 1;
+                        _db.Update(existing);
+                    }
+                    else
+                    {
+                        _db.Insert(new BandCompletedTourRecord
+                        {
+                            BandId = bandId,
+                            TourId = cleanTourId,
+                            TourName = cleanTourName,
+                            TourCategory = cleanCat,
+                            GigsCompleted = gigsCompleted,
+                            TotalGigs = totalGigs,
+                            CompletedAt = now,
+                            TimesCompleted = 1,
+                        });
+                    }
+
+                    if (bonusFans > 0)
+                    {
+                        band.TotalFans += bonusFans;
+                        var eraInfo = SplitCareerCalculator.GetEraForFans(band.TotalFans);
+                        band.CurrentEra = Math.Max(band.CurrentEra, eraInfo.EraNumber);
+                        band.TransportTier = Math.Max(band.TransportTier, eraInfo.TransportTier);
+                    }
+
+                    // Clear active tour commitment now that the band has finished this tour!
+                    if (string.Equals(band.ActiveTourId, cleanTourId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        band.ActiveTourId = string.Empty;
+                        band.ActiveTourName = string.Empty;
+                        band.ActiveTourSnapshotJson = string.Empty;
+                    }
+
+                    band.LastPlayedAt = now;
+                    _db.Update(band);
+
+                    if (participatingAccountIds != null)
+                    {
+                        foreach (var accountId in participatingAccountIds.Where(id => id != Guid.Empty).Distinct())
+                        {
+                            var acc = _db.Find<PlayerAccountRecord>(accountId);
+                            if (acc == null) continue;
+
+                            if (bonusCashPerAccount > 0)
+                            {
+                                acc.CurrencyBalance += bonusCashPerAccount;
+                                acc.LifetimeCurrencyEarned += bonusCashPerAccount;
+                                _db.Insert(new CurrencyLedgerRecord
+                                {
+                                    AccountId = accountId,
+                                    Delta = bonusCashPerAccount,
+                                    BalanceAfter = acc.CurrencyBalance,
+                                    Source = "TourComplete",
+                                    ReferenceId = cleanTourId,
+                                    Description = $"Tour Completed: {cleanTourName}",
+                                    Timestamp = now,
+                                });
+                            }
+
+                            if (bonusForgeTokens > 0)
+                            {
+                                acc.ForgeTokens += bonusForgeTokens;
+                            }
+
+                            acc.LastPlayedAt = now;
+                            _db.Update(acc);
+                        }
+                    }
+
+                    updated = band;
+                });
+
+                return updated;
+            }
+        }
+
+        public List<BandCompletedTourRecord> GetBandCompletedTours(Guid bandId)
+        {
+            if (bandId == Guid.Empty)
+            {
+                return new List<BandCompletedTourRecord>();
+            }
+
+            lock (_lock)
+            {
+                return _db.Table<BandCompletedTourRecord>()
+                    .Where(t => t.BandId == bandId)
+                    .OrderByDescending(t => t.CompletedAt)
+                    .ToList();
+            }
+        }
+
+        public HashSet<string> GetBandCompletedTourIds(Guid bandId)
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (bandId == Guid.Empty)
+            {
+                return set;
+            }
+
+            lock (_lock)
+            {
+                var rows = _db.Table<BandCompletedTourRecord>()
+                    .Where(t => t.BandId == bandId)
+                    .ToList();
+                foreach (var r in rows)
+                {
+                    if (!string.IsNullOrWhiteSpace(r.TourId))
+                    {
+                        set.Add(r.TourId.Trim());
+                    }
+                }
+            }
+
+            return set;
+        }
+
+        public bool IsTourCompletedByBand(Guid bandId, string? tourId)
+        {
+            if (bandId == Guid.Empty || tourId == null || string.IsNullOrWhiteSpace(tourId))
+            {
+                return false;
+            }
+
+            string clean = tourId.Trim();
+            lock (_lock)
+            {
+                return _db.Table<BandCompletedTourRecord>()
+                    .FirstOrDefault(t => t.BandId == bandId && t.TourId == clean) != null;
+            }
         }
 
         public List<CurrencyLedgerRecord> GetRecentLedger(Guid accountId, int limit = 20)

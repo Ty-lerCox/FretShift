@@ -1,0 +1,261 @@
+{
+  "Version": 3,
+  "Id": "rb_dlc_essentials",
+  "Name": "Rock Band DLC — Hall of Fame",
+  "Subtitle": "6-Gig Progressive Tour Powered by Your Installed RB DLC Vault",
+  "Description": "Dive deep into your Rock Band DLC library with escalating era sets, blind auditions, and encore choices.",
+  "Category": "GameAndDlc",
+  "BandFormat": "Full Band",
+  "Tags": [
+    "rb_dlc",
+    "rbdlc",
+    "dlc",
+    "vault"
+  ],
+  "DifficultyProgression": "Era 1 -> Era 4",
+  "CompletionBonusCash": 2600,
+  "CompletionBonusFans": 1900,
+  "CompletionForgeTokens": 2,
+  "UnlockShopTag": "rb_dlc",
+  "Gigs": [
+    {
+      "Id": "rbdlc_gig1_vault_opener",
+      "VenueId": "dlc_record_shop",
+      "VenueName": "Record Store Backroom",
+      "RequiredEra": 1,
+      "Name": "1. DLC Crate Diggers",
+      "Description": "Accessible picks pulled straight from your Rock Band DLC collection.",
+      "BonusCash": 340,
+      "BonusFans": 140,
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB DLC Pick #1",
+          "RequiredSourceHint": "rbdlc",
+          "MaxDifficulty": 2
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB DLC Pick #2",
+          "RequiredSourceHint": "rbdlc",
+          "MaxDifficulty": 3
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB DLC Pick #3",
+          "RequiredSourceHint": "rbdlc",
+          "MaxDifficulty": 3
+        }
+      ]
+    },
+    {
+      "Id": "rbdlc_gig2_deep_cuts",
+      "VenueId": "dlc_indie_hall",
+      "VenueName": "Deep Cuts Hall",
+      "RequiredEra": 1,
+      "Name": "2. Vault Deep Cuts Headliner",
+      "Description": "Mix two DLC gems with a sight-read Blind Audition. Average 4.0*.",
+      "IsHeadliner": true,
+      "BonusCash": 600,
+      "BonusFans": 280,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout",
+        "BlindBonus"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB DLC Pick #1",
+          "RequiredSourceHint": "rbdlc",
+          "MinDifficulty": 1,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB DLC Pick #2",
+          "RequiredSourceHint": "rbdlc",
+          "MinDifficulty": 1,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "BlindAudition",
+          "Label": "Unplayed Vault Sight-Read"
+        }
+      ]
+    },
+    {
+      "Id": "rbdlc_gig3_tour_van_packs",
+      "VenueId": "dlc_road_club",
+      "VenueName": "Highway 99 Club",
+      "RequiredEra": 2,
+      "Name": "3. Track Pack Showcase",
+      "Description": "Mid-tier Rock Band DLC favorites to keep the tour van rolling.",
+      "BonusCash": 880,
+      "BonusFans": 460,
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB DLC Track #1",
+          "RequiredSourceHint": "rbdlc",
+          "MinDifficulty": 2,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB DLC Track #2",
+          "RequiredSourceHint": "rbdlc",
+          "MinDifficulty": 2,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB DLC Track #3",
+          "RequiredSourceHint": "rbdlc",
+          "MinDifficulty": 2,
+          "MaxDifficulty": 5
+        }
+      ]
+    },
+    {
+      "Id": "rbdlc_gig4_theater_encore",
+      "VenueId": "dlc_grand_theater",
+      "VenueName": "Grand Encore Theater",
+      "RequiredEra": 2,
+      "Name": "4. DLC Fan Favorites Headliner",
+      "Description": "Four DLC bangers capped with your own encore pick. Hold 4.0*.",
+      "IsHeadliner": true,
+      "BonusCash": 1200,
+      "BonusFans": 650,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB DLC Track #1",
+          "RequiredSourceHint": "rbdlc",
+          "MinDifficulty": 2,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB DLC Track #2",
+          "RequiredSourceHint": "rbdlc",
+          "MinDifficulty": 3,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB DLC Track #3",
+          "RequiredSourceHint": "rbdlc",
+          "MinDifficulty": 3,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Vault Encore (Your Pick)"
+        }
+      ]
+    },
+    {
+      "Id": "rbdlc_gig5_arena_marathons",
+      "VenueId": "dlc_festival_arena",
+      "VenueName": "DLC Festival Arena",
+      "RequiredEra": 3,
+      "Name": "5. Nightmare Vault Arena",
+      "Description": "High-difficulty DLC cuts before a Rowdy Crowd. Hold 4.5*.",
+      "IsHeadliner": true,
+      "BonusCash": 2100,
+      "BonusFans": 1300,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "DLC Nightmare #1",
+          "RequiredSourceHint": "rbdlc",
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "DLC Nightmare #2",
+          "RequiredSourceHint": "rbdlc",
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "DLC Nightmare #3",
+          "RequiredSourceHint": "rbdlc",
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "BlindAudition",
+          "Label": "Arena Blind Wildcard"
+        }
+      ]
+    },
+    {
+      "Id": "rbdlc_gig6_hall_of_fame",
+      "VenueId": "dlc_world_dome",
+      "VenueName": "Hall of Fame Mega-Dome",
+      "RequiredEra": 4,
+      "Name": "6. DLC Hall of Fame Finale",
+      "Description": "Five devil-tier DLC challenges with No Safety Net and 4.5* avg.",
+      "IsHeadliner": true,
+      "BonusCash": 4600,
+      "BonusFans": 3200,
+      "ForgeTokenReward": 2,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "NoSafetyNet",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "DLC Boss #1",
+          "RequiredSourceHint": "rbdlc",
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "DLC Boss #2",
+          "RequiredSourceHint": "rbdlc",
+          "MinDifficulty": 5,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "DLC Boss #3",
+          "RequiredSourceHint": "rbdlc",
+          "MinDifficulty": 5,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "DLC Boss #4",
+          "RequiredSourceHint": "rbdlc",
+          "MinDifficulty": 5,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Hall of Fame Closer"
+        }
+      ]
+    }
+  ]
+}

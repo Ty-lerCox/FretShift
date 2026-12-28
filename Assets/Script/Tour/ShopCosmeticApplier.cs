@@ -78,12 +78,13 @@ namespace YARG.Tour
 
         public static string? GetInstalledInstrumentIdentifier(ShopItemDefinition item)
         {
-            if (string.IsNullOrWhiteSpace(item.InstrumentPackage))
+            string? pkg = item.GetEffectiveInstrumentPackage();
+            if (string.IsNullOrWhiteSpace(pkg))
             {
                 return null;
             }
 
-            return Path.GetFileName(item.InstrumentPackage.Trim());
+            return Path.GetFileName(pkg!.Trim());
         }
 
         public static void ResetAccountCosmeticsToDefault(Guid accountId)
@@ -104,7 +105,8 @@ namespace YARG.Tour
         private static bool ApplyInstrumentToAccount(Guid accountId, ShopItemDefinition item, out string statusMessage)
         {
             statusMessage = string.Empty;
-            if (string.IsNullOrWhiteSpace(item.InstrumentPackage) || !TryGetInstrumentRole(item, out var role))
+            string? pkg = item.GetEffectiveInstrumentPackage();
+            if (string.IsNullOrWhiteSpace(pkg) || !TryGetInstrumentRole(item, out var role))
             {
                 statusMessage = $"Shop instrument '{item.Name}' is missing its .yarginst package metadata.";
                 return false;
@@ -117,30 +119,31 @@ namespace YARG.Tour
                 return false;
             }
 
-            string srcPath = Path.Combine(PathHelper.StreamingAssetsPath, item.InstrumentPackage.Replace('/', Path.DirectorySeparatorChar));
-            if (!File.Exists(srcPath))
-            {
-                YargLogger.LogWarning($"Shop instrument package missing at '{srcPath}'.");
-                statusMessage = $"Instrument asset not found: {fileName}";
-                return false;
-            }
-
             string destFolder = InstrumentRegistry.InstrumentFolder;
             Directory.CreateDirectory(destFolder);
             string destPath = Path.Combine(destFolder, fileName);
 
-            try
+            string? srcPath = ResolveInstrumentSourcePath(pkg!, fileName);
+            if (srcPath != null)
             {
-                // Copy or refresh when file is missing or differs in size
-                if (!File.Exists(destPath) || new FileInfo(destPath).Length != new FileInfo(srcPath).Length)
+                try
                 {
-                    File.Copy(srcPath, destPath, overwrite: true);
+                    if (!File.Exists(destPath) || new FileInfo(destPath).Length != new FileInfo(srcPath).Length)
+                    {
+                        File.Copy(srcPath, destPath, overwrite: true);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    YargLogger.LogException(ex, $"Failed to install shop instrument '{srcPath}' -> '{destPath}'");
+                    statusMessage = $"Could not install 3D instrument '{item.Name}'.";
+                    return false;
                 }
             }
-            catch (Exception ex)
+            else if (!File.Exists(destPath))
             {
-                YargLogger.LogException(ex, $"Failed to install shop instrument '{srcPath}' -> '{destPath}'");
-                statusMessage = $"Could not install 3D instrument '{item.Name}'.";
+                YargLogger.LogWarning($"Shop instrument package missing for '{item.Name}' ({pkg}).");
+                statusMessage = $"3D instrument pack '{fileName}' is not installed yet — item remains owned in your locker.";
                 return false;
             }
 
@@ -158,6 +161,21 @@ namespace YARG.Tour
 
             statusMessage = $"Equipped 3D {role} '{item.Name}' on stage & {updated} rig(s)";
             return true;
+        }
+
+        private static string? ResolveInstrumentSourcePath(string rawPackagePath, string fileName)
+        {
+            string normalized = rawPackagePath.Trim().Replace('/', Path.DirectorySeparatorChar);
+            string directStreaming = Path.Combine(PathHelper.StreamingAssetsPath, normalized);
+            if (File.Exists(directStreaming)) return directStreaming;
+
+            string customStreaming = Path.Combine(PathHelper.StreamingAssetsPath, "custom", "instruments", fileName);
+            if (File.Exists(customStreaming)) return customStreaming;
+
+            string shopArtStreaming = Path.Combine(PathHelper.StreamingAssetsPath, "shop_art", "instruments", fileName);
+            if (File.Exists(shopArtStreaming)) return shopArtStreaming;
+
+            return null;
         }
 
         private static HighwayPreset EnsureHighwayPreset(ShopItemDefinition item)

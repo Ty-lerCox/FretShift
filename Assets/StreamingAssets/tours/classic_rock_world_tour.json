@@ -1,0 +1,365 @@
+{
+  "Version": 3,
+  "Id": "classic_rock_world_tour",
+  "Name": "Classic Rock Anthems — World Tour",
+  "Subtitle": "6-Gig Golden Era Tour (60s, 70s & 80s Classic, Southern & Hard Rock)",
+  "Description": "Crank the tube amps through three decades of timeless classic rock anthems from vinyl lounges to sold-out stadiums.",
+  "Category": "Decade",
+  "BandFormat": "Full Band",
+  "Tags": [
+    "classic_rock",
+    "60s",
+    "70s",
+    "80s",
+    "retro"
+  ],
+  "DifficultyProgression": "Era 1 -> Era 4",
+  "CompletionBonusCash": 2700,
+  "CompletionBonusFans": 2000,
+  "CompletionForgeTokens": 2,
+  "UnlockShopTag": "classic_rock",
+  "Gigs": [
+    {
+      "Id": "classicrock_gig1_vinyl_opener",
+      "VenueId": "cr_vinyl_pub",
+      "VenueName": "London Vinyl Pub",
+      "RequiredEra": 1,
+      "Name": "1. 60s & 70s Vinyl Warmup",
+      "Description": "Timeless classic rock grooves to get the whole room singing.",
+      "BonusCash": 340,
+      "BonusFans": 140,
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Classic Rock #1",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Rock",
+            "Blues"
+          ],
+          "YearMin": 1965,
+          "YearMax": 1979,
+          "MaxDifficulty": 3
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Classic Rock #2",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Southern Rock",
+            "Rock"
+          ],
+          "YearMin": 1965,
+          "YearMax": 1979,
+          "MaxDifficulty": 3
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Classic Rock #3",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Hard Rock"
+          ],
+          "YearMin": 1965,
+          "YearMax": 1982,
+          "MaxDifficulty": 3
+        }
+      ]
+    },
+    {
+      "Id": "classicrock_gig2_fm_gold",
+      "VenueId": "cr_fm_studio",
+      "VenueName": "FM Radio Live Studio",
+      "RequiredEra": 1,
+      "Name": "2. FM Gold Headliner",
+      "Description": "Three classic radio hits on air. Hold 4.0* average.",
+      "IsHeadliner": true,
+      "BonusCash": 580,
+      "BonusFans": 280,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "70s FM Hit #1",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Rock"
+          ],
+          "YearMin": 1970,
+          "YearMax": 1979,
+          "MinDifficulty": 1,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "70s FM Hit #2",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Hard Rock",
+            "Southern Rock"
+          ],
+          "YearMin": 1970,
+          "YearMax": 1979,
+          "MinDifficulty": 1,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Radio Request Encore"
+        }
+      ]
+    },
+    {
+      "Id": "classicrock_gig3_80s_sunset",
+      "VenueId": "cr_sunset_strip",
+      "VenueName": "Sunset Strip Theater",
+      "RequiredEra": 2,
+      "Name": "3. 80s Sunset Strip Set",
+      "Description": "Big hooks, synth rock, and screaming 80s guitar solos.",
+      "BonusCash": 920,
+      "BonusFans": 480,
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "80s Rock #1",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Hard Rock",
+            "Glam",
+            "Rock"
+          ],
+          "YearMin": 1980,
+          "YearMax": 1989,
+          "MinDifficulty": 2,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "80s Rock #2",
+          "PreferredGenres": [
+            "Classic Rock",
+            "New Wave",
+            "Rock"
+          ],
+          "YearMin": 1980,
+          "YearMax": 1989,
+          "MinDifficulty": 2,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "80s Rock #3",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Hard Rock",
+            "Metal"
+          ],
+          "YearMin": 1980,
+          "YearMax": 1989,
+          "MinDifficulty": 2,
+          "MaxDifficulty": 5
+        }
+      ]
+    },
+    {
+      "Id": "classicrock_gig4_southern_jams",
+      "VenueId": "cr_atlanta_amphitheater",
+      "VenueName": "Southern Amphitheater",
+      "RequiredEra": 2,
+      "Name": "4. Dual-Lead Guitar Headliner",
+      "Description": "Extended solos and crowd-shaking riffs. Hold 4.0* average.",
+      "IsHeadliner": true,
+      "BonusCash": 1250,
+      "BonusFans": 660,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Guitar Classic #1",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Southern Rock",
+            "Hard Rock"
+          ],
+          "YearMin": 1968,
+          "YearMax": 1989,
+          "MinDifficulty": 2,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Guitar Classic #2",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Prog",
+            "Hard Rock"
+          ],
+          "YearMin": 1968,
+          "YearMax": 1989,
+          "MinDifficulty": 3,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Guitar Classic #3",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Rock"
+          ],
+          "YearMin": 1968,
+          "YearMax": 1989,
+          "MinDifficulty": 3,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Amphitheater Encore"
+        }
+      ]
+    },
+    {
+      "Id": "classicrock_gig5_arena_titans",
+      "VenueId": "cr_madison_arena",
+      "VenueName": "Madison Rock Arena",
+      "RequiredEra": 3,
+      "Name": "5. Arena Rock Titans",
+      "Description": "Rowdy arena audience expects 4.5* across four legends.",
+      "IsHeadliner": true,
+      "BonusCash": 2150,
+      "BonusFans": 1350,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Titan Track #1",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Hard Rock",
+            "Prog"
+          ],
+          "YearMin": 1968,
+          "YearMax": 1989,
+          "MinDifficulty": 3,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Titan Track #2",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Hard Rock",
+            "Metal"
+          ],
+          "YearMin": 1968,
+          "YearMax": 1989,
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Titan Track #3",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Southern Rock",
+            "Prog"
+          ],
+          "YearMin": 1968,
+          "YearMax": 1989,
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "BlindAudition",
+          "Label": "Classic Vault Surprise"
+        }
+      ]
+    },
+    {
+      "Id": "classicrock_gig6_woodstock_stadium",
+      "VenueId": "cr_legends_stadium",
+      "VenueName": "World Legends Stadium",
+      "RequiredEra": 4,
+      "Name": "6. Immortal Anthems Finale",
+      "Description": "Five monumental classic rock epics with No Safety Net.",
+      "IsHeadliner": true,
+      "BonusCash": 4600,
+      "BonusFans": 3300,
+      "ForgeTokenReward": 2,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "NoSafetyNet"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Epic #1",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Prog",
+            "Hard Rock"
+          ],
+          "YearMin": 1968,
+          "YearMax": 1989,
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Epic #2",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Hard Rock",
+            "Southern Rock"
+          ],
+          "YearMin": 1968,
+          "YearMax": 1989,
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Epic #3",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Hard Rock",
+            "Metal"
+          ],
+          "YearMin": 1968,
+          "YearMax": 1989,
+          "MinDifficulty": 5,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Epic #4",
+          "PreferredGenres": [
+            "Classic Rock",
+            "Prog"
+          ],
+          "YearMin": 1968,
+          "YearMax": 1989,
+          "MinDifficulty": 5,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Stadium Finale Encore"
+        }
+      ]
+    }
+  ]
+}

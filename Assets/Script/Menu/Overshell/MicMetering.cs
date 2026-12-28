@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Cysharp.Threading.Tasks;
 using UnityEngine;
 using YARG.Audio.BASS;
 using YARG.Core.Audio;
@@ -29,16 +30,35 @@ namespace YARG.Menu.Overshell
         private readonly Band _band;
         private readonly Game _game;
         private readonly List<MicLevel> _levels = new();
+        private readonly HashSet<MicId> _openingFreeInputs = new();
+        private int _listeningGeneration;
         private bool _ambientMetering;
 
         public MicMetering(Band band, Game game)
         {
             _band = band;
             _game = game;
+            _band.BeforeDirectMicClaim += ReleaseFreeMic;
         }
 
         public event Action MicTaken;
         public event Action ListeningChanged;
+
+        /// <summary>
+        /// Immediately closes any temporary free-mic meter handle for <paramref name="info"/> before
+        /// a direct 1-click claim opens it for the vocal player.
+        /// </summary>
+        public void ReleaseFreeMic(InputDeviceInfo info)
+        {
+            for (int i = _levels.Count - 1; i >= 0; i--)
+            {
+                var level = _levels[i];
+                if (level.IsFree && level.Device.MatchesInputDevice(info))
+                {
+                    Close(level);
+                }
+            }
+        }
 
         internal static bool IsSameDevice(MicId first, MicId second) =>
             (first.EndpointId ?? first.BaseName) == (second.EndpointId ?? second.BaseName);
@@ -245,6 +265,8 @@ namespace YARG.Menu.Overshell
 
         private void CloseAllLevels()
         {
+            _listeningGeneration++;
+            _openingFreeInputs.Clear();
             foreach (var level in _levels.ToList())
             {
                 Close(level);
@@ -279,15 +301,62 @@ namespace YARG.Menu.Overshell
 
         private void OpenMissingFreeLevels(IReadOnlyList<InputDeviceInfo> freeInputs)
         {
+            int gen = _listeningGeneration;
             foreach (var info in freeInputs)
             {
+                // Never auto-open Bluetooth Hands-Free ("Headset (...)" / "Hands-Free") endpoints for
+                // background tap metering — they can block Windows audio startup for ~5 seconds!
+                // Users can still bind them in 1 click directly from the clickable microphone list.
+                if (MicrophoneClaim.IsBluetoothHandsFreeDevice(info.DisplayName))
+                {
+                    continue;
+                }
+
                 bool alreadyMetered = _levels.Any(level =>
                     level.IsFree && level.Device.MatchesInputDevice(info));
-                if (!alreadyMetered && _game.OpenFreeMic(info) is BassMicDevice device)
+                if (alreadyMetered || !_openingFreeInputs.Add(info.Id))
                 {
-                    Open(new MicLevel(info, device));
+                    continue;
                 }
+
+                OpenFreeMicAsync(info, gen).Forget();
             }
+        }
+
+        private async UniTaskVoid OpenFreeMicAsync(InputDeviceInfo info, int generation)
+        {
+            MicDevice created = null;
+            try
+            {
+                created = await GlobalAudioHandler.CreateInputDeviceAsync(info);
+            }
+            catch
+            {
+                created = null;
+            }
+
+            await UniTask.SwitchToMainThread();
+            _openingFreeInputs.Remove(info.Id);
+
+            if (created == null)
+            {
+                return;
+            }
+
+            var current = BuildInstructions();
+            bool stillWanted = generation == _listeningGeneration
+                && current.Mode == MicMode.Listening
+                && current.WantedFree.Any(f => f.Id == info.Id)
+                && !_levels.Any(level => level.IsFree && level.Device.MatchesInputDevice(info));
+
+            if (!stillWanted || created is not BassMicDevice bassDevice)
+            {
+                created.Dispose();
+                return;
+            }
+
+            Open(new MicLevel(info, bassDevice));
+            bassDevice.SetMonitoringLevel(0f);
         }
 
         private bool IsMeteringStale(MicMeteringInstructions instructions)

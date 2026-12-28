@@ -355,6 +355,10 @@ namespace YARG.Menu.Overshell
                 case RowPickKind.Mic:
                     PickMic(pick.Mic);
                     break;
+                case RowPickKind.AddMic:
+                    _pendingMicRemoval = null;
+                    Band.ClaimMicrophone(this, pick.FreeMic);
+                    break;
             }
         }
 

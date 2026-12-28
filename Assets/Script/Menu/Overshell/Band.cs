@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Cysharp.Threading.Tasks;
 using UnityEngine.InputSystem;
 using YARG.Core;
 using YARG.Core.Audio;
@@ -592,6 +593,34 @@ namespace YARG.Menu.Overshell
 
             UnreadyBlockedVocalistsIfSongMode(card);
             PublishCardsChanged();
+        }
+
+        public event Action<InputDeviceInfo> BeforeDirectMicClaim;
+
+        public void ClaimMicrophone(Card card, InputDeviceInfo input)
+        {
+            if (card == null || card.Player == null)
+            {
+                return;
+            }
+
+            BeforeDirectMicClaim?.Invoke(input);
+            ClaimMicrophoneAsync(card, input).Forget();
+        }
+
+        private async UniTaskVoid ClaimMicrophoneAsync(Card card, InputDeviceInfo input)
+        {
+            bool unique = Game.ConnectedMicrophones.Count(other => other.Id == input.Id) == 1;
+            bool claimed = await Game.TryClaimFreeMicAsync(card.Player, input, matchSavedBinding: unique);
+            if (claimed)
+            {
+                SaveTakenMicrophone();
+                card.Refresh();
+            }
+            else
+            {
+                YARG.Menu.Persistent.ToastManager.ToastWarning($"Could not bind microphone '{input.DisplayName}'.");
+            }
         }
 
         public void RemoveMicrophone(Card card, MicDevice mic)

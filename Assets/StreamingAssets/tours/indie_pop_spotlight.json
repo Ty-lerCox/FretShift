@@ -1,0 +1,261 @@
+{
+  "Version": 3,
+  "Id": "indie_pop_spotlight",
+  "Name": "Indie & Modern Pop Spotlight",
+  "Subtitle": "5-Gig Vocals-Friendly Progressive Tour (Indie, Pop-Rock & New Wave)",
+  "Description": "Hook-packed choruses, danceable grooves, and killer vocal harmonies from rooftop showcases to festival spotlights.",
+  "Category": "Genre",
+  "BandFormat": "Full Band",
+  "Tags": [
+    "indie",
+    "indie_pop",
+    "pop",
+    "vocals",
+    "new_wave"
+  ],
+  "DifficultyProgression": "Era 1 -> Era 4",
+  "CompletionBonusCash": 2200,
+  "CompletionBonusFans": 1650,
+  "CompletionForgeTokens": 1,
+  "UnlockShopTag": "indie_pop",
+  "Gigs": [
+    {
+      "Id": "indie_gig1_rooftop",
+      "VenueId": "indie_brooklyn_roof",
+      "VenueName": "Brooklyn Rooftop Lounge",
+      "RequiredEra": 1,
+      "Name": "1. Rooftop Sunset Set",
+      "Description": "Catchy indie & pop-rock openers tailored for great vocals and tight rhythm.",
+      "BonusCash": 320,
+      "BonusFans": 140,
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Indie Opener #1",
+          "PreferredGenres": [
+            "Indie",
+            "Pop",
+            "Pop-Rock",
+            "Alternative"
+          ],
+          "MaxDifficulty": 3
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Pop Groove #2",
+          "PreferredGenres": [
+            "Pop",
+            "Pop-Rock",
+            "New Wave",
+            "Power Pop"
+          ],
+          "MaxDifficulty": 3
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Rooftop Closer",
+          "PreferredGenres": [
+            "Indie",
+            "Pop",
+            "Alternative"
+          ],
+          "MaxDifficulty": 3
+        }
+      ]
+    },
+    {
+      "Id": "indie_gig2_neon_showcase",
+      "VenueId": "indie_synth_club",
+      "VenueName": "Neon Vinyl Club",
+      "RequiredEra": 1,
+      "Name": "2. Synth & Harmony Headliner",
+      "Description": "Light up the dancefloor and hold 4.0* average.",
+      "IsHeadliner": true,
+      "BonusCash": 560,
+      "BonusFans": 260,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "New Wave / Pop #1",
+          "PreferredGenres": [
+            "New Wave",
+            "Pop",
+            "Pop-Rock",
+            "Indie"
+          ],
+          "MinDifficulty": 1,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Indie Hook #2",
+          "PreferredGenres": [
+            "Indie",
+            "Alternative",
+            "Pop-Rock"
+          ],
+          "MinDifficulty": 1,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Sing-Along Encore"
+        }
+      ]
+    },
+    {
+      "Id": "indie_gig3_festival_tent",
+      "VenueId": "indie_desert_tent",
+      "VenueName": "Desert Indie Tent",
+      "RequiredEra": 2,
+      "Name": "3. Twilight Tent Showcase",
+      "Description": "Up-tempo indie favorites plus a fresh sight-read Blind Audition.",
+      "BonusCash": 900,
+      "BonusFans": 480,
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Indie Set #1",
+          "PreferredGenres": [
+            "Indie",
+            "Alternative",
+            "Pop-Rock"
+          ],
+          "MinDifficulty": 2,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Pop Anthem #2",
+          "PreferredGenres": [
+            "Pop",
+            "Pop-Rock",
+            "New Wave"
+          ],
+          "MinDifficulty": 2,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "BlindAudition",
+          "Label": "Festival Discovery Track"
+        }
+      ]
+    },
+    {
+      "Id": "indie_gig4_city_theater",
+      "VenueId": "indie_palace_theater",
+      "VenueName": "Palace Spotlight Theater",
+      "RequiredEra": 3,
+      "Name": "4. Sold-Out Theater Headliner",
+      "Description": "Deliver four crowd favorites at 4.5* average.",
+      "IsHeadliner": true,
+      "BonusCash": 1850,
+      "BonusFans": 1150,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Spotlight #1",
+          "PreferredGenres": [
+            "Indie",
+            "Pop-Rock",
+            "Alternative"
+          ],
+          "MinDifficulty": 2,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Spotlight #2",
+          "PreferredGenres": [
+            "Pop",
+            "New Wave",
+            "Power Pop"
+          ],
+          "MinDifficulty": 3,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Spotlight #3",
+          "PreferredGenres": [
+            "Indie",
+            "Pop",
+            "Alternative"
+          ],
+          "MinDifficulty": 3,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Theater Encore"
+        }
+      ]
+    },
+    {
+      "Id": "indie_gig5_mainstage_finale",
+      "VenueId": "indie_sunset_mainstage",
+      "VenueName": "Sunset Festival Mainstage",
+      "RequiredEra": 4,
+      "Name": "5. Mainstage Spotlight Finale",
+      "Description": "Headline the massive festival finale with 4.5* average & No Safety Net.",
+      "IsHeadliner": true,
+      "BonusCash": 3800,
+      "BonusFans": 2600,
+      "ForgeTokenReward": 2,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "NoSafetyNet"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Mainstage #1",
+          "PreferredGenres": [
+            "Indie",
+            "Pop-Rock",
+            "Alternative"
+          ],
+          "MinDifficulty": 3,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Mainstage #2",
+          "PreferredGenres": [
+            "Pop",
+            "New Wave",
+            "Pop-Rock"
+          ],
+          "MinDifficulty": 3,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Mainstage #3",
+          "PreferredGenres": [
+            "Indie",
+            "Alternative",
+            "Pop"
+          ],
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Festival Fireworks Encore"
+        }
+      ]
+    }
+  ]
+}

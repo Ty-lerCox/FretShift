@@ -3,9 +3,18 @@ using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Converters;
 
 namespace YARG.Tour
 {
+    [JsonConverter(typeof(StringEnumConverter))]
+    public enum ShopUnlockScope
+    {
+        Core,
+        ActiveOrCompletedTour,
+        CompletedTourOnly,
+    }
     public sealed class ShopHighwayPalette
     {
         public string StarPower { get; set; } = "#FF9800";
@@ -54,10 +63,24 @@ namespace YARG.Tour
         public string? BadgeColor { get; set; }
         public string? BadgeIcon { get; set; }
         public string? PreviewImage { get; set; }
+        public string? HeroImagePath { get; set; }
         public string? InstrumentPackage { get; set; }
+        public string? InstrumentBundleFile { get; set; }
         public string? InstrumentRole { get; set; }
+
+        /// <summary>Contextual tour visibility &amp; unlock scope (defaults to Core).</summary>
+        public ShopUnlockScope UnlockScope { get; set; } = ShopUnlockScope.Core;
+        public string? RequiredTourId { get; set; }
+        public string? RequiredTourTag { get; set; }
+
         public ShopHighwayPalette? Highway { get; set; }
         public ShopGemPalette? Gems { get; set; }
+
+        public string? GetEffectivePreviewImage() =>
+            !string.IsNullOrWhiteSpace(HeroImagePath) ? HeroImagePath : PreviewImage;
+
+        public string? GetEffectiveInstrumentPackage() =>
+            !string.IsNullOrWhiteSpace(InstrumentBundleFile) ? InstrumentBundleFile : InstrumentPackage;
 
         public Guid GetDeterministicPresetGuid()
         {

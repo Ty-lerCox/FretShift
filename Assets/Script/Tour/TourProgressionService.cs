@@ -2,17 +2,60 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Newtonsoft.Json;
 using YARG.Accounts;
 
 namespace YARG.Tour
 {
     /// <summary>
-    /// Pure C# orchestration for Tour Gig completion payouts, Promoter Wager buy-in escrows,
-    /// and Gear Shop purchases (with automatic Big Spender achievement triggers).
+    /// Pure C# orchestration for Tour Gig completion payouts, Active Tour Commitment &amp; Completion,
+    /// Promoter Wager buy-in escrows, and Tour-Gated Gear Shop purchases.
     /// Zero Unity dependencies so it runs directly inside headless unit tests.
     /// </summary>
     public static class TourProgressionService
     {
+        public static bool CommitBandToTour(AccountDatabase db, Guid bandId, TourDefinition tour)
+        {
+            if (db == null || bandId == Guid.Empty || tour == null || string.IsNullOrWhiteSpace(tour.Id))
+            {
+                return false;
+            }
+
+            string snapshotJson = JsonConvert.SerializeObject(tour, Formatting.None);
+            return db.CommitBandToTour(bandId, tour.Id, tour.Name, snapshotJson);
+        }
+
+        public static TourDefinition? TryRestoreActiveTour(BandRecord? band, TourCatalog? catalog = null)
+        {
+            if (band == null || string.IsNullOrWhiteSpace(band.ActiveTourId))
+            {
+                return null;
+            }
+
+            var fromCatalog = catalog?.GetTour(band.ActiveTourId);
+            if (fromCatalog != null)
+            {
+                return fromCatalog;
+            }
+
+            if (!string.IsNullOrWhiteSpace(band.ActiveTourSnapshotJson))
+            {
+                try
+                {
+                    var restored = JsonConvert.DeserializeObject<TourDefinition>(band.ActiveTourSnapshotJson);
+                    if (restored != null && !string.IsNullOrWhiteSpace(restored.Id))
+                    {
+                        return restored;
+                    }
+                }
+                catch
+                {
+                    // Fall through to null if snapshot was corrupted
+                }
+            }
+
+            return null;
+        }
         public static bool TryEscrowWagerBuyIn(
             AccountDatabase db,
             Guid payerAccountId,
@@ -67,7 +110,8 @@ namespace YARG.Tour
             IReadOnlyList<TourGigSongOutcome> outcomes,
             IReadOnlyCollection<Guid> participatingAccountIds,
             bool aborted = false,
-            string? abortReason = null)
+            string? abortReason = null,
+            TourDefinition? activeTour = null)
         {
             var bandBefore = db.GetBand(bandId);
             string bandName = bandBefore?.BandName ?? "Band";
@@ -152,6 +196,64 @@ namespace YARG.Tour
                 newEraInfo.EraNumber,
                 newEraInfo.TransportTier);
 
+            bool tourCompleted = false;
+            string completedTourId = string.Empty;
+            string completedTourName = string.Empty;
+            long tourBonusCash = 0;
+            long tourBonusFans = 0;
+            int tourBonusTokens = 0;
+            string? unlockedShopTag = null;
+
+            // Auto-detect Whole-Tour Completion when all non-wager gigs of the Band's Active Tour are cleared!
+            if (passed && !gig.IsWager)
+            {
+                var resolvedTour = activeTour ?? TryRestoreActiveTour(updatedBand ?? bandBefore);
+                if (resolvedTour != null && !resolvedTour.IsWager && resolvedTour.Gigs.Count > 0)
+                {
+                    bool matchesActive = string.IsNullOrWhiteSpace(updatedBand?.ActiveTourId) ||
+                        string.Equals(updatedBand!.ActiveTourId, resolvedTour.Id, StringComparison.OrdinalIgnoreCase);
+                    bool gigBelongsToTour = resolvedTour.Gigs.Any(g =>
+                        string.Equals(g.Id, gig.Id, StringComparison.OrdinalIgnoreCase));
+
+                    if (matchesActive && gigBelongsToTour)
+                    {
+                        var passedIds = db.GetPassedGigIds(bandId);
+                        var requiredTourGigs = resolvedTour.Gigs.Where(g => !g.IsWager).ToList();
+                        int clearedInTour = requiredTourGigs.Count(g => passedIds.Contains(g.Id));
+
+                        if (requiredTourGigs.Count > 0 && clearedInTour >= requiredTourGigs.Count)
+                        {
+                            tourCompleted = true;
+                            completedTourId = resolvedTour.Id;
+                            completedTourName = resolvedTour.Name;
+                            tourBonusCash = Math.Max(0, resolvedTour.CompletionBonusCash);
+                            tourBonusFans = Math.Max(0, resolvedTour.CompletionBonusFans);
+                            tourBonusTokens = Math.Max(0, resolvedTour.CompletionForgeTokens);
+                            unlockedShopTag = resolvedTour.UnlockShopTag;
+
+                            updatedBand = db.RecordBandTourCompletion(
+                                bandId,
+                                resolvedTour.Id,
+                                resolvedTour.Name,
+                                resolvedTour.Category.ToString(),
+                                clearedInTour,
+                                requiredTourGigs.Count,
+                                tourBonusCash,
+                                tourBonusFans,
+                                tourBonusTokens,
+                                distinctAccounts) ?? updatedBand;
+
+                            newEraInfo = SplitCareerCalculator.GetEraForFans(updatedBand?.TotalFans ?? newTotalFans);
+
+                            foreach (var accountId in distinctAccounts)
+                            {
+                                EvaluateCumulativeAchievements(db, achievements, accountId);
+                            }
+                        }
+                    }
+                }
+            }
+
             int finalEra = updatedBand?.CurrentEra ?? prevEra;
             return new TourGigCompletionResult
             {
@@ -173,6 +275,13 @@ namespace YARG.Tour
                 NewEra = finalEra,
                 NewEraName = newEraInfo.EraName,
                 NewTransportName = newEraInfo.TransportName,
+                TourCompleted = tourCompleted,
+                CompletedTourId = completedTourId,
+                CompletedTourName = completedTourName,
+                TourCompletionBonusCash = tourBonusCash,
+                TourCompletionBonusFans = tourBonusFans,
+                TourCompletionForgeTokens = tourBonusTokens,
+                UnlockedShopTag = unlockedShopTag,
             };
         }
 
@@ -183,7 +292,10 @@ namespace YARG.Tour
             int bandEra,
             ShopItemDefinition item,
             out string error,
-            out List<AchievementDefinition> newlyUnlocked)
+            out List<AchievementDefinition> newlyUnlocked,
+            BandRecord? band = null,
+            string? activeTourTag = null,
+            HashSet<string>? completedTourTags = null)
         {
             error = string.Empty;
             newlyUnlocked = new List<AchievementDefinition>();
@@ -201,7 +313,19 @@ namespace YARG.Tour
                 return false;
             }
 
-            if (bandEra < item.RequiredEra)
+            if (item.UnlockScope != ShopUnlockScope.Core)
+            {
+                var completedIds = band != null
+                    ? db.GetBandCompletedTourIds(band.Id)
+                    : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                if (!ShopCatalog.IsItemUnlockedForBand(item, band, completedIds, activeTourTag, completedTourTags, out string tourLock))
+                {
+                    error = tourLock;
+                    return false;
+                }
+            }
+            else if (bandEra < item.RequiredEra)
             {
                 error = $"Requires Band Era {item.RequiredEra} (current Era {bandEra}).";
                 return false;

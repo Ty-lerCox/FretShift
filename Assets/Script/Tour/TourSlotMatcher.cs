@@ -505,6 +505,30 @@ namespace YARG.Tour
                 return false;
             }
 
+            if (!string.IsNullOrWhiteSpace(rule.RequiredSourceHint))
+            {
+                string hint = rule.RequiredSourceHint!.Trim();
+                string src = (song.Source ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(src) ||
+                    src.IndexOf(hint, StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    return false;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(rule.RequiredArtist))
+            {
+                string reqArtist = NormalizeArtist(rule.RequiredArtist);
+                string candArtist = NormalizeArtist(song.Artist);
+                if (string.IsNullOrEmpty(candArtist) ||
+                    (candArtist != reqArtist &&
+                     !candArtist.StartsWith(reqArtist, StringComparison.Ordinal) &&
+                     !reqArtist.StartsWith(candArtist, StringComparison.Ordinal)))
+                {
+                    return false;
+                }
+            }
+
             if (rule.PreferredGenres != null && rule.PreferredGenres.Count > 0)
             {
                 bool genreOk = rule.PreferredGenres.Any(g =>
@@ -541,6 +565,30 @@ namespace YARG.Tour
 
         private static bool MatchesSoft(TourSongCandidate song, GigSlotRule rule)
         {
+            if (!string.IsNullOrWhiteSpace(rule.RequiredSourceHint))
+            {
+                string hint = rule.RequiredSourceHint!.Trim();
+                string src = (song.Source ?? string.Empty).Trim();
+                if (!string.IsNullOrEmpty(src) &&
+                    src.IndexOf(hint, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(rule.RequiredArtist))
+            {
+                string reqArtist = NormalizeArtist(rule.RequiredArtist);
+                string candArtist = NormalizeArtist(song.Artist);
+                if (!string.IsNullOrEmpty(candArtist) &&
+                    (candArtist == reqArtist ||
+                     candArtist.StartsWith(reqArtist, StringComparison.Ordinal) ||
+                     reqArtist.StartsWith(candArtist, StringComparison.Ordinal)))
+                {
+                    return true;
+                }
+            }
+
             if (rule.PreferRealGuitar && song.HasRealGuitar)
             {
                 return true;

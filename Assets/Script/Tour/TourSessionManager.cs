@@ -33,10 +33,13 @@ namespace YARG.Tour
     /// </summary>
     public static class TourSessionManager
     {
-        private const string TOUR_CATALOG_RELATIVE = "tours/core_tour.json";
+        private const string TOUR_CATALOG_DIR_RELATIVE = "tours";
+        private const string TOUR_CATALOG_LEGACY_RELATIVE = "tours/core_tour.json";
         private const string SHOP_CATALOG_RELATIVE = "shop_catalog.json";
 
         private static readonly System.Random _rng = new();
+        private static readonly TourCatalogIndex _tourIndex = new();
+        private static int _indexedLibraryRevision = -1;
 
         public static TourCatalog TourCatalog { get; private set; } = TourCatalog.LoadFromFileOrDefault(null);
         public static ShopCatalog ShopCatalog { get; private set; } = ShopCatalog.LoadFromFileOrDefault(null);
@@ -46,27 +49,46 @@ namespace YARG.Tour
 
         public static bool HasActiveGig => ActiveSession != null;
 
+        /// <summary>True once at least one song of the active multi-song gig has completed (mid-setlist).</summary>
+        public static bool HasStartedGigSetlist => ActiveSession != null && ActiveSession.Outcomes.Count > 0;
+
         public static bool IsActiveGigForcingFail =>
             ActiveSession != null && ActiveSession.Gig.Modifiers.Contains(GigModifierKind.NoSafetyNet);
 
         public static bool HasRowdyCrowdModifier =>
             ActiveSession != null && ActiveSession.Gig.Modifiers.Contains(GigModifierKind.RowdyCrowd);
 
+        public static TourCatalogIndex GetOrRebuildTourIndex(bool forceRebuild = false)
+        {
+            int rev = SongContainer.LibraryRevision;
+            if (forceRebuild || _indexedLibraryRevision != rev || _tourIndex.TotalTourCount == 0)
+            {
+                var candidates = BuildFullLibraryCandidates(out _);
+                _tourIndex.Rebuild(TourCatalog.Tours, candidates);
+                _indexedLibraryRevision = rev;
+            }
+
+            return _tourIndex;
+        }
+
         public static void Init()
         {
             try
             {
-                string tourPath = Path.Combine(PathHelper.StreamingAssetsPath, TOUR_CATALOG_RELATIVE);
+                string tourDir = Path.Combine(PathHelper.StreamingAssetsPath, TOUR_CATALOG_DIR_RELATIVE);
+                string customTourDir = Path.Combine(PathHelper.PersistentDataPath, "custom", "tours");
+                string legacyTourPath = Path.Combine(PathHelper.StreamingAssetsPath, TOUR_CATALOG_LEGACY_RELATIVE);
                 string shopPath = Path.Combine(PathHelper.StreamingAssetsPath, SHOP_CATALOG_RELATIVE);
 
-                TourCatalog = TourCatalog.LoadFromFileOrDefault(tourPath);
+                TourCatalog = TourCatalog.LoadFromDirectoriesOrDefault(tourDir, customTourDir, legacyTourPath);
                 ShopCatalog = ShopCatalog.LoadFromFileOrDefault(shopPath);
+                _indexedLibraryRevision = -1;
 
                 Setlist.Changed -= OnSetlistChanged;
                 Setlist.Changed += OnSetlistChanged;
 
                 YargLogger.LogInfo(
-                    $"TourSessionManager initialized ({TourCatalog.Gigs.Count} gigs, {ShopCatalog.Items.Count} shop items)");
+                    $"TourSessionManager initialized ({TourCatalog.Tours.Count} curated tours, {TourCatalog.Gigs.Count} gigs, {ShopCatalog.Items.Count} shop items)");
             }
             catch (Exception ex)
             {
@@ -527,7 +549,10 @@ namespace YARG.Tour
                 string eraText = result.EraUpgraded
                     ? $" | ERA {result.NewEra}: {result.NewTransportName}!"
                     : string.Empty;
-                return $"GIG CLEARED! {result.GigName} ({result.AverageStars:0.0}*) +${result.BonusCashAwardedPerAccount:N0}, +{result.BonusFansAwarded:N0} Fans{tokenText}{eraText}";
+                string tourText = result.TourCompleted
+                    ? $" | TOUR COMPLETE: {result.CompletedTourName} (+${result.TourCompletionBonusCash:N0})!"
+                    : string.Empty;
+                return $"GIG CLEARED! {result.GigName} ({result.AverageStars:0.0}*) +${result.BonusCashAwardedPerAccount:N0}, +{result.BonusFansAwarded:N0} Fans{tokenText}{eraText}{tourText}";
             }
 
             string wagerNote = result.IsWager && result.WagerBuyIn > 0
@@ -575,6 +600,15 @@ namespace YARG.Tour
                 {
                     ToastManager.ToastSuccess(
                         $"NEW ERA UNLOCKED! {result.BandName} reached Era {result.NewEra}: {result.NewEraName} ({result.NewTransportName})!");
+                }
+
+                if (result.TourCompleted)
+                {
+                    string shopUnlockNote = !string.IsNullOrWhiteSpace(result.UnlockedShopTag)
+                        ? " New Tour Gear unlocked in Shop!"
+                        : string.Empty;
+                    ToastManager.ToastSuccess(
+                        $"TOUR COMPLETED! {result.CompletedTourName} — +${result.TourCompletionBonusCash:N0} Bonus Cash | +{result.TourCompletionBonusFans:N0} Fans!{shopUnlockNote}");
                 }
             }
             else

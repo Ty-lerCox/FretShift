@@ -1,0 +1,295 @@
+{
+  "Version": 3,
+  "Id": "90s_grunge_alt_circuit",
+  "Name": "90s Grunge & Alt-Rock Circuit",
+  "Subtitle": "5-Gig Flannel & Fuzz Tour (1990–1999 Grunge, Alternative & Punk)",
+  "Description": "From damp Seattle basements to 90s festival mainstages — distortion pedals maxed and angst turned to 11.",
+  "Category": "Genre",
+  "BandFormat": "Full Band",
+  "Tags": [
+    "90s",
+    "90s_grunge",
+    "grunge",
+    "alternative",
+    "seattle"
+  ],
+  "DifficultyProgression": "Era 1 -> Era 4",
+  "CompletionBonusCash": 2400,
+  "CompletionBonusFans": 1750,
+  "CompletionForgeTokens": 1,
+  "UnlockShopTag": "90s_grunge",
+  "Gigs": [
+    {
+      "Id": "grunge_gig1_seattle_dive",
+      "VenueId": "grunge_crocodile",
+      "VenueName": "Seattle Rainy Basement",
+      "RequiredEra": 1,
+      "Name": "1. Flannel & Feedback",
+      "Description": "Raw 90s grunge and alternative openers.",
+      "BonusCash": 340,
+      "BonusFans": 140,
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "90s Opener #1",
+          "PreferredGenres": [
+            "Grunge",
+            "Alternative",
+            "Alternative Rock"
+          ],
+          "YearMin": 1990,
+          "YearMax": 1999,
+          "MaxDifficulty": 3
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "90s Opener #2",
+          "PreferredGenres": [
+            "Grunge",
+            "Alternative",
+            "Rock"
+          ],
+          "YearMin": 1990,
+          "YearMax": 1999,
+          "MaxDifficulty": 3
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "90s Closer",
+          "PreferredGenres": [
+            "Grunge",
+            "Alternative",
+            "Punk"
+          ],
+          "YearMin": 1990,
+          "YearMax": 1999,
+          "MaxDifficulty": 3
+        }
+      ]
+    },
+    {
+      "Id": "grunge_gig2_college_radio",
+      "VenueId": "grunge_college_hall",
+      "VenueName": "College Radio Showcase",
+      "RequiredEra": 1,
+      "Name": "2. Sub-Pop Underground Headliner",
+      "Description": "Pack the underground hall with 90s alt classics. Hold 4.0* average.",
+      "IsHeadliner": true,
+      "BonusCash": 580,
+      "BonusFans": 280,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "90s Alt #1",
+          "PreferredGenres": [
+            "Grunge",
+            "Alternative",
+            "Indie"
+          ],
+          "YearMin": 1990,
+          "YearMax": 1999,
+          "MinDifficulty": 1,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "90s Alt #2",
+          "PreferredGenres": [
+            "Grunge",
+            "Alternative",
+            "Punk"
+          ],
+          "YearMin": 1990,
+          "YearMax": 1999,
+          "MinDifficulty": 1,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "90s Encore (Your Pick)"
+        }
+      ]
+    },
+    {
+      "Id": "grunge_gig3_pacific_nw",
+      "VenueId": "grunge_portland_theater",
+      "VenueName": "Pacific NW Theater",
+      "RequiredEra": 2,
+      "Name": "3. Heavy Fuzz Theater",
+      "Description": "Drop-D riffs and soaring choruses from the heart of the 90s.",
+      "BonusCash": 950,
+      "BonusFans": 500,
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "90s Heavy #1",
+          "PreferredGenres": [
+            "Grunge",
+            "Alternative",
+            "Hard Rock",
+            "Metal"
+          ],
+          "YearMin": 1990,
+          "YearMax": 1999,
+          "MinDifficulty": 2,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "90s Heavy #2",
+          "PreferredGenres": [
+            "Grunge",
+            "Alternative",
+            "Rock"
+          ],
+          "YearMin": 1990,
+          "YearMax": 1999,
+          "MinDifficulty": 2,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "90s Punk Pick",
+          "PreferredGenres": [
+            "Punk",
+            "Alternative",
+            "Grunge"
+          ],
+          "YearMin": 1990,
+          "YearMax": 1999,
+          "MinDifficulty": 2,
+          "MaxDifficulty": 5
+        }
+      ]
+    },
+    {
+      "Id": "grunge_gig4_lolla_stage",
+      "VenueId": "grunge_summer_fest",
+      "VenueName": "90s Summer Festival",
+      "RequiredEra": 3,
+      "Name": "4. Summer Festival Mainstage",
+      "Description": "A rowdy 90s mosh pit demands 4.5* across four anthems.",
+      "IsHeadliner": true,
+      "BonusCash": 2050,
+      "BonusFans": 1250,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "90s Anthem #1",
+          "PreferredGenres": [
+            "Grunge",
+            "Alternative"
+          ],
+          "YearMin": 1990,
+          "YearMax": 1999,
+          "MinDifficulty": 3,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "90s Anthem #2",
+          "PreferredGenres": [
+            "Grunge",
+            "Alternative",
+            "Hard Rock"
+          ],
+          "YearMin": 1990,
+          "YearMax": 1999,
+          "MinDifficulty": 3,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "90s Anthem #3",
+          "PreferredGenres": [
+            "Punk",
+            "Alternative",
+            "Metal"
+          ],
+          "YearMin": 1990,
+          "YearMax": 1999,
+          "MinDifficulty": 3,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "BlindAudition",
+          "Label": "90s Mystery Track"
+        }
+      ]
+    },
+    {
+      "Id": "grunge_gig5_seattle_finale",
+      "VenueId": "grunge_key_arena",
+      "VenueName": "Seattle Mega-Arena",
+      "RequiredEra": 4,
+      "Name": "5. Generation X Finale",
+      "Description": "Close out the decade with No Safety Net and Rowdy Crowd.",
+      "IsHeadliner": true,
+      "BonusCash": 4200,
+      "BonusFans": 2900,
+      "ForgeTokenReward": 2,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "NoSafetyNet",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "90s Finale #1",
+          "PreferredGenres": [
+            "Grunge",
+            "Alternative",
+            "Metal"
+          ],
+          "YearMin": 1990,
+          "YearMax": 1999,
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "90s Finale #2",
+          "PreferredGenres": [
+            "Grunge",
+            "Alternative",
+            "Punk"
+          ],
+          "YearMin": 1990,
+          "YearMax": 1999,
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "90s Finale #3",
+          "PreferredGenres": [
+            "Grunge",
+            "Alternative",
+            "Rock"
+          ],
+          "YearMin": 1990,
+          "YearMax": 1999,
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "90s Grand Encore"
+        }
+      ]
+    }
+  ]
+}

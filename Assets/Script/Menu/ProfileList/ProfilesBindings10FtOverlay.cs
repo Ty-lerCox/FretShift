@@ -2,13 +2,18 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Cysharp.Threading.Tasks;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using YARG.Accounts;
 using YARG.Core;
+using YARG.Core.Audio;
 using YARG.Core.Game;
 using YARG.Helpers.Extensions;
+using YARG.Input;
+using YARG.Input.Bindings;
+using YARG.Menu.Data;
 using YARG.Menu.Persistent;
 using YARG.Player;
 using YARG.Settings.Customization;
@@ -42,6 +47,8 @@ namespace YARG.Menu.ProfileList
         private TextMeshProUGUI _cosmeticsSub = null!;
         private TextMeshProUGUI _statusVal = null!;
         private TextMeshProUGUI _statusSub = null!;
+        private TextMeshProUGUI _inputHealthTitle = null!;
+        private RectTransform _quickBindMicBtn = null!;
         private RectTransform _inputHealthRow = null!;
         private FretActionButton _editBindingsBtn = null!;
 
@@ -152,16 +159,27 @@ namespace YARG.Menu.ProfileList
             MountStatWell(statsRow, "EQUIPPED COSMETICS", MaterialTokens.Cyan, out _cosmeticsVal, out _cosmeticsSub);
             MountStatWell(statsRow, "LINEUP STATUS", MaterialTokens.EmeraldMint, out _statusVal, out _statusSub);
 
-            // Live Input / Instrument Status Well
+            // Live Input / Vocal Microphone Status Well
             var healthWell = MaterialLayout.CreatePanel(stageRoot, "InputHealthWell", MaterialTokens.BgWell, radius: 14);
-            MaterialLayout.SetLayout(healthWell, height: 84f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(healthWell, height: 92f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddVLayout(healthWell, spacing: 8f, padding: new RectOffset(18, 18, 12, 12), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
 
-            var hLbl = MaterialLayout.CreateText(healthWell, "INPUT & HARDWARE CHANNELS", 13f, MaterialTokens.EmeraldMint, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(hLbl, height: 18f, flexW: 1f, flexH: 0f);
+            var hHead = MaterialLayout.CreateChild(healthWell, "HealthHeader");
+            MaterialLayout.SetLayout(hHead, height: 24f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(hHead, spacing: 10f, align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: false);
+
+            _inputHealthTitle = MaterialLayout.CreateText(hHead, "INPUT & HARDWARE CHANNELS", 13f, MaterialTokens.EmeraldMint, FontWeight.Bold, uppercase: true, allowOverflow: false);
+            MaterialLayout.SetLayout(_inputHealthTitle, width: 0f, height: 18f, flexW: 1f, flexH: 0f, minW: 0f);
+
+            _quickBindMicBtn = MaterialLayout.CreatePanel(hHead, "QuickBindMicChip", MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.16f), radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.45f), borderThickness: 1, raycastTarget: true);
+            MaterialLayout.SetLayout(_quickBindMicBtn, height: 24f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_quickBindMicBtn, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
+            var qbTxt = MaterialLayout.CreateText(_quickBindMicBtn, "QUICK BIND VOCAL MIC", 11.5f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            MaterialLayout.SetLayout(qbTxt, height: 16f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(_quickBindMicBtn, OpenQuickVocalMicPicker);
 
             _inputHealthRow = MaterialLayout.CreateChild(healthWell, "HealthChips");
-            MaterialLayout.SetLayout(_inputHealthRow, height: 32f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(_inputHealthRow, height: 34f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(_inputHealthRow, spacing: 8f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
 
             MaterialLayout.CreateSpacer(stageRoot, flexH: true);
@@ -282,16 +300,132 @@ namespace YARG.Menu.ProfileList
             _statusSub.text = seated ? "Active in Couch Lineup" : "Press [BLUE] to seat";
 
             _inputHealthRow.DestroyChildren();
-            string[] channels = prof.GameMode == GameMode.ProGuitar
-                ? new[] { "E · OK", "A · OK", "D · OK", "G · OK", "B · OK", "e · OK" }
-                : new[] { "GREEN", "RED", "YELLOW", "BLUE", "ORANGE", "STRUM" };
-            foreach (var ch in channels)
+            if (prof.GameMode == GameMode.Vocals)
             {
-                var chip = MaterialLayout.CreatePanel(_inputHealthRow, $"Ch_{ch}", MaterialTokens.BgTonal, radius: 8);
-                MaterialLayout.SetLayout(chip, width: 60f, flexW: 1f, flexH: 1f);
-                MaterialLayout.AddHLayout(chip, align: TextAnchor.MiddleCenter);
-                var t = MaterialLayout.CreateText(chip, ch, 12.5f, MaterialTokens.TextLight, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
-                MaterialLayout.SetLayout(t, height: 18f, flexW: 0f, flexH: 0f);
+                var devInfo = BindingsContainer.GetDeviceInfoForProfile(prof);
+                int liveCount = devInfo?.Microphones.Count ?? 0;
+                int savedCount = devInfo?.UnresolvedMicrophones.Count ?? 0;
+                int connectedCount = MicrophoneWatcher.Connected.Count;
+                _inputHealthTitle.text = $"VOCAL MICROPHONE ({liveCount} LIVE · {connectedCount} CONNECTED)";
+                _quickBindMicBtn.gameObject.SetActive(true);
+
+                if (devInfo != null && liveCount > 0)
+                {
+                    foreach (var mic in devInfo.Microphones.Take(3))
+                    {
+                        var chip = MaterialLayout.CreatePanel(_inputHealthRow, "BoundMic", MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.18f), radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.45f), borderThickness: 1, raycastTarget: true);
+                        MaterialLayout.SetLayout(chip, width: 60f, flexW: 1f, flexH: 1f);
+                        MaterialLayout.AddHLayout(chip, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
+                        var t = MaterialLayout.CreateText(chip, $"BOUND: {mic.DisplayName}", 12.5f, MaterialTokens.EmeraldBright, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: false);
+                        MaterialLayout.SetLayout(t, width: 0f, height: 18f, flexW: 1f, flexH: 0f, minW: 0f);
+                        MaterialLayout.MakeInteractive(chip, OpenQuickVocalMicPicker);
+                    }
+                }
+                else if (devInfo != null && savedCount > 0)
+                {
+                    string savedName = devInfo.UnresolvedMicrophones[0].Name;
+                    var chip = MaterialLayout.CreatePanel(_inputHealthRow, "SavedMic", MaterialTokens.WithAlpha(MaterialTokens.Amber, 0.16f), radius: 8, raycastTarget: true);
+                    MaterialLayout.SetLayout(chip, width: 60f, flexW: 1f, flexH: 1f);
+                    MaterialLayout.AddHLayout(chip, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
+                    var t = MaterialLayout.CreateText(chip, $"SAVED (UNPLUGGED): {savedName} — CLICK TO REBIND", 12.5f, MaterialTokens.Gold, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: false);
+                    MaterialLayout.SetLayout(t, width: 0f, height: 18f, flexW: 1f, flexH: 0f, minW: 0f);
+                    MaterialLayout.MakeInteractive(chip, OpenQuickVocalMicPicker);
+                }
+                else
+                {
+                    var chip = MaterialLayout.CreatePanel(_inputHealthRow, "NoMic", MaterialTokens.BgTonal, radius: 8, raycastTarget: true);
+                    MaterialLayout.SetLayout(chip, width: 60f, flexW: 1f, flexH: 1f);
+                    MaterialLayout.AddHLayout(chip, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
+                    var t = MaterialLayout.CreateText(chip, "NO MICROPHONE BOUND — CLICK HERE TO PICK A MICROPHONE", 12.5f, MaterialTokens.TextSecondary, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: false);
+                    MaterialLayout.SetLayout(t, width: 0f, height: 18f, flexW: 1f, flexH: 0f, minW: 0f);
+                    MaterialLayout.MakeInteractive(chip, OpenQuickVocalMicPicker);
+                }
+            }
+            else
+            {
+                _inputHealthTitle.text = "INPUT & HARDWARE CHANNELS";
+                _quickBindMicBtn.gameObject.SetActive(false);
+
+                string[] channels = prof.GameMode == GameMode.ProGuitar
+                    ? new[] { "E · OK", "A · OK", "D · OK", "G · OK", "B · OK", "e · OK" }
+                    : new[] { "GREEN", "RED", "YELLOW", "BLUE", "ORANGE", "STRUM" };
+                foreach (var ch in channels)
+                {
+                    var chip = MaterialLayout.CreatePanel(_inputHealthRow, $"Ch_{ch}", MaterialTokens.BgTonal, radius: 8);
+                    MaterialLayout.SetLayout(chip, width: 60f, flexW: 1f, flexH: 1f);
+                    MaterialLayout.AddHLayout(chip, align: TextAnchor.MiddleCenter);
+                    var t = MaterialLayout.CreateText(chip, ch, 12.5f, MaterialTokens.TextLight, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+                    MaterialLayout.SetLayout(t, height: 18f, flexW: 0f, flexH: 0f);
+                }
+            }
+        }
+
+        private void OpenQuickVocalMicPicker()
+        {
+            var prof = FocusedProfile;
+            if (prof == null || DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
+            {
+                return;
+            }
+
+            var connected = MicrophoneWatcher.Connected
+                .OrderBy(info => MicrophoneClaim.IsBluetoothHandsFreeDevice(info.DisplayName) ? 1 : 0)
+                .ThenBy(info => info.DisplayName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (connected.Count == 0)
+            {
+                ToastManager.ToastWarning("No microphones detected. Plug in a USB/audio interface mic and try again.");
+                return;
+            }
+
+            var dialog = DialogManager.Instance.ShowList($"Bind Vocal Mic — {prof.Name}");
+            foreach (var mic in connected)
+            {
+                var captured = mic;
+                bool isBt = MicrophoneClaim.IsBluetoothHandsFreeDevice(captured.DisplayName);
+                string label = isBt ? $"{captured.DisplayName} [Bluetooth HFP]" : captured.DisplayName;
+                var btn = dialog.AddListButton(label, () =>
+                {
+                    DialogManager.Instance?.ClearDialog();
+                    BindVocalMicToProfileAsync(prof, captured).Forget();
+                });
+                if (btn != null && isBt)
+                {
+                    btn.SetBackgroundAndTextColor(MenuData.Colors.DarkButton);
+                }
+            }
+        }
+
+        private async UniTaskVoid BindVocalMicToProfileAsync(YargProfile prof, InputDeviceInfo mic)
+        {
+            var player = PlayerContainer.GetPlayerFromProfile(prof);
+            if (player == null)
+            {
+                player = PlayerContainer.CreatePlayerFromProfile(prof, resolveDevices: false);
+            }
+
+            if (player == null)
+            {
+                ToastManager.ToastWarning($"Could not seat profile '{prof.Name}'.");
+                return;
+            }
+
+            bool unique = MicrophoneWatcher.Connected.Count(other => other.Id == mic.Id) == 1;
+            var result = await MicrophoneClaim.TryClaimAsync(player, mic, matchSavedBinding: unique);
+            if (result is MicrophoneClaimResult.Claimed or MicrophoneClaimResult.AlreadyHeld)
+            {
+                BindingsContainer.SaveBindings();
+                ToastManager.ToastSuccess($"Bound Vocal Mic '{mic.DisplayName}' -> {prof.Name}");
+            }
+            else
+            {
+                ToastManager.ToastWarning($"Could not bind '{mic.DisplayName}' ({result}).");
+            }
+
+            if (isActiveAndEnabled)
+            {
+                RefreshScreen();
             }
         }
 

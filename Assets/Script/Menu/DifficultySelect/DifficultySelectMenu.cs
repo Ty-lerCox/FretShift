@@ -121,7 +121,7 @@ namespace YARG.Menu.DifficultySelect
             MaterialLayout.SetLayout(strip, height: 94f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(strip, spacing: 12f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
 
-            MountInfoTile(strip, "RUNTIME KEY SHIFT [YELLOW]", MaterialTokens.Cyan, out _keyShiftVal, out _keyShiftSub, () => StepTranspose(1));
+            MountKeyShiftTile(strip, out _keyShiftVal, out _keyShiftSub);
             MountInfoTile(strip, "VOCALIST RANGE", MaterialTokens.Sky, out _vocalVal, out _vocalSub, null);
             MountInfoTile(strip, "SMART CAPO SUBTRACTION", MaterialTokens.EmeraldMint, out _capoVal, out _capoSub, null);
             MountInfoTile(strip, "SONG SPEED [BLUE]", MaterialTokens.TextSecondary, out _speedVal, out _speedSub, CycleSongSpeed);
@@ -130,6 +130,53 @@ namespace YARG.Menu.DifficultySelect
             _columnsHost = MaterialLayout.CreateChild(_shell.BodySlot, "SeatColumnsGrid");
             MaterialLayout.SetLayout(_columnsHost, flexW: 1f, flexH: 1f, minH: 0f);
             MaterialLayout.AddHLayout(_columnsHost, spacing: 14f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
+        }
+
+        private void MountKeyShiftTile(
+            RectTransform parent,
+            out TextMeshProUGUI valTxt,
+            out TextMeshProUGUI subTxt)
+        {
+            var tile = MaterialLayout.CreatePanel(
+                parent,
+                "Tile_RuntimeKeyShift",
+                MaterialTokens.BgTonal,
+                radius: 14,
+                borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.34f),
+                borderThickness: 1,
+                raycastTarget: false);
+            MaterialLayout.SetLayout(tile, width: 100f, flexW: 1f, flexH: 1f);
+            MaterialLayout.AddVLayout(tile, spacing: 3f, padding: new RectOffset(14, 14, 9, 9), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+
+            var k = MaterialLayout.CreateText(tile, "RUNTIME KEY SHIFT [-/+ · WHEEL]", 11.5f, MaterialTokens.Cyan, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            k.characterSpacing = 1.2f;
+            MaterialLayout.SetLayout(k, height: 15f, flexW: 1f, flexH: 0f);
+
+            var ctrlRow = MaterialLayout.CreateChild(tile, "KeyShiftControls");
+            MaterialLayout.SetLayout(ctrlRow, height: 32f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(ctrlRow, spacing: 8f, align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: false);
+
+            var minusBtn = MaterialLayout.CreatePanel(ctrlRow, "KeyShiftMinus", MaterialTokens.BgElevated, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.40f), borderThickness: 1, raycastTarget: true);
+            MaterialLayout.SetLayout(minusBtn, width: 32f, height: 30f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(minusBtn, align: TextAnchor.MiddleCenter);
+            var minusTxt = MaterialLayout.CreateText(minusBtn, "-", 20f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(minusTxt, height: 22f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(minusBtn, () => StepTranspose(-1));
+
+            valTxt = MaterialLayout.CreateText(ctrlRow, string.Empty, 19f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: false);
+            valTxt.raycastTarget = true;
+            MaterialLayout.SetLayout(valTxt, width: 0f, height: 28f, flexW: 1f, flexH: 0f, minW: 0f);
+            MaterialLayout.MakeInteractive(valTxt.rectTransform, () => StepTranspose(1));
+
+            var plusBtn = MaterialLayout.CreatePanel(ctrlRow, "KeyShiftPlus", MaterialTokens.BgElevated, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.40f), borderThickness: 1, raycastTarget: true);
+            MaterialLayout.SetLayout(plusBtn, width: 32f, height: 30f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(plusBtn, align: TextAnchor.MiddleCenter);
+            var plusTxt = MaterialLayout.CreateText(plusBtn, "+", 20f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(plusTxt, height: 22f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(plusBtn, () => StepTranspose(1));
+
+            subTxt = MaterialLayout.CreateText(tile, string.Empty, 12.5f, MaterialTokens.TextSecondary, FontWeight.Regular);
+            MaterialLayout.SetLayout(subTxt, height: 17f, flexW: 1f, flexH: 0f);
         }
 
         private static void MountInfoTile(
@@ -199,12 +246,18 @@ namespace YARG.Menu.DifficultySelect
             BindTransposeAndCapoStrip(song, dot);
             BindSeatColumns(song, dot);
 
+            string backLabel = YARG.Tour.TourSessionManager.HasStartedGigSetlist
+                ? "Forfeit Gig"
+                : YARG.Tour.TourSessionManager.HasActiveGig
+                    ? "Cancel Gig"
+                    : "Back to Library";
+
             _shell.Footer.Bind(new FretFooterProps
             {
                 Hints = new[]
                 {
                     new FretHintItem(MaterialTokens.Emerald, "1-Click Ready / Start", OnFretGreen),
-                    new FretHintItem(MaterialTokens.Crimson, "Back to Library", OnFretRed),
+                    new FretHintItem(MaterialTokens.Crimson, backLabel, OnFretRed),
                     new FretHintItem(MaterialTokens.Gold, "Key Shift (-/+)", OnFretYellow),
                     new FretHintItem(MaterialTokens.Blue, "Song Speed", OnFretBlue),
                     new FretHintItem(MaterialTokens.Amber, "Sit Out This Song", OnFretOrange),
@@ -458,9 +511,43 @@ namespace YARG.Menu.DifficultySelect
 
         protected override void OnNavigateHorizontal(int delta)
         {
-            if (_humanPlayers.Count <= 1) return;
+            if (_humanPlayers.Count <= 1)
+            {
+                // Single-player ergonomic Left/Right direct Key Shift stepping
+                StepTranspose(delta);
+                return;
+            }
             _focusedSeatIndex = ((_focusedSeatIndex + delta) % _humanPlayers.Count + _humanPlayers.Count) % _humanPlayers.Count;
             RefreshScreen();
+        }
+
+        protected override bool OnMouseWheelScroll(int direction, bool fastModifier)
+        {
+            // Scroll Up (direction < 0) raises pitch (+1 st), Scroll Down (direction > 0) lowers pitch (-1 st)
+            StepTranspose(direction < 0 ? 1 : -1);
+            return true;
+        }
+
+        protected override void OnFretRed()
+        {
+            if (YARG.Tour.TourSessionManager.HasStartedGigSetlist)
+            {
+                YARG.Tour.TourDialogs.ShowForfeitGigConfirmation(() =>
+                {
+                    YARG.Tour.TourSessionManager.AbortActiveGig("Ended setlist early between gig songs.");
+                    YARG.Playlists.Setlist.EndShow();
+                    MenuManager.Instance.PopMenu();
+                });
+                return;
+            }
+
+            if (YARG.Tour.TourSessionManager.HasActiveGig)
+            {
+                // Backing out before Song #1 cancels only this single gig attempt cleanly (keeps ActiveTourId intact!)
+                YARG.Playlists.Setlist.EndShow();
+            }
+
+            base.OnFretRed();
         }
 
         protected override void OnFretGreen() => LoadGameplay();

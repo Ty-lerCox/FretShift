@@ -50,6 +50,7 @@ namespace YARG.Menu.Overshell
         Toggle,
         Stepper,
         Microphone,
+        AvailableMicrophone,
     }
 
     /// <summary>
@@ -120,6 +121,7 @@ namespace YARG.Menu.Overshell
         Preset,
         Stepper,
         Mic,
+        AddMic,
     }
 
     internal enum StepperKind
@@ -197,6 +199,7 @@ namespace YARG.Menu.Overshell
         public Guid Preset { get; private set; }
         public StepperKind Stepper { get; private set; }
         public MicDevice Mic { get; private set; }
+        public InputDeviceInfo FreeMic { get; private set; }
 
         public static RowPick ChooseProfile(YargProfile profile) =>
             new(RowPickKind.Profile) { Profile = profile };
@@ -248,6 +251,9 @@ namespace YARG.Menu.Overshell
 
         public static RowPick RemoveMic(MicDevice mic) =>
             new(RowPickKind.Mic) { Mic = mic };
+
+        public static RowPick AddMic(InputDeviceInfo mic) =>
+            new(RowPickKind.AddMic) { FreeMic = mic };
     }
 
     /// <summary>

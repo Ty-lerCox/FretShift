@@ -1,0 +1,344 @@
+{
+  "Version": 3,
+  "Id": "rb2_tour",
+  "Name": "Rock Band 2 — Tour Challenge",
+  "Subtitle": "7-Gig Classic Tour culminating in The Impossible Metal Challenge",
+  "Description": "Battle your way across Rock Band 2's greatest anthems and impossible-tier metal marathons.",
+  "Category": "Featured",
+  "BandFormat": "Full Band",
+  "Tags": [
+    "rb2",
+    "classic",
+    "full_band",
+    "featured"
+  ],
+  "DifficultyProgression": "Era 1 -> Era 4",
+  "CompletionBonusCash": 2800,
+  "CompletionBonusFans": 2000,
+  "CompletionForgeTokens": 2,
+  "UnlockShopTag": "rb2_tour",
+  "Gigs": [
+    {
+      "Id": "rb2_gig1_warmup_set",
+      "CampaignId": "rb2_tour",
+      "CampaignName": "Rock Band 2 — Tour Challenge",
+      "BandFormat": "Full Band",
+      "VenueId": "rb2_boston_basement",
+      "VenueName": "Boston Underground",
+      "RequiredEra": 1,
+      "Name": "1. Battle of the Bands",
+      "Description": "Rock Band 2 Warmup tier crowd-pleasers to start your tour challenge.",
+      "IsHeadliner": false,
+      "BonusCash": 320,
+      "BonusFans": 130,
+      "ForgeTokenReward": 0,
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Opener",
+          "RequiredTitle": "Eye of the Tiger",
+          "RequiredArtist": "Survivor",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Track 2",
+          "RequiredTitle": "My Own Worst Enemy",
+          "RequiredArtist": "Lit",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Closer",
+          "RequiredTitle": "Float On",
+          "RequiredArtist": "Modest Mouse",
+          "RequiredSourceHint": "rb2"
+        }
+      ]
+    },
+    {
+      "Id": "rb2_gig2_apprentice_set",
+      "CampaignId": "rb2_tour",
+      "CampaignName": "Rock Band 2 — Tour Challenge",
+      "BandFormat": "Full Band",
+      "VenueId": "rb2_austin_dive",
+      "VenueName": "Austin Dive Club",
+      "RequiredEra": 1,
+      "Name": "2. Grunge & 80s Headliner",
+      "Description": "Rock Band 2 early headliner. Hold 4.0* average for your Forge Token.",
+      "IsHeadliner": true,
+      "BonusCash": 520,
+      "BonusFans": 250,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Opener",
+          "RequiredTitle": "Drain You",
+          "RequiredArtist": "Nirvana",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Track 2",
+          "RequiredTitle": "Hungry Like the Wolf",
+          "RequiredArtist": "Duran Duran",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Encore",
+          "RequiredTitle": "Man in the Box",
+          "RequiredArtist": "Alice in Chains",
+          "RequiredSourceHint": "rb2"
+        }
+      ]
+    },
+    {
+      "Id": "rb2_gig3_club_tour",
+      "CampaignId": "rb2_tour",
+      "CampaignName": "Rock Band 2 — Tour Challenge",
+      "BandFormat": "Full Band",
+      "VenueId": "rb2_sf_theater",
+      "VenueName": "San Francisco Theater",
+      "RequiredEra": 2,
+      "Name": "3. Modern Rock Showcase",
+      "Description": "High-energy 90s and 2000s hits from Rock Band 2's mid tiers.",
+      "IsHeadliner": false,
+      "BonusCash": 750,
+      "BonusFans": 390,
+      "ForgeTokenReward": 0,
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Opener",
+          "RequiredTitle": "That's What You Get",
+          "RequiredArtist": "Paramore",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Track 2",
+          "RequiredTitle": "Today",
+          "RequiredArtist": "The Smashing Pumpkins",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Closer",
+          "RequiredTitle": "One Step Closer",
+          "RequiredArtist": "Linkin Park",
+          "RequiredSourceHint": "rb2"
+        }
+      ]
+    },
+    {
+      "Id": "rb2_gig4_anthem_headliner",
+      "CampaignId": "rb2_tour",
+      "CampaignName": "Rock Band 2 — Tour Challenge",
+      "BandFormat": "Full Band",
+      "VenueId": "rb2_ny_ballroom",
+      "VenueName": "New York Ballroom",
+      "RequiredEra": 2,
+      "Name": "4. Sing-Along Anthem Headliner",
+      "Description": "Four unforgettable Rock Band 2 sing-alongs. Average 4.0* to bring down the house.",
+      "IsHeadliner": true,
+      "BonusCash": 1100,
+      "BonusFans": 580,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Opener",
+          "RequiredTitle": "Psycho Killer",
+          "RequiredArtist": "Talking Heads",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Track 2",
+          "RequiredTitle": "White Wedding (Part 1)",
+          "RequiredArtist": "Billy Idol",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Track 3",
+          "RequiredTitle": "The Middle",
+          "RequiredArtist": "Jimmy Eat World",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Encore",
+          "RequiredTitle": "Livin' on a Prayer",
+          "RequiredArtist": "Bon Jovi",
+          "RequiredSourceHint": "rb2"
+        }
+      ]
+    },
+    {
+      "Id": "rb2_gig5_festival_set",
+      "CampaignId": "rb2_tour",
+      "CampaignName": "Rock Band 2 — Tour Challenge",
+      "BandFormat": "Full Band",
+      "VenueId": "rb2_london_stadium",
+      "VenueName": "London Festival Mainstage",
+      "RequiredEra": 3,
+      "Name": "5. Challenging Festival Set",
+      "Description": "Step up to Rock Band 2's Challenging tier with a Rowdy Crowd.",
+      "IsHeadliner": false,
+      "BonusCash": 1650,
+      "BonusFans": 920,
+      "ForgeTokenReward": 0,
+      "Modifiers": [
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Opener",
+          "RequiredTitle": "Go Your Own Way",
+          "RequiredArtist": "Fleetwood Mac",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Track 2",
+          "RequiredTitle": "Alive",
+          "RequiredArtist": "Pearl Jam",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Track 3",
+          "RequiredTitle": "Come Out and Play (Keep 'Em Separated)",
+          "RequiredArtist": "The Offspring",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Closer",
+          "RequiredTitle": "You Oughta Know",
+          "RequiredArtist": "Alanis Morissette",
+          "RequiredSourceHint": "rb2"
+        }
+      ]
+    },
+    {
+      "Id": "rb2_gig6_legend_showcase",
+      "CampaignId": "rb2_tour",
+      "CampaignName": "Rock Band 2 — Tour Challenge",
+      "BandFormat": "Full Band",
+      "VenueId": "rb2_rio_arena",
+      "VenueName": "Rio Amphitheater",
+      "RequiredEra": 3,
+      "Name": "6. Nightmare Legends Showcase",
+      "Description": "Four all-time Rock Band 2 classics. Average 4.5* to claim your Forge Token.",
+      "IsHeadliner": true,
+      "BonusCash": 2200,
+      "BonusFans": 1350,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Opener",
+          "RequiredTitle": "Any Way You Want It",
+          "RequiredArtist": "Journey",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Track 2",
+          "RequiredTitle": "Pinball Wizard",
+          "RequiredArtist": "The Who",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Track 3",
+          "RequiredTitle": "Carry on Wayward Son",
+          "RequiredArtist": "Kansas",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Encore",
+          "RequiredTitle": "Everlong",
+          "RequiredArtist": "Foo Fighters",
+          "RequiredSourceHint": "rb2"
+        }
+      ]
+    },
+    {
+      "Id": "rb2_gig7_impossible_encore",
+      "CampaignId": "rb2_tour",
+      "CampaignName": "Rock Band 2 — Tour Challenge",
+      "BandFormat": "Full Band",
+      "VenueId": "rb2_stockholm_arena",
+      "VenueName": "Stockholm Metal Dome",
+      "RequiredEra": 4,
+      "Name": "7. The Impossible Metal Challenge",
+      "Description": "Rock Band 2's brutal Impossible metal marathon. No Safety Net + Rowdy Crowd.",
+      "IsHeadliner": true,
+      "BonusCash": 4800,
+      "BonusFans": 3200,
+      "ForgeTokenReward": 2,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "NoSafetyNet",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Boss #1",
+          "RequiredTitle": "Chop Suey",
+          "RequiredArtist": "System of a Down",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Boss #2",
+          "RequiredTitle": "Ace of Spades '08",
+          "RequiredArtist": "Motörhead",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Boss #3",
+          "RequiredTitle": "Peace Sells",
+          "RequiredArtist": "Megadeth",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Boss #4",
+          "RequiredTitle": "Battery",
+          "RequiredArtist": "Metallica",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Grand Finale",
+          "RequiredTitle": "Painkiller",
+          "RequiredArtist": "Judas Priest",
+          "RequiredSourceHint": "rb2"
+        }
+      ]
+    }
+  ]
+}

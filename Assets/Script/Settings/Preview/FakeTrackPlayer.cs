@@ -409,7 +409,10 @@ namespace YARG.Settings.Preview
             _trackMaterial.StarpowerMode = ForceStarPower;
             _trackMaterial.GrooveMode = ForceGroove;
 
-            SettingsMenu.Instance.SettingChanged += OnSettingChanged;
+            if (SettingsMenu.Instance != null)
+            {
+                SettingsMenu.Instance.SettingChanged += OnSettingChanged;
+            }
 
             var highwayRenderer = _cameraPositioner.GetComponent<HighwayCameraRendering>();
             var camera = _cameraPositioner.GetComponent<Camera>();
@@ -662,7 +665,7 @@ namespace YARG.Settings.Preview
                 Destroy(_proKeysOverlayMaterial);
             }
 
-            if (_previewModeSupported)
+            if (_previewModeSupported && SettingsMenu.Instance != null)
             {
                 SettingsMenu.Instance.SettingChanged -= OnSettingChanged;
             }

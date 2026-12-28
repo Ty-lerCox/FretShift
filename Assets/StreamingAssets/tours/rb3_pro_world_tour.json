@@ -1,0 +1,351 @@
+{
+  "Version": 3,
+  "Id": "rb3_tour",
+  "Name": "Rock Band 3 — Road Challenges",
+  "Subtitle": "7-Gig Pro Band Road Trip from Midwest Roadhouse to Wembley",
+  "Description": "Classic 80s new wave, vinyl lounge grooves, and stadium epics from the Rock Band 3 setlist.",
+  "Category": "Featured",
+  "BandFormat": "Full Band",
+  "Tags": [
+    "rb3",
+    "classic",
+    "full_band",
+    "pro",
+    "featured"
+  ],
+  "DifficultyProgression": "Era 1 -> Era 4",
+  "CompletionBonusCash": 3000,
+  "CompletionBonusFans": 2200,
+  "CompletionForgeTokens": 2,
+  "UnlockShopTag": "rb3_tour",
+  "Gigs": [
+    {
+      "Id": "rb3_gig1_road_opener",
+      "CampaignId": "rb3_tour",
+      "CampaignName": "Rock Band 3 — Road Challenges",
+      "BandFormat": "Full Band",
+      "VenueId": "rb3_midwest_roadhouse",
+      "VenueName": "Midwest Roadhouse",
+      "RequiredEra": 1,
+      "Name": "1. First Road Stop",
+      "Description": "Rock Band 3 Warmup classics to start your Road Challenge.",
+      "IsHeadliner": false,
+      "BonusCash": 320,
+      "BonusFans": 130,
+      "ForgeTokenReward": 0,
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Opener",
+          "RequiredTitle": "I Love Rock N' Roll",
+          "RequiredArtist": "Joan Jett & The Blackhearts",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Track 2",
+          "RequiredTitle": "I Wanna Be Sedated",
+          "RequiredArtist": "Ramones",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Closer",
+          "RequiredTitle": "Just Like Heaven",
+          "RequiredArtist": "The Cure",
+          "RequiredSourceHint": "rb3"
+        }
+      ]
+    },
+    {
+      "Id": "rb3_gig2_classic_vibes",
+      "CampaignId": "rb3_tour",
+      "CampaignName": "Rock Band 3 — Road Challenges",
+      "BandFormat": "Full Band",
+      "VenueId": "rb3_portland_lounge",
+      "VenueName": "Portland Vinyl Lounge",
+      "RequiredEra": 1,
+      "Name": "2. Vinyl Lounge Headliner",
+      "Description": "Classic grooves from Rock Band 3's Apprentice tier. Hold 4.0* average.",
+      "IsHeadliner": true,
+      "BonusCash": 540,
+      "BonusFans": 250,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Opener",
+          "RequiredTitle": "Space Oddity",
+          "RequiredArtist": "David Bowie",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Track 2",
+          "RequiredTitle": "Don't Stand So Close to Me",
+          "RequiredArtist": "The Police",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Encore",
+          "RequiredTitle": "Werewolves of London",
+          "RequiredArtist": "Warren Zevon",
+          "RequiredSourceHint": "rb3"
+        }
+      ]
+    },
+    {
+      "Id": "rb3_gig3_80s_rewind",
+      "CampaignId": "rb3_tour",
+      "CampaignName": "Rock Band 3 — Road Challenges",
+      "BandFormat": "Full Band",
+      "VenueId": "rb3_miami_neon",
+      "VenueName": "Miami Neon Club",
+      "RequiredEra": 2,
+      "Name": "3. 80s Rewind Showcase",
+      "Description": "Four pure 80s new-wave & rock icons from Rock Band 3.",
+      "IsHeadliner": false,
+      "BonusCash": 820,
+      "BonusFans": 420,
+      "ForgeTokenReward": 0,
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Opener",
+          "RequiredTitle": "Everybody Wants to Rule the World",
+          "RequiredArtist": "Tears for Fears",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Track 2",
+          "RequiredTitle": "Heart of Glass",
+          "RequiredArtist": "Blondie",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Track 3",
+          "RequiredTitle": "The Power of Love",
+          "RequiredArtist": "Huey Lewis and the News",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Closer",
+          "RequiredTitle": "Walk of Life",
+          "RequiredArtist": "Dire Straits",
+          "RequiredSourceHint": "rb3"
+        }
+      ]
+    },
+    {
+      "Id": "rb3_gig4_rock_showcase",
+      "CampaignId": "rb3_tour",
+      "CampaignName": "Rock Band 3 — Road Challenges",
+      "BandFormat": "Full Band",
+      "VenueId": "rb3_nashville_theater",
+      "VenueName": "Nashville Theater",
+      "RequiredEra": 2,
+      "Name": "4. Classic Rock Road Headliner",
+      "Description": "Four radio legends from Rock Band 3's Moderate tier. Hold 4.0* average.",
+      "IsHeadliner": true,
+      "BonusCash": 1100,
+      "BonusFans": 600,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Opener",
+          "RequiredTitle": "Plush",
+          "RequiredArtist": "Stone Temple Pilots",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Track 2",
+          "RequiredTitle": "Centerfold",
+          "RequiredArtist": "The J. Geils Band",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Track 3",
+          "RequiredTitle": "Fly Like an Eagle",
+          "RequiredArtist": "Steve Miller Band",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Encore",
+          "RequiredTitle": "Here I Go Again",
+          "RequiredArtist": "Whitesnake",
+          "RequiredSourceHint": "rb3"
+        }
+      ]
+    },
+    {
+      "Id": "rb3_gig5_heavy_rotation",
+      "CampaignId": "rb3_tour",
+      "CampaignName": "Rock Band 3 — Road Challenges",
+      "BandFormat": "Full Band",
+      "VenueId": "rb3_detroit_arena",
+      "VenueName": "Detroit Arena",
+      "RequiredEra": 3,
+      "Name": "5. Heavy Rotation Arena",
+      "Description": "Turn up the amps across Rock Band 3's Challenging tier before a Rowdy Crowd.",
+      "IsHeadliner": false,
+      "BonusCash": 1650,
+      "BonusFans": 950,
+      "ForgeTokenReward": 0,
+      "Modifiers": [
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Opener",
+          "RequiredTitle": "Break on Through (To the Other Side)",
+          "RequiredArtist": "The Doors",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Track 2",
+          "RequiredTitle": "Cold as Ice",
+          "RequiredArtist": "Foreigner",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Track 3",
+          "RequiredTitle": "Du Hast",
+          "RequiredArtist": "Rammstein",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Closer",
+          "RequiredTitle": "Sister Christian",
+          "RequiredArtist": "Night Ranger",
+          "RequiredSourceHint": "rb3"
+        }
+      ]
+    },
+    {
+      "Id": "rb3_gig6_virtuoso_arena",
+      "CampaignId": "rb3_tour",
+      "CampaignName": "Rock Band 3 — Road Challenges",
+      "BandFormat": "Full Band",
+      "VenueId": "rb3_sydney_stage",
+      "VenueName": "Sydney Harbor Stage",
+      "RequiredEra": 3,
+      "Name": "6. Nightmare All-Star Show",
+      "Description": "High-tempo Nightmare tier favorites from Rock Band 3. Average 4.5*.",
+      "IsHeadliner": true,
+      "BonusCash": 2200,
+      "BonusFans": 1350,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Opener",
+          "RequiredTitle": "Been Caught Stealing",
+          "RequiredArtist": "Jane's Addiction",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Track 2",
+          "RequiredTitle": "Crosstown Traffic",
+          "RequiredArtist": "The Jimi Hendrix Experience",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Track 3",
+          "RequiredTitle": "Misery Business",
+          "RequiredArtist": "Paramore",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Encore",
+          "RequiredTitle": "Saturday Night's Alright for Fighting",
+          "RequiredArtist": "Elton John",
+          "RequiredSourceHint": "rb3"
+        }
+      ]
+    },
+    {
+      "Id": "rb3_gig7_grand_finale",
+      "CampaignId": "rb3_tour",
+      "CampaignName": "Rock Band 3 — Road Challenges",
+      "BandFormat": "Full Band",
+      "VenueId": "rb3_wembley_stage",
+      "VenueName": "Wembley Mega-Stage",
+      "RequiredEra": 4,
+      "Name": "7. World Stadium Grand Finale",
+      "Description": "Rock Band 3's greatest stadium epics back-to-back. No Safety Net, 4.5* avg, 2 Forge Tokens.",
+      "IsHeadliner": true,
+      "BonusCash": 5000,
+      "BonusFans": 3500,
+      "ForgeTokenReward": 2,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "NoSafetyNet"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Epic #1",
+          "RequiredTitle": "Smoke on the Water",
+          "RequiredArtist": "Deep Purple",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Epic #2",
+          "RequiredTitle": "No One Knows",
+          "RequiredArtist": "Queens of the Stone Age",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Epic #3",
+          "RequiredTitle": "Bohemian Rhapsody",
+          "RequiredArtist": "Queen",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Epic #4",
+          "RequiredTitle": "Crazy Train",
+          "RequiredArtist": "Ozzy Osbourne",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Grand Encore",
+          "RequiredTitle": "Free Bird",
+          "RequiredArtist": "Lynyrd Skynyrd",
+          "RequiredSourceHint": "rb3"
+        }
+      ]
+    }
+  ]
+}

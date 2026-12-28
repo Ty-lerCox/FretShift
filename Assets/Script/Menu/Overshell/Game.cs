@@ -324,6 +324,20 @@ namespace YARG.Menu.Overshell
             return claimed;
         }
 
+        public async Cysharp.Threading.Tasks.UniTask<bool> TryClaimFreeMicAsync(
+            YargPlayer player,
+            InputDeviceInfo input,
+            bool matchSavedBinding)
+        {
+            bool claimed = await MicrophoneClaim.TryClaimAsync(player, input, matchSavedBinding) == MicrophoneClaimResult.Claimed;
+            if (claimed)
+            {
+                SeatMemory.RememberTappedMic(player.Profile, input.Id);
+            }
+
+            return claimed;
+        }
+
         public bool TransferMic(YargPlayer from, YargPlayer to, MicDevice mic, bool uniqueDevice)
         {
             var micId = mic.Id;

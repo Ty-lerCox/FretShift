@@ -1,0 +1,208 @@
+{
+  "Version": 3,
+  "Id": "rb4_rivaltour",
+  "Name": "Rock Band 4 — Rivals Circuit",
+  "Subtitle": "5-Gig Modern Era Tour (RB4 & 2010s–2020s Library Driven)",
+  "Description": "Climb the Rivals leaderboard across Rock Band 4 and modern-era rock, pop-rock, and alternative tracks.",
+  "Category": "GameAndDlc",
+  "BandFormat": "Full Band",
+  "Tags": [
+    "rb4",
+    "rivals",
+    "modern",
+    "2010s",
+    "2020s"
+  ],
+  "DifficultyProgression": "Era 1 -> Era 4",
+  "CompletionBonusCash": 2400,
+  "CompletionBonusFans": 1700,
+  "CompletionForgeTokens": 1,
+  "UnlockShopTag": "rb4_rivals",
+  "Gigs": [
+    {
+      "Id": "rb4_gig1_bronze_opener",
+      "VenueId": "rb4_loft_stage",
+      "VenueName": "Boston Loft Showcase",
+      "RequiredEra": 1,
+      "Name": "1. Bronze Tier Showcase",
+      "Description": "Modern warm-up tracks prioritizing your Rock Band 4 & 2010s+ library.",
+      "BonusCash": 350,
+      "BonusFans": 150,
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB4 Opener",
+          "RequiredSourceHint": "rb4",
+          "MaxDifficulty": 2
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Modern Rock Pick",
+          "YearMin": 2010,
+          "MaxDifficulty": 3
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Rivals Closer",
+          "RequiredSourceHint": "rb4",
+          "MaxDifficulty": 3
+        }
+      ]
+    },
+    {
+      "Id": "rb4_gig2_silver_club",
+      "VenueId": "rb4_neon_club",
+      "VenueName": "Silver Tier Nightclub",
+      "RequiredEra": 1,
+      "Name": "2. Silver Club Headliner",
+      "Description": "Pack the club with high-energy modern favorites. Hold 4.0* average.",
+      "IsHeadliner": true,
+      "BonusCash": 600,
+      "BonusFans": 280,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB4 Set #1",
+          "RequiredSourceHint": "rb4",
+          "MinDifficulty": 1,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Modern Anthem",
+          "YearMin": 2012,
+          "MinDifficulty": 1,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Encore (Your Pick)"
+        }
+      ]
+    },
+    {
+      "Id": "rb4_gig3_gold_theater",
+      "VenueId": "rb4_gold_theater",
+      "VenueName": "Gold Tier Theater",
+      "RequiredEra": 2,
+      "Name": "3. Gold Spotlight Set",
+      "Description": "Tighter grooves and a Blind Audition spotlight track.",
+      "BonusCash": 950,
+      "BonusFans": 500,
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB4 Spotlight #1",
+          "RequiredSourceHint": "rb4",
+          "MinDifficulty": 2,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB4 Spotlight #2",
+          "RequiredSourceHint": "rb4",
+          "MinDifficulty": 2,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "BlindAudition",
+          "Label": "Rivals Blind Spotlight"
+        }
+      ]
+    },
+    {
+      "Id": "rb4_gig4_platinum_arena",
+      "VenueId": "rb4_platinum_arena",
+      "VenueName": "Platinum Rivals Arena",
+      "RequiredEra": 3,
+      "Name": "4. Platinum Arena Showdown",
+      "Description": "Rowdy arena crowd demands 4.5* across four modern challengers.",
+      "IsHeadliner": true,
+      "BonusCash": 1950,
+      "BonusFans": 1200,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB4 Challenger #1",
+          "RequiredSourceHint": "rb4",
+          "MinDifficulty": 3,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Modern Shredder",
+          "YearMin": 2010,
+          "MinDifficulty": 3,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "RB4 Challenger #2",
+          "RequiredSourceHint": "rb4",
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Arena Encore (Your Pick)"
+        }
+      ]
+    },
+    {
+      "Id": "rb4_gig5_bloodstone_finale",
+      "VenueId": "rb4_bloodstone_dome",
+      "VenueName": "Bloodstone Championship Stage",
+      "RequiredEra": 4,
+      "Name": "5. Bloodstone Promotion Finale",
+      "Description": "Earn Bloodstone status with 93% accuracy & No Safety Net.",
+      "IsHeadliner": true,
+      "BonusCash": 4200,
+      "BonusFans": 2900,
+      "ForgeTokenReward": 2,
+      "MinAveragePercent": 0.93,
+      "Modifiers": [
+        "AccuracyGate",
+        "NoSafetyNet",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Bloodstone #1",
+          "RequiredSourceHint": "rb4",
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Bloodstone #2",
+          "YearMin": 2010,
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Bloodstone #3",
+          "RequiredSourceHint": "rb4",
+          "MinDifficulty": 5,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Championship Encore"
+        }
+      ]
+    }
+  ]
+}
