@@ -222,21 +222,28 @@ namespace YARG.UI.Material10Ft
                 padding: new RectOffset(_options.RowPadX, _options.RowPadX, 0, 0),
                 align: TextAnchor.MiddleLeft);
 
-            // Optional Left Monogram Emblem (e.g., Band Select 02b)
+            // Optional Left Monogram Emblem (e.g., Band Select 02b / Music Library 08 source badge)
             if (!string.IsNullOrWhiteSpace(props.EmblemText))
             {
+                bool compactBadge = !props.IsCreateActionRow && props.EmblemText!.Length > 2;
                 var emb = MaterialLayout.CreatePanel(card, "Emblem", props.EmblemBg, radius: 12);
-                MaterialLayout.SetLayout(emb, width: 50f, height: 50f, flexW: 0f, flexH: 0f);
-                MaterialLayout.AddHLayout(emb, align: TextAnchor.MiddleCenter);
+                MaterialLayout.SetLayout(emb, width: compactBadge ? 60f : 50f, height: 50f, flexW: 0f, flexH: 0f);
+                MaterialLayout.AddHLayout(emb, padding: new RectOffset(4, 4, 0, 0), align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
                 var embTxt = MaterialLayout.CreateText(
                     emb,
                     props.EmblemText!,
-                    props.IsCreateActionRow ? 30f : 23f,
+                    props.IsCreateActionRow ? 30f : compactBadge ? 15f : 23f,
                     props.EmblemTextColor,
                     FontWeight.Heavy,
                     TextAlignmentOptions.Center,
-                    allowOverflow: true);
-                MaterialLayout.SetLayout(embTxt, height: 34f, flexW: 0f, flexH: 0f);
+                    allowOverflow: false);
+                embTxt.enableAutoSizing = compactBadge;
+                if (compactBadge)
+                {
+                    embTxt.fontSizeMin = 10f;
+                    embTxt.fontSizeMax = 15f;
+                }
+                MaterialLayout.SetLayout(embTxt, flexW: 1f, flexH: 1f);
             }
 
             // Main Title + Subtitle Column

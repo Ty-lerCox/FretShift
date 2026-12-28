@@ -1,108 +1,536 @@
+#nullable enable
+using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using YARG.Accounts;
+using YARG.Core;
+using YARG.Core.Chart.RealGuitar;
+using YARG.Core.Game;
 using YARG.Core.Song;
-using YARG.Core.Utility;
-using YARG.Helpers;
-using YARG.Localization;
+using YARG.Helpers.Extensions;
 using YARG.Menu.MusicLibrary;
-using YARG.Menu.Overshell;
+using YARG.Menu.Persistent;
+using YARG.Player;
 using YARG.Playlists;
 using YARG.Song;
+using YARG.UI.Material10Ft;
 
 namespace YARG.Menu.DifficultySelect
 {
-    public class DifficultySelectMenu : MonoBehaviour
+    /// <summary>
+    /// 10-Foot Guitar Material Screen 09 ("Pre-Song Lobby: Difficulty, Runtime Transpose &amp; Smart Capo"):
+    /// Enforces fast 1-Click Ready Up with last-played difficulties pre-selected, live [YELLOW]
+    /// Runtime Key Shift + Smart Capo Subtraction strip, [BLUE] Song Speed toggle, quiet [ORANGE]
+    /// Sit Out This Song fallback, and 1-press [GREEN] launch straight into gameplay.
+    /// </summary>
+    public class DifficultySelectMenu : MaterialScreenBase
     {
         private const float MIN_SPEED_PERCENT = 10f;
         private const float MAX_SPEED_PERCENT = 5000f;
         private const float DEFAULT_SPEED_PERCENT = 100f;
+        private static readonly float[] SPEED_STEPS = { 1.0f, 0.90f, 0.80f, 0.75f, 1.10f };
 
-        /// <summary>
-        /// The saved song speed value
-        /// </summary>
         private static float _songSpeed = 1f;
 
-        [SerializeField]
-        private TextMeshProUGUI _subHeader;
-        [SerializeField]
-        private DifficultyRing _difficultyRing;
-        [SerializeField]
-        private TMP_InputField _speedInput;
-        [SerializeField]
-        private TextMeshProUGUI _loadingPhrase;
-
+        // Legacy serialized fields preserved intact so scene prefab bindings never break
+        [SerializeField] private TextMeshProUGUI? _subHeader;
+        [SerializeField] private DifficultyRing? _difficultyRing;
+        [SerializeField] private TMP_InputField? _speedInput;
+        [SerializeField] private TextMeshProUGUI? _loadingPhrase;
         [Space]
-        [SerializeField]
-        private TextMeshProUGUI _songTitleText;
-        [SerializeField]
-        private TextMeshProUGUI _artistText;
-        [SerializeField]
-        private Image _sourceIcon;
-
+        [SerializeField] private TextMeshProUGUI? _songTitleText;
+        [SerializeField] private TextMeshProUGUI? _artistText;
+        [SerializeField] private Image? _sourceIcon;
         [Space]
-        [SerializeField]
-        private TextMeshProUGUI _headerText;
+        [SerializeField] private TextMeshProUGUI? _headerText;
 
-        private void OnEnable()
+        private readonly HashSet<Guid> _sittingOutProfileIds = new();
+        private List<YargPlayer> _humanPlayers = new();
+        private int _focusedSeatIndex;
+        private int _currentTranspose;
+
+        private MaterialScreenShell _shell = null!;
+        private TopHeaderBar _header = null!;
+
+        // 4-Card Transpose / Vocal / Smart Capo / Speed Strip
+        private TextMeshProUGUI _keyShiftVal = null!;
+        private TextMeshProUGUI _keyShiftSub = null!;
+        private TextMeshProUGUI _vocalVal = null!;
+        private TextMeshProUGUI _vocalSub = null!;
+        private TextMeshProUGUI _capoVal = null!;
+        private TextMeshProUGUI _capoSub = null!;
+        private TextMeshProUGUI _speedVal = null!;
+        private TextMeshProUGUI _speedSub = null!;
+
+        // 4-Column Connected Seat Grid
+        private RectTransform _columnsHost = null!;
+
+        protected override int SortingOrder => 115;
+        protected override MenuManager.Menu? AutoConfigureMenuType => MenuManager.Menu.DifficultySelect;
+
+        protected override void OnScreenOpened()
         {
-            var state = GlobalVariables.State;
-            var song = state.CurrentSong;
+            _sittingOutProfileIds.Clear();
+            _focusedSeatIndex = 0;
 
-            string subHeaderKey = state.IsPractice ? "Practice" : "Quickplay";
-            _subHeader.text = Localize.Key("Menu.Main.Options", subHeaderKey);
-            _headerText.text = Localize.Key("Menu.DifficultySelect", "Band.Title");
-
-            int speedPercent = Mathf.RoundToInt(_songSpeed * 100f);
-            _speedInput.text = $"{speedPercent}%";
-
-            _songTitleText.text = song.Name;
-            _artistText.text = song.Artist;
-            _loadingPhrase.text = RichTextUtils.StripRichTextTags(song.LoadingPhrase, RichTextTags.BadTags | RichTextTags.Subscript | RichTextTags.Superscript);
-
-            _sourceIcon.sprite = SongSources.SourceToIcon(song.Source);
-            bool hasSourceIcon = _sourceIcon.sprite != null;
-            _sourceIcon.gameObject.SetActive(hasSourceIcon);
-
-            var songs = Setlist.IsPlaying
-                ? Setlist.ResolveRemainingSongs()
-                : new List<SongEntry> { song };
-            bool isCareer = state.CurrentCareer is not null;
-            MenuManager.Instance.Overshell.OpenSong(
-                new SongChoice(songs, song, isCareer),
-                ringTemplate: _difficultyRing,
-                startSong: LoadGameplay,
-                exitMenu: MenuManager.Instance.PopMenu);
+            var song = GlobalVariables.State.CurrentSong;
+            _currentTranspose = song != null ? SongTransposeContainer.GetTransposeSemitones(song) : 0;
         }
 
-        private void OnDisable()
+        protected override void OnScreenClosed()
         {
-            MenuManager.Instance.Overshell.CloseStrip();
+            if (MenuManager.Instance?.Overshell != null)
+            {
+                MenuManager.Instance.Overshell.CloseStrip();
+            }
+        }
+
+        protected override void OnBuildScreen(RectTransform host)
+        {
+            _shell = new MaterialScreenShell(new MaterialScreenShellOptions
+            {
+                TopBarHeight = 66f,
+                ShowSubBar = false,
+                FooterHeight = 52f,
+                HorizontalPadding = 32f,
+                CyanGlowAlpha = 0.13f,
+                GoldGlowAlpha = 0.03f,
+            });
+            _shell.Mount(host);
+
+            _header = new TopHeaderBar(padX: 32);
+            _header.Mount(_shell.TopBarSlot);
+
+            MaterialLayout.AddVLayout(_shell.BodySlot, spacing: 14f, padding: new RectOffset(32, 32, 6, 16), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+            // 1. 4-Card Runtime Key Shift, Vocal Range, Smart Capo & Song Speed Strip (94px)
+            var strip = MaterialLayout.CreateChild(_shell.BodySlot, "TransposeCapoStrip");
+            MaterialLayout.SetLayout(strip, height: 94f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(strip, spacing: 12f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
+
+            MountInfoTile(strip, "RUNTIME KEY SHIFT [YELLOW]", MaterialTokens.Cyan, out _keyShiftVal, out _keyShiftSub, () => StepTranspose(1));
+            MountInfoTile(strip, "VOCALIST RANGE", MaterialTokens.Sky, out _vocalVal, out _vocalSub, null);
+            MountInfoTile(strip, "SMART CAPO SUBTRACTION", MaterialTokens.EmeraldMint, out _capoVal, out _capoSub, null);
+            MountInfoTile(strip, "SONG SPEED [BLUE]", MaterialTokens.TextSecondary, out _speedVal, out _speedSub, CycleSongSpeed);
+
+            // 2. Multi-Seat Ready Columns (flexH = 1)
+            _columnsHost = MaterialLayout.CreateChild(_shell.BodySlot, "SeatColumnsGrid");
+            MaterialLayout.SetLayout(_columnsHost, flexW: 1f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddHLayout(_columnsHost, spacing: 14f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
+        }
+
+        private static void MountInfoTile(
+            RectTransform parent,
+            string kicker,
+            Color accent,
+            out TextMeshProUGUI valTxt,
+            out TextMeshProUGUI subTxt,
+            Action? onClick)
+        {
+            var tile = MaterialLayout.CreatePanel(
+                parent,
+                $"Tile_{kicker}",
+                MaterialTokens.BgTonal,
+                radius: 14,
+                borderColor: MaterialTokens.WithAlpha(accent, 0.34f),
+                borderThickness: 1,
+                raycastTarget: onClick != null);
+            MaterialLayout.SetLayout(tile, width: 100f, flexW: 1f, flexH: 1f);
+            MaterialLayout.AddVLayout(tile, spacing: 3f, padding: new RectOffset(16, 16, 11, 10), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+
+            var k = MaterialLayout.CreateText(tile, kicker, 12f, accent, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            k.characterSpacing = 1.4f;
+            MaterialLayout.SetLayout(k, height: 16f, flexW: 1f, flexH: 0f);
+
+            valTxt = MaterialLayout.CreateText(tile, string.Empty, 23f, accent == MaterialTokens.TextSecondary ? MaterialTokens.TextBright : accent, FontWeight.Heavy, uppercase: true);
+            MaterialLayout.SetLayout(valTxt, height: MaterialLayout.SafeLineHeight(23f), flexW: 1f, flexH: 0f);
+
+            subTxt = MaterialLayout.CreateText(tile, string.Empty, 13f, MaterialTokens.TextSecondary, FontWeight.Regular);
+            MaterialLayout.SetLayout(subTxt, height: 18f, flexW: 1f, flexH: 0f);
+
+            if (onClick != null)
+            {
+                MaterialLayout.MakeInteractive(tile, onClick);
+            }
+        }
+
+        protected override void RefreshScreen()
+        {
+            string dot = MaterialTokens.MidDot();
+            var song = GlobalVariables.State.CurrentSong;
+            _humanPlayers = PlayerContainer.Players.Where(p => !p.Profile.IsBot).ToList();
+            if (_humanPlayers.Count > 0)
+            {
+                _focusedSeatIndex = Mathf.Clamp(_focusedSeatIndex, 0, _humanPlayers.Count - 1);
+            }
+
+            int readyCount = _humanPlayers.Count(p => !_sittingOutProfileIds.Contains(p.Profile.Id));
+            int validYear = song != null && song.YearAsNumber > 0 && song.YearAsNumber < 3000 ? song.YearAsNumber : 0;
+            string titleStr = song != null
+                ? $"{song.Name.Original}  —  {song.Artist.Original}" + (validYear > 0 ? $" ({validYear})" : string.Empty)
+                : "PRE-SONG LOBBY";
+
+            _header.Bind(new TopHeaderProps
+            {
+                Title = titleStr,
+                TitleFontSize = 32f,
+                RightPills = new[]
+                {
+                    new HeaderPillItem(
+                        $"1-CLICK READY {dot} {readyCount} / {Math.Max(1, _humanPlayers.Count)} READY",
+                        MaterialTokens.EmeraldBright,
+                        MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.16f)),
+                },
+            });
+
+            BindTransposeAndCapoStrip(song, dot);
+            BindSeatColumns(song, dot);
+
+            _shell.Footer.Bind(new FretFooterProps
+            {
+                Hints = new[]
+                {
+                    new FretHintItem(MaterialTokens.Emerald, "1-Click Ready / Start", OnFretGreen),
+                    new FretHintItem(MaterialTokens.Crimson, "Back to Library", OnFretRed),
+                    new FretHintItem(MaterialTokens.Gold, "Key Shift (-/+)", OnFretYellow),
+                    new FretHintItem(MaterialTokens.Blue, "Song Speed", OnFretBlue),
+                    new FretHintItem(MaterialTokens.Amber, "Sit Out This Song", OnFretOrange),
+                },
+                RightCaption = FretShiftBranding.FooterAttribution,
+            });
+        }
+
+        private void BindTransposeAndCapoStrip(SongEntry? song, string dot)
+        {
+            _keyShiftVal.text = _currentTranspose == 0
+                ? "ORIGINAL KEY (0 ST)"
+                : $"{_currentTranspose:+#;-#;0} SEMITONES";
+            _keyShiftSub.text = "FretShift Runtime DSP · Drums unshifted";
+
+            bool hasVocals = song != null && (song.HasInstrument(Instrument.Vocals) || song.HasInstrument(Instrument.Harmony));
+            _vocalVal.text = !hasVocals
+                ? "INSTRUMENTAL"
+                : _currentTranspose == 0
+                    ? "ORIGINAL PITCH"
+                    : $"SHIFTED {_currentTranspose:+#;-#;0} ST";
+            _vocalSub.text = !hasVocals
+                ? "No vocal chart on this track"
+                : $"Pitch highway synced to {_currentTranspose:+#;-#;0} st";
+
+            var link = song?.TryLoadRealGuitarLink();
+            if (link != null)
+            {
+                RealGuitarArrangement? arr = null;
+                try
+                {
+                    if (System.IO.File.Exists(link.SourcePath))
+                    {
+                        var allArrs = RealGuitarArrangementFile.Load(link.SourcePath);
+                        string? targetName = !string.IsNullOrEmpty(link.Guitar) ? link.Guitar : link.Rhythm;
+                        if (!string.IsNullOrEmpty(targetName))
+                        {
+                            arr = RealGuitarLink.FindArrangement(allArrs, targetName!);
+                        }
+                        arr ??= allArrs.FirstOrDefault();
+                    }
+                }
+                catch
+                {
+                    arr = null;
+                }
+
+                var plan = RealGuitarTranspose.ComputeForArrangement(arr, _currentTranspose);
+                _capoVal.text = plan.EffectiveCapo == 0
+                    ? "NO CAPO -> PLAY OPEN"
+                    : $"CAPO FRET {plan.EffectiveCapo}";
+                _capoSub.text = $"Chart Capo {plan.OriginalCapo} + {_currentTranspose:+#;-#;0} st -> Monitor {plan.GuitarMonitorShift:+#;-#;0} st";
+            }
+            else
+            {
+                _capoVal.text = _currentTranspose == 0 ? "STANDARD E · DIRECT" : $"MONITOR {_currentTranspose:+#;-#;0} ST";
+                _capoSub.text = "Virtual tuning & Real Guitar DSP ready";
+            }
+
+            int spdPct = Mathf.RoundToInt(_songSpeed * 100f);
+            bool ranked = spdPct >= 100 && !GlobalVariables.State.IsPractice;
+            _speedVal.text = ranked ? $"{spdPct}% RANKED" : $"{spdPct}% {(GlobalVariables.State.IsPractice ? "PRACTICE" : "UNRANKED")}";
+            _speedSub.text = ranked ? $"Cash & Trophies ON {dot} Click/[BLUE] to change" : "Practice / reduced speed mode";
+        }
+
+        private void BindSeatColumns(SongEntry? song, string dot)
+        {
+            _columnsHost.DestroyChildren();
+
+            if (_humanPlayers.Count == 0)
+            {
+                var empty = MaterialLayout.CreatePanel(_columnsHost, "NoSeatedPlayers", MaterialTokens.BgTonal, radius: 18);
+                MaterialLayout.SetLayout(empty, flexW: 1f, flexH: 1f);
+                MaterialLayout.AddVLayout(empty, spacing: 14f, padding: new RectOffset(40, 40, 40, 40), align: TextAnchor.MiddleCenter, expandWidth: false, expandHeight: false);
+
+                MaterialLayout.CreateText(empty, "NO HUMAN PLAYERS SEATED YET", 30f, MaterialTokens.TextPrimary, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+                MaterialLayout.CreateText(empty, "Press [START] at Main Menu or open Profiles & Bindings to connect a controller before starting.", 16f, MaterialTokens.TextSecondary, FontWeight.Regular, TextAlignmentOptions.Center, wrap: true);
+
+                var joinBtn = new FretActionButton(height: 54f, fontSize: 22f, padX: 28);
+                joinBtn.Mount(empty);
+                joinBtn.Bind(new FretActionButtonProps("OPEN PROFILES & LINEUP", FretButtonVariant.PrimaryCyan, MaterialTokens.Emerald, () => MenuManager.Instance.PushMenu(MenuManager.Menu.ProfileList)));
+                return;
+            }
+
+            Color[] seatAccents = { MaterialTokens.EmeraldMint, MaterialTokens.Gold, MaterialTokens.Cyan, MaterialTokens.SkySoft };
+            var standardDiffs = new (Difficulty Diff, string Label)[]
+            {
+                (Difficulty.Easy, "EASY"),
+                (Difficulty.Medium, "MEDIUM"),
+                (Difficulty.Hard, "HARD"),
+                (Difficulty.Expert, "EXPERT"),
+            };
+            var proGuitarDiffs = new (Difficulty Diff, string Label)[]
+            {
+                (Difficulty.Easy, "BEGINNER"),
+                (Difficulty.Medium, "MEDIUM"),
+                (Difficulty.Hard, "HARD"),
+                (Difficulty.Expert, "EXPERT TAB"),
+            };
+
+            for (int i = 0; i < _humanPlayers.Count; i++)
+            {
+                var player = _humanPlayers[i];
+                var profile = player.Profile;
+                var account = AccountContainer.GetActiveAccount(profile.Id);
+                var badge = account != null ? AccountContainer.GetEquippedBadge(account.Id) : null;
+                bool isFocusedCol = i == _focusedSeatIndex;
+                bool sittingOut = _sittingOutProfileIds.Contains(profile.Id);
+                Color accent = seatAccents[i % seatAccents.Length];
+
+                var colCard = MaterialLayout.CreatePanel(
+                    _columnsHost,
+                    $"SeatCol_{i}",
+                    MaterialTokens.BgTonal,
+                    radius: 18,
+                    borderColor: isFocusedCol ? MaterialTokens.Cyan : MaterialTokens.Hairline,
+                    borderThickness: isFocusedCol ? 2 : 1,
+                    raycastTarget: true);
+                MaterialLayout.SetLayout(colCard, width: 100f, flexW: 1f, flexH: 1f);
+                var cg = colCard.gameObject.AddComponent<CanvasGroup>();
+                cg.alpha = sittingOut ? 0.48f : 1f;
+
+                MaterialLayout.AddVLayout(colCard, spacing: 10f, padding: new RectOffset(18, 18, 16, 16), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+                // Seat Header: Player Name + Badge
+                var head = MaterialLayout.CreateChild(colCard, "Head");
+                MaterialLayout.SetLayout(head, height: 34f, flexW: 1f, flexH: 0f);
+                MaterialLayout.AddHLayout(head, spacing: 8f, align: TextAnchor.MiddleLeft);
+
+                var nm = MaterialLayout.CreateText(head, account?.DisplayName ?? profile.Name, 24f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true);
+                MaterialLayout.SetLayout(nm, height: MaterialLayout.SafeLineHeight(24f), flexW: 1f, flexH: 0f);
+
+                if (badge != null)
+                {
+                    var bTxt = MaterialLayout.CreateText(head, badge.Tag, 12.5f, MaterialTokens.Hex(badge.ColorHex), FontWeight.Bold, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
+                    MaterialLayout.SetLayout(bTxt, height: 20f, flexW: 0f, flexH: 0f);
+                }
+
+                var instTxt = MaterialLayout.CreateText(colCard, profile.CurrentInstrument.ToString().ToUpperInvariant(), 13f, accent, FontWeight.Bold, uppercase: true);
+                instTxt.characterSpacing = 1.2f;
+                MaterialLayout.SetLayout(instTxt, height: 18f, flexW: 1f, flexH: 0f);
+
+                // Vertical Difficulty Stack
+                var diffs = profile.GameMode == GameMode.ProGuitar ? proGuitarDiffs : standardDiffs;
+                int capturedColIdx = i;
+                foreach (var (diff, lbl) in diffs)
+                {
+                    bool selected = profile.CurrentDifficulty == diff;
+                    var btn = MaterialLayout.CreatePanel(
+                        colCard,
+                        $"Diff_{diff}",
+                        selected ? MaterialTokens.Cyan : MaterialTokens.BgWell,
+                        radius: 11,
+                        raycastTarget: true);
+                    MaterialLayout.SetLayout(btn, height: 52f, flexW: 1f, flexH: 0f);
+                    MaterialLayout.AddHLayout(btn, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleLeft);
+
+                    var dLbl = MaterialLayout.CreateText(
+                        btn,
+                        lbl,
+                        21f,
+                        selected ? MaterialTokens.CyanDarkText : MaterialTokens.TextLight,
+                        FontWeight.Heavy,
+                        uppercase: true);
+                    MaterialLayout.SetLayout(dLbl, height: 26f, flexW: 1f, flexH: 0f);
+
+                    var capturedDiff = diff;
+                    var capturedProf = profile;
+                    MaterialLayout.MakeInteractive(btn, () =>
+                    {
+                        _focusedSeatIndex = capturedColIdx;
+                        _sittingOutProfileIds.Remove(capturedProf.Id);
+                        capturedProf.CurrentDifficulty = capturedDiff;
+                        PlayerContainer.SaveProfiles();
+                        RefreshScreen();
+                    });
+                }
+
+                MaterialLayout.CreateSpacer(colCard, flexH: true);
+
+                // Engine / Note well
+                var noteWell = MaterialLayout.CreatePanel(colCard, "EngineNote", MaterialTokens.BgWell, radius: 10);
+                MaterialLayout.SetLayout(noteWell, height: 46f, flexW: 1f, flexH: 0f);
+                MaterialLayout.AddHLayout(noteWell, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
+
+                string noteStr = profile.GameMode == GameMode.ProGuitar
+                    ? "Real Guitar Tab · Smart Capo Ready"
+                    : profile.CurrentInstrument == Instrument.FourLaneDrums || profile.CurrentInstrument == Instrument.ProDrums
+                        ? "Drums stem exempt from pitch shift"
+                        : "Default Engine · Press [GREEN] to launch";
+                var noteTxt = MaterialLayout.CreateText(noteWell, noteStr, 13f, MaterialTokens.TextSecondary, FontWeight.Regular, wrap: true);
+                MaterialLayout.SetLayout(noteTxt, flexW: 1f, flexH: 0f);
+
+                // Bottom READY / SITTING OUT Bar
+                var readyBar = MaterialLayout.CreatePanel(
+                    colCard,
+                    "ReadyBar",
+                    sittingOut ? MaterialTokens.WithAlpha(MaterialTokens.Amber, 0.18f) : MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.22f),
+                    radius: 10,
+                    raycastTarget: true);
+                MaterialLayout.SetLayout(readyBar, height: 44f, flexW: 1f, flexH: 0f);
+                MaterialLayout.AddHLayout(readyBar, spacing: 8f, align: TextAnchor.MiddleCenter);
+
+                if (!sittingOut)
+                {
+                    var ck = MaterialLayout.CreateChild(readyBar, "CheckIcon");
+                    MaterialLayout.SetLayout(ck, width: 16f, height: 16f, flexW: 0f, flexH: 0f);
+                    var ckImg = ck.gameObject.AddComponent<Image>();
+                    ckImg.sprite = MaterialTokens.GetCheckmarkSprite();
+                    ckImg.color = MaterialTokens.EmeraldBright;
+                    ckImg.raycastTarget = false;
+                }
+
+                var rTxt = MaterialLayout.CreateText(
+                    readyBar,
+                    sittingOut ? "SITTING OUT" : "READY",
+                    18f,
+                    sittingOut ? MaterialTokens.AmberSoft : MaterialTokens.EmeraldBright,
+                    FontWeight.Heavy,
+                    TextAlignmentOptions.Center,
+                    uppercase: true,
+                    allowOverflow: true);
+                rTxt.characterSpacing = 2.0f;
+                MaterialLayout.SetLayout(rTxt, height: 24f, flexW: 0f, flexH: 0f);
+
+                MaterialLayout.MakeInteractive(readyBar, () =>
+                {
+                    _focusedSeatIndex = capturedColIdx;
+                    LoadGameplay();
+                });
+            }
+        }
+
+        // ---- Locked 5-Fret Actions ----
+
+        protected override void OnNavigateVertical(int delta)
+        {
+            if (_humanPlayers.Count == 0) return;
+            var profile = _humanPlayers[_focusedSeatIndex].Profile;
+            Difficulty[] order = { Difficulty.Easy, Difficulty.Medium, Difficulty.Hard, Difficulty.Expert };
+            int idx = Array.IndexOf(order, profile.CurrentDifficulty);
+            if (idx < 0) idx = 3;
+            int next = Mathf.Clamp(idx + delta, 0, order.Length - 1);
+            if (profile.CurrentDifficulty != order[next])
+            {
+                profile.CurrentDifficulty = order[next];
+                PlayerContainer.SaveProfiles();
+                RefreshScreen();
+            }
+        }
+
+        protected override void OnNavigateHorizontal(int delta)
+        {
+            if (_humanPlayers.Count <= 1) return;
+            _focusedSeatIndex = ((_focusedSeatIndex + delta) % _humanPlayers.Count + _humanPlayers.Count) % _humanPlayers.Count;
+            RefreshScreen();
+        }
+
+        protected override void OnFretGreen() => LoadGameplay();
+        protected override void OnFretYellow() => StepTranspose(1);
+        protected override void OnFretBlue() => CycleSongSpeed();
+        protected override void OnFretOrange()
+        {
+            if (_humanPlayers.Count == 0) return;
+            var prof = _humanPlayers[_focusedSeatIndex].Profile;
+            if (!_sittingOutProfileIds.Remove(prof.Id))
+            {
+                if (_humanPlayers.Count - _sittingOutProfileIds.Count <= 1)
+                {
+                    ToastManager.ToastWarning("At least one player must remain ready to start!");
+                    return;
+                }
+                _sittingOutProfileIds.Add(prof.Id);
+            }
+            RefreshScreen();
+        }
+
+        private void StepTranspose(int delta)
+        {
+            _currentTranspose += delta;
+            if (_currentTranspose > 6) _currentTranspose = -6;
+            if (_currentTranspose < -6) _currentTranspose = 6;
+
+            var song = GlobalVariables.State.CurrentSong;
+            if (song != null)
+            {
+                SongTransposeContainer.SetTransposeSemitones(song.Hash.ToString(), _currentTranspose, song.RealGuitarDefaultTranspose);
+            }
+
+            RefreshScreen();
+        }
+
+        private void CycleSongSpeed()
+        {
+            int idx = Array.FindIndex(SPEED_STEPS, s => Mathf.Approximately(s, _songSpeed));
+            _songSpeed = SPEED_STEPS[(idx + 1) % SPEED_STEPS.Length];
+            RefreshScreen();
         }
 
         private void LoadGameplay()
         {
-            _songSpeed = ParseSpeedPercent(_speedInput.text) / 100f;
+            var song = GlobalVariables.State.CurrentSong;
+            if (song == null)
+            {
+                ToastManager.ToastWarning("No song selected.");
+                return;
+            }
+
+            if (_humanPlayers.Count == 0)
+            {
+                ToastManager.ToastWarning("Seat at least one player profile before launching a song.");
+                return;
+            }
+
+            // Apply sitting-out state cleanly for this song if toggled
+            foreach (var p in _humanPlayers)
+            {
+                p.SittingOut = _sittingOutProfileIds.Contains(p.Profile.Id);
+            }
+
             GlobalVariables.State.SongSpeed = _songSpeed;
-
             GlobalVariables.Instance.LoadScene(SceneIndex.Gameplay);
-        }
-
-        private static float ParseSpeedPercent(string text)
-        {
-            string typed = text.TrimEnd('%');
-            bool parsed = float.TryParse(typed, NumberStyles.Number, null, out float typedPercent);
-            float percent = parsed ? typedPercent : DEFAULT_SPEED_PERCENT;
-            return Mathf.Clamp(percent, MIN_SPEED_PERCENT, MAX_SPEED_PERCENT);
         }
 
         public void SongSpeedEndEdit(string text)
         {
-            int wholePercent = (int) ParseSpeedPercent(text);
-
-            _speedInput.SetTextWithoutNotify($"{wholePercent}%");
+            string typed = text.TrimEnd('%');
+            float percent = float.TryParse(typed, NumberStyles.Number, null, out float parsed)
+                ? Mathf.Clamp(parsed, MIN_SPEED_PERCENT, MAX_SPEED_PERCENT)
+                : DEFAULT_SPEED_PERCENT;
+            _songSpeed = percent / 100f;
+            if (_speedInput != null)
+            {
+                _speedInput.SetTextWithoutNotify($"{(int) percent}%");
+            }
         }
     }
 }

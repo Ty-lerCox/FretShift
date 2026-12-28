@@ -32,6 +32,7 @@ namespace YARG.Gameplay.HUD
         private Dictionary<Menu, PauseMenuObject> _menus;
 
         private readonly Stack<Menu> _openMenus = new();
+        private PauseHud10FtOverlay _overlay10Ft;
 
         [Space]
         [SerializeField]
@@ -73,6 +74,12 @@ namespace YARG.Gameplay.HUD
 
         protected override void GameplayDestroy()
         {
+            if (_overlay10Ft != null)
+            {
+                Destroy(_overlay10Ft.gameObject);
+                _overlay10Ft = null;
+            }
+
             if (_albumCover.texture != null)
             {
                 // Make sure to free the texture. *This is NOT destroying the raw image*.
@@ -94,6 +101,9 @@ namespace YARG.Gameplay.HUD
                 throw new InvalidOperationException($"Failed to open menu {menu}.");
             }
 
+            // Deactivate 10-foot overlay BEFORE disabling underlying menu so Navigator.PopScheme stays LIFO-clean
+            Deactivate10FtOverlay();
+
             // Close the currently open one
             if (_openMenus.TryPeek(out var currentMenuEnum) &&
                 _menus.TryGetValue(currentMenuEnum, out var currentMenu))
@@ -106,12 +116,16 @@ namespace YARG.Gameplay.HUD
 
             // ... and push it onto the stack
             _openMenus.Push(menu);
+            Sync10FtOverlay();
 
             return newMenu;
         }
 
         public void PopMenu()
         {
+            // Deactivate 10-foot overlay BEFORE disabling underlying menu so Navigator.PopScheme stays LIFO-clean
+            Deactivate10FtOverlay();
+
             // Close the currently open one
             if (_openMenus.TryPeek(out var currentMenuEnum) &&
                 _menus.TryGetValue(currentMenuEnum, out var currentMenu))
@@ -131,6 +145,8 @@ namespace YARG.Gameplay.HUD
             {
                 throw new InvalidOperationException($"Failed to open menu {menu}.");
             }
+
+            Sync10FtOverlay();
         }
 
         public void PopAllMenusWithResume()
@@ -145,6 +161,8 @@ namespace YARG.Gameplay.HUD
             {
                 return;
             }
+
+            Deactivate10FtOverlay();
 
             foreach (var menu in _openMenus)
             {
@@ -197,6 +215,38 @@ namespace YARG.Gameplay.HUD
 
             GlobalVariables.State.SetPlaybackSong(nextSong);
             GlobalVariables.Instance.LoadScene(SceneIndex.Gameplay);
+        }
+
+        private void Deactivate10FtOverlay()
+        {
+            if (_overlay10Ft != null && _overlay10Ft.gameObject.activeSelf)
+            {
+                _overlay10Ft.gameObject.SetActive(false);
+            }
+        }
+
+        private void Sync10FtOverlay()
+        {
+            var top = _openMenus.Count > 0 ? _openMenus.Peek() : Menu.None;
+            bool show10Ft = top is Menu.QuickPlayPause or Menu.PracticePause or Menu.SetlistPause;
+            if (!show10Ft)
+            {
+                Deactivate10FtOverlay();
+                return;
+            }
+
+            if (_overlay10Ft == null)
+            {
+                // Root-level ScreenSpaceOverlay canvas so gameplay pause always covers 100% of screen cleanly
+                var go = new GameObject("PauseHud10FtOverlay", typeof(RectTransform));
+                go.layer = 5;
+                go.SetActive(false);
+                _overlay10Ft = go.AddComponent<PauseHud10FtOverlay>();
+                _overlay10Ft.Manager = this;
+                _overlay10Ft.GameplayManager = GameManager;
+            }
+
+            _overlay10Ft.gameObject.SetActive(true);
         }
     }
 }

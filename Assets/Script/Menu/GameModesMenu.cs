@@ -293,7 +293,7 @@ namespace YARG.Menu
                     new FretHintItem(MaterialTokens.Blue, "Account Hub", OnFretBlue),
                     new FretHintItem(MaterialTokens.Amber, "Gear Shop", OnFretOrange),
                 },
-                RightCaption = $"CLASSIC RB & GH TOURS {dot} {totalGigs} GIGS",
+                RightCaption = FretShiftBranding.FooterAttribution,
             });
         }
 

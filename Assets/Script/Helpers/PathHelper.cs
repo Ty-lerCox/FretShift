@@ -102,15 +102,31 @@ namespace YARG.Helpers
                 return;
             }
             // Save this data as Application.* is main thread only (why Unity)
-            RealPersistentDataPath = SanitizePath(Application.persistentDataPath);
+            // Guardrail: FretShift preserves full YARC/YARG save-path compatibility so accounts.db,
+            // profiles.json, settings.json, and song_transpose.json never orphan if productName changes.
+            string basePersistent = Application.persistentDataPath;
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+            string normalizedBase = basePersistent.Replace('\\', '/').TrimEnd('/');
+            if (!normalizedBase.EndsWith("/YARC/YARG", StringComparison.OrdinalIgnoreCase))
+            {
+                string localLow = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    "AppData", "LocalLow", "YARC", "YARG");
+                if (Directory.Exists(localLow))
+                {
+                    basePersistent = localLow;
+                }
+            }
+#endif
+            RealPersistentDataPath = SanitizePath(basePersistent);
 #if UNITY_EDITOR || YARG_DEV_BUILD
-            PersistentDataPath = SanitizePath(Path.Combine(Application.persistentDataPath, "dev"));
+            PersistentDataPath = SanitizePath(Path.Combine(basePersistent, "dev"));
 #elif YARG_TEST_BUILD
-            PersistentDataPath = SanitizePath(Path.Combine(Application.persistentDataPath, "testing"));
+            PersistentDataPath = SanitizePath(Path.Combine(basePersistent, "testing"));
 #elif YARG_NIGHTLY_BUILD
-            PersistentDataPath = SanitizePath(Path.Combine(Application.persistentDataPath, "nightly"));
+            PersistentDataPath = SanitizePath(Path.Combine(basePersistent, "nightly"));
 #else
-            PersistentDataPath = SanitizePath(Path.Combine(Application.persistentDataPath, "release"));
+            PersistentDataPath = SanitizePath(Path.Combine(basePersistent, "release"));
 #endif
 
             // Persistent Data Path override passed in from CLI

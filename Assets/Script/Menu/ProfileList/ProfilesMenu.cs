@@ -18,6 +18,7 @@ using YARG.Menu.Navigation;
 using YARG.Menu.Persistent;
 using YARG.Player;
 using YARG.Settings.Customization;
+using YARG.UI.Material10Ft;
 using static YARG.Core.Game.ColorProfile;
 using static YARG.Menu.HighwayConfiguration.DrumsHighwayConfigurationMenu;
 
@@ -77,6 +78,8 @@ namespace YARG.Menu.ProfileList
         private BindingSetListFooterView _bindingSetListFooterPrefab;
 
         private readonly int _maxConnected = HighwayCameraRendering.MAX_MATRICES;
+        private ProfilesBindings10FtOverlay _overlay10Ft;
+        private GameObject _return10FtFloatBtnGo;
 
         public bool CanConnectProfile => PlayerContainer.Players.Count < _maxConnected;
 
@@ -96,10 +99,13 @@ namespace YARG.Menu.ProfileList
             }, true));
 
             PlayerContainer.PlayerAdded += OnPlayerAdded;
+            Show10FtOverlay();
         }
 
         private void OnDisable()
         {
+            Hide10FtOverlayAndReturnButton();
+
             PlayerContainer.EnsureValidInstruments();
             PlayerContainer.SaveProfiles();
 
@@ -111,6 +117,75 @@ namespace YARG.Menu.ProfileList
 
             PlayerContainer.PlayerAdded -= OnPlayerAdded;
             _headerTabs.TabChanged -= OnTabChanged;
+        }
+
+        private void Show10FtOverlay()
+        {
+            DestroyReturn10FtFloatButton();
+
+            if (_overlay10Ft == null)
+            {
+                var go = new GameObject("ProfilesBindings10FtOverlay", typeof(RectTransform));
+                go.layer = 5;
+                go.transform.SetParent(transform, false);
+                var rt = (RectTransform) go.transform;
+                rt.anchorMin = Vector2.zero;
+                rt.anchorMax = Vector2.one;
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
+                go.SetActive(false);
+                _overlay10Ft = go.AddComponent<ProfilesBindings10FtOverlay>();
+                _overlay10Ft.RequestOpenNativeEditor = EnterNativeProfilesEditor;
+            }
+
+            _overlay10Ft.gameObject.SetActive(true);
+        }
+
+        private void EnterNativeProfilesEditor()
+        {
+            if (_overlay10Ft != null && _overlay10Ft.gameObject.activeSelf)
+            {
+                _overlay10Ft.gameObject.SetActive(false);
+            }
+
+            RefreshProfileList();
+            ShowReturn10FtFloatButton();
+        }
+
+        private void ShowReturn10FtFloatButton()
+        {
+            DestroyReturn10FtFloatButton();
+            _return10FtFloatBtnGo = new GameObject("ProfilesReturn10FtBtn", typeof(RectTransform));
+            _return10FtFloatBtnGo.layer = 5;
+            _return10FtFloatBtnGo.transform.SetParent(transform, false);
+            MaterialLayout.ConfigureOverlayCanvas(_return10FtFloatBtnGo, sortingOrder: 112);
+
+            var host = (RectTransform) _return10FtFloatBtnGo.transform;
+            var btn = new FretActionButton(height: 40f, fontSize: 15f, padX: 16);
+            btn.Mount(host);
+            btn.Root.anchorMin = new Vector2(1f, 1f);
+            btn.Root.anchorMax = new Vector2(1f, 1f);
+            btn.Root.pivot = new Vector2(1f, 1f);
+            btn.Root.anchoredPosition = new Vector2(-24f, -18f);
+            btn.Bind(new FretActionButtonProps("10-FOOT OVERVIEW", FretButtonVariant.PrimaryCyan, MaterialTokens.Crimson, Show10FtOverlay));
+        }
+
+        private void DestroyReturn10FtFloatButton()
+        {
+            if (_return10FtFloatBtnGo != null)
+            {
+                Destroy(_return10FtFloatBtnGo);
+                _return10FtFloatBtnGo = null;
+            }
+        }
+
+        private void Hide10FtOverlayAndReturnButton()
+        {
+            DestroyReturn10FtFloatButton();
+            if (_overlay10Ft != null && _overlay10Ft.gameObject.activeSelf)
+            {
+                _overlay10Ft.gameObject.SetActive(false);
+            }
         }
 
         public void RefreshBindingSetList(ReusableBindingSet selected = null)

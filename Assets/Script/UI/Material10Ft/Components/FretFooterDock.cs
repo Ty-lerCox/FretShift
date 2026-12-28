@@ -37,6 +37,8 @@ namespace YARG.UI.Material10Ft
         private readonly float _height;
         private readonly int _padX;
         private RectTransform _hintsHost = null!;
+        private RectTransform _rightWrap = null!;
+        private Image _brandMarkImg = null!;
         private TextMeshProUGUI _rightCaption = null!;
 
         public FretFooterDock(float height = 52f, int padX = 40)
@@ -64,8 +66,19 @@ namespace YARG.UI.Material10Ft
 
             MaterialLayout.CreateSpacer(root, flexW: true);
 
+            _rightWrap = MaterialLayout.CreateChild(root, "RightBrandWrap");
+            MaterialLayout.SetLayout(_rightWrap, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_rightWrap, spacing: 8f, align: TextAnchor.MiddleRight);
+
+            var markRt = MaterialLayout.CreateChild(_rightWrap, "FretShiftMark");
+            MaterialLayout.SetLayout(markRt, width: 18f, height: 18f, flexW: 0f, flexH: 0f);
+            _brandMarkImg = markRt.gameObject.AddComponent<Image>();
+            _brandMarkImg.preserveAspect = true;
+            _brandMarkImg.raycastTarget = false;
+            markRt.gameObject.SetActive(false);
+
             _rightCaption = MaterialLayout.CreateText(
-                root,
+                _rightWrap,
                 string.Empty,
                 13f,
                 MaterialTokens.TextMuted,
@@ -114,7 +127,18 @@ namespace YARG.UI.Material10Ft
             }
 
             _rightCaption.text = props.RightCaption;
-            _rightCaption.gameObject.SetActive(!string.IsNullOrWhiteSpace(props.RightCaption));
+            bool hasCaption = !string.IsNullOrWhiteSpace(props.RightCaption);
+            _rightWrap.gameObject.SetActive(hasCaption);
+            if (hasCaption && props.RightCaption.IndexOf("FRETSHIFT", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                var mark = FretShiftBranding.GetMarkSprite();
+                _brandMarkImg.sprite = mark;
+                _brandMarkImg.gameObject.SetActive(mark != null);
+            }
+            else
+            {
+                _brandMarkImg.gameObject.SetActive(false);
+            }
         }
     }
 }

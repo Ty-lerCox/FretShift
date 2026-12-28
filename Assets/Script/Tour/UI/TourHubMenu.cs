@@ -816,7 +816,7 @@ namespace YARG.Tour.UI
                     new FretHintItem(MaterialTokens.Blue, "Next Campaign", OnFretBlue),
                     new FretHintItem(MaterialTokens.Amber, "Gear Shop", OnFretOrange),
                 },
-                RightCaption = $"5 CLASSIC CAMPAIGNS {dot} {TourSessionManager.TourCatalog.Gigs.Count} GIGS",
+                RightCaption = FretShiftBranding.FooterAttribution,
             });
         }
 

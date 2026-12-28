@@ -500,7 +500,7 @@ namespace YARG.Tour.UI
                     new FretHintItem(MaterialTokens.Blue, "Rename Band", OnFretBlue),
                     new FretHintItem(MaterialTokens.Amber, _showingRecentRuns ? "Showroom" : "Recent Runs", OnFretOrange),
                 },
-                RightCaption = $"SPLIT LADDER {dot} ARENA TOUR & SESSION PRO",
+                RightCaption = FretShiftBranding.FooterAttribution,
             });
         }
 

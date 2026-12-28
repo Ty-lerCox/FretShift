@@ -16,6 +16,7 @@ using YARG.Menu.Settings.Visuals;
 using YARG.Settings;
 using YARG.Settings.Customization;
 using YARG.Settings.Metadata;
+using YARG.UI.Material10Ft;
 
 namespace YARG.Menu.Settings
 {
@@ -88,6 +89,8 @@ namespace YARG.Menu.Settings
         private int _previewVersion;
         private readonly List<SettingsSectionView> _sectionViews = new();
         private CareerHeader _careerActionRow;
+        private Settings10FtOverlay _overlay10Ft;
+        private GameObject _return10FtFloatBtnGo;
 
         public string CurrentSection { get; private set; } = string.Empty;
         private bool IsSearching => SearchQuery.Length > 0;
@@ -232,6 +235,77 @@ namespace YARG.Menu.Settings
 
             FocusCategories(animate: false);
             OpenStateChanged?.Invoke(true);
+            Show10FtOverlay();
+        }
+
+        private void Show10FtOverlay()
+        {
+            DestroyReturn10FtFloatButton();
+
+            if (_overlay10Ft == null)
+            {
+                // Root-level ScreenSpaceOverlay canvas so SettingsMenu's shrunk HelpBar rect never clips the bottom 52px
+                var go = new GameObject("Settings10FtOverlay", typeof(RectTransform));
+                go.layer = 5;
+                DontDestroyOnLoad(go);
+                go.SetActive(false);
+                _overlay10Ft = go.AddComponent<Settings10FtOverlay>();
+                _overlay10Ft.RequestOpenNativeTab = EnterNativeSettingsTab;
+            }
+
+            _overlay10Ft.gameObject.SetActive(true);
+        }
+
+        private void EnterNativeSettingsTab(string tabName)
+        {
+            if (_overlay10Ft != null && _overlay10Ft.gameObject.activeSelf)
+            {
+                _overlay10Ft.gameObject.SetActive(false);
+            }
+
+            if (!string.IsNullOrWhiteSpace(tabName))
+            {
+                SelectTabByName(tabName);
+            }
+
+            FocusCategories(animate: false);
+            ShowReturn10FtFloatButton();
+        }
+
+        private void ShowReturn10FtFloatButton()
+        {
+            DestroyReturn10FtFloatButton();
+            _return10FtFloatBtnGo = new GameObject("SettingsReturn10FtBtn", typeof(RectTransform));
+            _return10FtFloatBtnGo.layer = 5;
+            _return10FtFloatBtnGo.transform.SetParent(transform, false);
+            MaterialLayout.ConfigureOverlayCanvas(_return10FtFloatBtnGo, sortingOrder: 112);
+
+            var host = (RectTransform) _return10FtFloatBtnGo.transform;
+            var btn = new FretActionButton(height: 40f, fontSize: 15f, padX: 16);
+            btn.Mount(host);
+            btn.Root.anchorMin = new Vector2(1f, 1f);
+            btn.Root.anchorMax = new Vector2(1f, 1f);
+            btn.Root.pivot = new Vector2(1f, 1f);
+            btn.Root.anchoredPosition = new Vector2(-24f, -18f);
+            btn.Bind(new FretActionButtonProps("10-FOOT SETTINGS", FretButtonVariant.PrimaryCyan, MaterialTokens.Crimson, Show10FtOverlay));
+        }
+
+        private void DestroyReturn10FtFloatButton()
+        {
+            if (_return10FtFloatBtnGo != null)
+            {
+                Destroy(_return10FtFloatBtnGo);
+                _return10FtFloatBtnGo = null;
+            }
+        }
+
+        private void Hide10FtOverlayAndReturnButton()
+        {
+            DestroyReturn10FtFloatButton();
+            if (_overlay10Ft != null && _overlay10Ft.gameObject.activeSelf)
+            {
+                _overlay10Ft.gameObject.SetActive(false);
+            }
         }
 
         private void OnTabChanged(string tab)
@@ -948,6 +1022,8 @@ namespace YARG.Menu.Settings
                 return;
             }
 
+            Hide10FtOverlayAndReturnButton();
+
             _previewVersion++;
             _careerActionRow = null;
             CurrentTab?.OnTabExit();
@@ -987,6 +1063,12 @@ namespace YARG.Menu.Settings
         protected override void SingletonDestroy()
         {
             SceneManager.sceneLoaded -= HideAfterSceneTransition;
+            DestroyReturn10FtFloatButton();
+            if (_overlay10Ft != null)
+            {
+                Destroy(_overlay10Ft.gameObject);
+                _overlay10Ft = null;
+            }
         }
     }
 }

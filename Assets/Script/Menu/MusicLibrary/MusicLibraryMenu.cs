@@ -185,6 +185,8 @@ namespace YARG.Menu.MusicLibrary
         protected      bool _needsNavigationSchemeRefresh = false;
         private        bool _setlistHadSongs;
         private NavigationScheme _navigationScheme;
+        private QuickplayLibrary10FtOverlay _overlay10Ft;
+        private readonly List<GameObject> _hiddenLegacySiblings = new();
 
         protected virtual bool SearchAllowed => true;
 
@@ -362,6 +364,65 @@ namespace YARG.Menu.MusicLibrary
 
             // Ensure the sidebar is rendered correctly on first entry
             _sidebar.UpdateSidebar(true);
+
+            if (GetType() == typeof(MusicLibraryMenu) &&
+                (LibraryMode == MusicLibraryMode.QuickPlay || LibraryMode == MusicLibraryMode.Practice))
+            {
+                StopPreview();
+                if (TryGetComponent<MenuObject>(out var menuObj))
+                {
+                    menuObj.Configure(MenuManager.Menu.MusicLibrary, hideBelow: true, supportsOvershell: false);
+                }
+                MenuManager.Instance?.Overshell?.CloseStrip();
+                EnsureQuickplay10FtOverlay();
+                HideLegacySiblingsFor10Ft();
+                _overlay10Ft.gameObject.SetActive(true);
+            }
+        }
+
+        private void HideLegacySiblingsFor10Ft()
+        {
+            _hiddenLegacySiblings.Clear();
+            for (int i = 0; i < transform.childCount; i++)
+            {
+                var child = transform.GetChild(i);
+                if (child != null && (_overlay10Ft == null || child != _overlay10Ft.transform) && child.gameObject.activeSelf)
+                {
+                    child.gameObject.SetActive(false);
+                    _hiddenLegacySiblings.Add(child.gameObject);
+                }
+            }
+        }
+
+        private void RestoreLegacySiblingsFor10Ft()
+        {
+            foreach (var go in _hiddenLegacySiblings)
+            {
+                if (go != null)
+                {
+                    go.SetActive(true);
+                }
+            }
+            _hiddenLegacySiblings.Clear();
+        }
+
+        private void EnsureQuickplay10FtOverlay()
+        {
+            if (_overlay10Ft != null)
+            {
+                return;
+            }
+
+            var go = new GameObject("QuickplayLibrary10FtOverlay", typeof(RectTransform));
+            go.layer = 5;
+            go.transform.SetParent(transform, false);
+            var rt = (RectTransform) go.transform;
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            go.SetActive(false);
+            _overlay10Ft = go.AddComponent<QuickplayLibrary10FtOverlay>();
         }
 
         protected virtual void InitializeFilters()
@@ -1090,6 +1151,11 @@ namespace YARG.Menu.MusicLibrary
 
         protected void Update()
         {
+            if (_overlay10Ft != null && _overlay10Ft.gameObject.activeSelf)
+            {
+                return;
+            }
+
             if (_needsNavigationSchemeRefresh && !IsNavigationSchemeBlocked())
             {
                 _needsNavigationSchemeRefresh = false;
@@ -1148,6 +1214,12 @@ namespace YARG.Menu.MusicLibrary
 
         protected override void OnDisable()
         {
+            if (_overlay10Ft != null && _overlay10Ft.gameObject.activeSelf)
+            {
+                _overlay10Ft.gameObject.SetActive(false);
+            }
+            RestoreLegacySiblingsFor10Ft();
+
             base.OnDisable();
             SetSidebarDifficultiesVisible(false);
             Setlist.Changed -= OnSetlistChanged;

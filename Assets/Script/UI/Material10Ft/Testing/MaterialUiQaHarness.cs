@@ -2,12 +2,19 @@
 #if UNITY_EDITOR || YARG_DEV_BUILD
 using System;
 using System.IO;
+using System.Linq;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
 using YARG.Accounts;
 using YARG.Core.Logging;
+using YARG.Core.Song;
+using YARG.Gameplay.HUD;
 using YARG.Menu;
+using YARG.Menu.MusicLibrary;
 using YARG.Menu.Persistent;
+using YARG.Menu.Settings;
+using YARG.Player;
+using YARG.Song;
 using YARG.Tour.UI;
 
 namespace YARG.UI.Material10Ft.Testing
@@ -83,6 +90,18 @@ namespace YARG.UI.Material10Ft.Testing
                     }
                 }
 
+                // Seat up to 2 real non-bot profiles for realistic multi-seat Couch Lineup / Pre-Song Lobby QA captures
+                if (HasArg("-ui-capture-seed") && PlayerContainer.Players.Count == 0)
+                {
+                    foreach (var prof in PlayerContainer.Profiles.Where(p => p != null && !p.IsBot).Take(2))
+                    {
+                        if (!PlayerContainer.IsProfileTaken(prof))
+                        {
+                            PlayerContainer.CreatePlayerFromProfile(prof, resolveDevices: false);
+                        }
+                    }
+                }
+
                 // Zone 1 (01b-03b): 10-Foot Guitar Material Band Tour Flow
                 MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.GameModes);
                 await CaptureScreenAsync(Path.Combine(captureDir, "01b_game_modes.png"));
@@ -115,6 +134,40 @@ namespace YARG.UI.Material10Ft.Testing
                 var scorePreviewGo = CreateScoreProgressionPreview();
                 await CaptureScreenAsync(Path.Combine(captureDir, "06_score_progression.png"));
                 if (scorePreviewGo != null) Destroy(scorePreviewGo);
+
+                // Phase 3 (07-12): Core Menus + FretShift V2-D Brand Verification
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.MainMenu);
+                await CaptureScreenAsync(Path.Combine(captureDir, "07_main_menu.png"));
+
+                MusicLibraryMenu.LibraryMode = MusicLibraryMode.QuickPlay;
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.MusicLibrary);
+                await CaptureScreenAsync(Path.Combine(captureDir, "08_music_library.png"));
+
+                SongEntry? sampleSong = SongContainer.Songs.FirstOrDefault(s => s.TryLoadRealGuitarLink() != null)
+                    ?? SongContainer.Songs.FirstOrDefault(s => string.Equals(s.Name.Original, "Say It Ain't So", StringComparison.OrdinalIgnoreCase))
+                    ?? SongContainer.Songs.FirstOrDefault();
+                if (sampleSong != null)
+                {
+                    GlobalVariables.State = PersistentState.Default;
+                    GlobalVariables.State.CurrentSong = sampleSong;
+                }
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.DifficultySelect);
+                await CaptureScreenAsync(Path.Combine(captureDir, "09_difficulty_lobby.png"));
+
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.ProfileList);
+                await CaptureScreenAsync(Path.Combine(captureDir, "10_profiles_bindings.png"));
+
+                if (SettingsMenu.Instance != null)
+                {
+                    SettingsMenu.Instance.gameObject.SetActive(true);
+                    await CaptureScreenAsync(Path.Combine(captureDir, "11_settings_calibration.png"));
+                    SettingsMenu.Instance.gameObject.SetActive(false);
+                }
+
+                // Capture Screen 12 (Practice Loop & Tour-Aware Pause HUD)
+                var pausePreviewGo = CreatePauseHudPreview(sampleSong);
+                await CaptureScreenAsync(Path.Combine(captureDir, "12_pause_hud.png"));
+                if (pausePreviewGo != null) Destroy(pausePreviewGo);
 
                 await UniTask.Delay(400);
                 YargLogger.LogInfo($"[MaterialUiQaHarness] Completed all UI captures in {captureDir}");
@@ -233,6 +286,25 @@ namespace YARG.UI.Material10Ft.Testing
             });
 
             return root;
+        }
+
+        private static GameObject CreatePauseHudPreview(SongEntry? sampleSong)
+        {
+            if (sampleSong != null)
+            {
+                GlobalVariables.State.CurrentSong = sampleSong;
+            }
+            GlobalVariables.State.SongSpeed = 0.75f;
+            GlobalVariables.State.IsPractice = true;
+
+            var go = new GameObject("PauseHudQaPreview", typeof(RectTransform));
+            go.layer = 5;
+            go.SetActive(false);
+            var overlay = go.AddComponent<PauseHud10FtOverlay>();
+            overlay.QaTourAlertKicker = "ACTIVE WAGER · SONG 2 / 3 · $500 BUY-IN";
+            overlay.QaTourAlertName = "High-Stakes Encore Showdown";
+            go.SetActive(true);
+            return go;
         }
 
         private static async UniTask CaptureScreenAsync(string outputPath)
