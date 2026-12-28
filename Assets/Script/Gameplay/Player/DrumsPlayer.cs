@@ -263,17 +263,17 @@ namespace YARG.Gameplay.Player
 
             if (EngineContainer != null)
             {
-                GameManager.EngineManager.Unregister(EngineContainer);
+                GameManager.GetEngineManagerFor(Player).Unregister(EngineContainer);
                 EngineContainer = null;
             }
 
             var engine = new YargDrumsEngine(NoteTrack, SyncTrack, EngineParams, Player.Profile.IsBot, Player.Profile.GameMode is GameMode.EliteDrums);
-            EngineContainer = GameManager.EngineManager.Register(
+            EngineContainer = GameManager.GetEngineManagerFor(Player).Register(
                 engine: engine,
                 instrumentDifficulty: NoteTrack,
                 chart: Chart,
                 rockMeterPreset: Player.RockMeterPreset,
-                engineTimeOffset: InputCalibration);
+                engineTimeOffset: Player.IsRemote ? 0.0 : InputCalibration);
 
             HitWindow = EngineParams.HitWindow;
 
@@ -499,6 +499,11 @@ namespace YARG.Gameplay.Player
 
         public override void SetStemMuteState(bool muted)
         {
+            if (Player.IsRemote)
+            {
+                return;
+            }
+
             SetDrumStemMuteState(SongStem.Drums1, muted);
             SetDrumStemMuteState(SongStem.Drums2, muted);
             SetDrumStemMuteState(SongStem.Drums3, muted);
@@ -543,6 +548,11 @@ namespace YARG.Gameplay.Player
 
         public override void SetStarPowerFX(bool active)
         {
+            if (Player.IsRemote)
+            {
+                return;
+            }
+
             GameManager.ChangeStemReverbState(SongStem.Drums1, active);
             GameManager.ChangeStemReverbState(SongStem.Drums2, active);
             GameManager.ChangeStemReverbState(SongStem.Drums3, active);
@@ -1025,6 +1035,11 @@ namespace YARG.Gameplay.Player
 
         private void PlayDrumSoundEffect(DrumsAction action, float velocity)
         {
+            if (Player.IsRemote)
+            {
+                return;
+            }
+
             int actionIndex = (int) action;
 
             if (actionIndex == (int) DrumsAction.WildcardPad)

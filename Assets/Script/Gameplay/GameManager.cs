@@ -114,6 +114,16 @@ namespace YARG.Gameplay
         public BackgroundManager BackgroundManager { get; private set; }
         public EngineManager EngineManager { get; private set; }
 
+        /// <summary>
+        /// Isolated EngineManager for Phase B live remote visual highways &amp; vocal tracks.
+        /// Keeps remote visual engines completely decoupled from local BandScore, BandStars,
+        /// UnisonEvents, and OnSongFailed so packet loss on a remote lane can never fail the band.
+        /// </summary>
+        public EngineManager RemoteEngineManager { get; private set; }
+
+        public EngineManager GetEngineManagerFor(YargPlayer player) =>
+            player != null && player.IsRemote ? RemoteEngineManager : EngineManager;
+
         public SongEntry Song  { get; private set; }
         public SongChart    Chart { get; private set; }
 
@@ -222,13 +232,15 @@ namespace YARG.Gameplay
 
         private BandComboType _bandComboType;
 
-        private IEnumerable<BasePlayer> ActivePlayers => _players.Where(player => player.IsActive);
-        private        bool HasBots            => ActivePlayers.Any(player => player.IsBot);
+        private IEnumerable<BasePlayer> ActivePlayers      => _players.Where(player => player.IsActive);
+        private IEnumerable<BasePlayer> LocalActivePlayers => _players.Where(player => player.IsActive && !player.Player.IsRemote);
+        private        bool HasBots            => LocalActivePlayers.Any(player => player.IsBot);
         private static bool SaveScoresWithBots => SettingsManager.Settings.SaveScoresWithBots.Value;
 
         private Action<EngineManager.EngineContainer, double> _updateUnisonParticipant;
 
         private YARG.Online.OnlineGameplayCoordinator _onlineCoordinator;
+        public YARG.Online.OnlineGameplayCoordinator OnlineCoordinator => _onlineCoordinator;
 
         private void Awake()
         {
@@ -236,6 +248,7 @@ namespace YARG.Gameplay
             PracticeManager = GetComponent<PracticeManager>();
             BackgroundManager = GetComponent<BackgroundManager>();
             EngineManager = new EngineManager();
+            RemoteEngineManager = new EngineManager();
             _updateUnisonParticipant = UpdateUnisonParticipant;
 
             YargPlayers = PlayerContainer.Players;
@@ -396,6 +409,7 @@ namespace YARG.Gameplay
             int totalScore = _onlineCoordinator != null ? _onlineCoordinator.RemoteBandScoreContribution : 0;
             foreach (var player in _players)
             {
+                if (player.Player.IsRemote) continue;
                 totalScore += player.Score;
                 totalScore += player.BandBonusScore;
             }
@@ -779,8 +793,13 @@ namespace YARG.Gameplay
 
             foreach (var player in _players)
             {
-                player.SendInputsOnResume();
+                if (!player.Player.IsRemote)
+                {
+                    player.SendInputsOnResume();
+                }
             }
+
+            _onlineCoordinator?.OnGameplayResumed();
 
         }
 
@@ -921,13 +940,15 @@ namespace YARG.Gameplay
 
         private void CompleteEndSongTransition(ReplayInfo replayInfo, YARG.Core.Networking.Protocol.SongOutcomePacket outcome)
         {
-            var localScoreCards = _players.Select(player => new PlayerScoreCard
-            {
-                IsHighScore = !player.Player.IsReplay && !player.Player.IsRemote && player.IsActive && player.Score > player.LastHighScore,
-                Player = player.Player,
-                Stats = player.BaseStats,
-                IsReplay = player.Player.IsReplay
-            }).ToList();
+            var localScoreCards = _players
+                .Where(player => !player.Player.IsRemote)
+                .Select(player => new PlayerScoreCard
+                {
+                    IsHighScore = !player.Player.IsReplay && !player.Player.IsRemote && player.IsActive && player.Score > player.LastHighScore,
+                    Player = player.Player,
+                    Stats = player.BaseStats,
+                    IsReplay = player.Player.IsReplay
+                }).ToList();
 
             if (_onlineCoordinator != null && outcome != null)
             {
@@ -962,7 +983,8 @@ namespace YARG.Gameplay
 
         private void RecordScores(ReplayInfo replayInfo)
         {
-            if (!ScoreContainer.IsBandScoreValid(SongSpeed, ActivePlayers.Select(player => player.Player)))
+            var localActive = LocalActivePlayers.ToList();
+            if (localActive.Count == 0 || !ScoreContainer.IsBandScoreValid(SongSpeed, localActive.Select(player => player.Player)))
             {
                 return;
             }
@@ -970,7 +992,7 @@ namespace YARG.Gameplay
             // Get all of the individual player score entries
             var playerEntries = new List<PlayerScoreRecord>();
             var realPlayerEngineContainers = new List<EngineManager.EngineContainer>();
-            foreach (var player in ActivePlayers)
+            foreach (var player in localActive)
             {
                 var profile = player.Player.Profile;
 
@@ -1047,7 +1069,7 @@ namespace YARG.Gameplay
             else
             {
                 // No bots, use live scores directly
-                foreach (var player in ActivePlayers)
+                foreach (var player in localActive)
                 {
                     humanBandScore += player.Score + player.BaseStats.BandBonusScore;
                 }
@@ -1093,7 +1115,7 @@ namespace YARG.Gameplay
 
             try
             {
-                var humanPlayers = ActivePlayers
+                var humanPlayers = LocalActivePlayers
                     .Where(player => !player.IsBot && !player.Player.IsReplay)
                     .ToList();
 
@@ -1423,7 +1445,7 @@ namespace YARG.Gameplay
 
             int bandScore = 0;
             float bandStars = EngineManager.Stars;
-            foreach (var player in ActivePlayers)
+            foreach (var player in LocalActivePlayers)
             {
                 if (player.IsBot)
                 {
@@ -1552,7 +1574,7 @@ namespace YARG.Gameplay
                     BandCombo = 0;
                 break;
                 case BandComboType.Lenient:
-                    BandCombo = ActivePlayers.Sum(e => e.Combo * e.BaseStats.BandComboUnits);
+                    BandCombo = LocalActivePlayers.Sum(e => e.Combo * e.BaseStats.BandComboUnits);
                 break;
             }
         }
@@ -1759,7 +1781,16 @@ namespace YARG.Gameplay
 
         public void DifficultyChanged(BasePlayer player)
         {
-            EngineManager.StarScoreThresholds = EngineManager.GetStarScoreCutoffs(_players.ConvertAll(p => p.EngineContainer));
+            if (player.Player.IsRemote)
+            {
+                return;
+            }
+
+            var localContainers = _players
+                .Where(p => !p.Player.IsRemote)
+                .Select(p => p.EngineContainer)
+                .ToList();
+            EngineManager.StarScoreThresholds = EngineManager.GetStarScoreCutoffs(localContainers);
             EngineManager.ResetStars();
             if (_unisonDisplay.enabled)
             {

@@ -150,7 +150,7 @@ namespace YARG.Gameplay.Player
             PlayerHasFailed = false;
             EndStarPowerEffects();
             Player.DropOut();
-            GameManager.EngineManager.Unregister(EngineContainer);
+            GameManager.GetEngineManagerFor(Player).Unregister(EngineContainer);
 
             SetStemMuteState(muted: false);
             ClosePlayerMenu();
@@ -332,7 +332,7 @@ namespace YARG.Gameplay.Player
 
             TrackView.ShowPlayerName(player);
 
-            if (!player.IsReplay)
+            if (!player.IsReplay && !player.IsRemote)
             {
                 TrackView.CreatePlayerMenu(player, GameManager);
             }
@@ -1391,7 +1391,7 @@ namespace YARG.Gameplay.Player
 
         protected virtual void OnNoteHit(int index, TNote note)
         {
-            if (!Player.Profile.IsBot)
+            if (!Player.Profile.IsBot && !Player.IsRemote)
             {
                 _autoCalibrator.RecordAccuracy(Engine.CurrentTime, note.Time);
             }
@@ -1439,7 +1439,10 @@ namespace YARG.Gameplay.Player
 
                 if (LastCombo >= 10)
                 {
-                    GlobalAudioHandler.PlaySoundEffect(SfxSample.NoteMiss);
+                    if (!Player.IsRemote)
+                    {
+                        GlobalAudioHandler.PlaySoundEffect(SfxSample.NoteMiss);
+                    }
                     CameraPositioner.Punch();
                 }
 

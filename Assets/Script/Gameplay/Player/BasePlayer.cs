@@ -102,6 +102,33 @@ namespace YARG.Gameplay.Player
 
         public IReadOnlyList<GameInput> ReplayInputs => _replayInputs.AsReadOnly();
 
+        /// <summary>
+        /// Phase B hook fired whenever a local player queues a gameplay input (controllers, mics, or Real Guitar).
+        /// </summary>
+        public event System.Action<GameInput> LocalGameInputCaptured;
+
+        /// <summary>
+        /// Adaptive playback delay applied to remote visual highways &amp; engines (0 for local players).
+        /// </summary>
+        public double RemotePlaybackDelaySeconds { get; set; }
+
+        /// <summary>
+        /// Inbound deduplicating input reassembler for Phase B live remote visual players.
+        /// </summary>
+        public YARG.Core.Networking.Sync.RemoteSeatInputReassembler RemoteInputReassembler { get; set; }
+
+        protected virtual bool UsesDelayedRemoteVisualTime => true;
+
+        public double EffectiveInputTime => Player != null && Player.IsRemote
+            ? GameManager.InputTime - RemotePlaybackDelaySeconds
+            : GameManager.InputTime;
+
+        public double EffectiveVisualTime => Player != null && Player.IsRemote && UsesDelayedRemoteVisualTime
+            ? GameManager.VisualTime - RemotePlaybackDelaySeconds
+            : GameManager.VisualTime;
+
+        private readonly List<GameInput> _remoteInputDrainScratch = new(32);
+
         private Dictionary<int, GameInput> LastInputs { get; } = new();
         private Dictionary<int, GameInput> InputsToSendOnResume { get; } = new();
 
@@ -147,7 +174,7 @@ namespace YARG.Gameplay.Player
             //Ensure hud elements get repositioned on screen size change
             if (ScreenSizeDetector.HasScreenSizeChanged)
             {
-                UpdateVisuals(GameManager.VisualTime);
+                UpdateVisuals(EffectiveVisualTime);
             }
         }
 
@@ -158,7 +185,7 @@ namespace YARG.Gameplay.Player
                 SantrollerHaptics = Player.DeviceInfo.GetDevicesByType<ISantrollerHaptics>();
             }
 
-            if (!Player.IsReplay)
+            if (!Player.IsReplay && !Player.IsRemote)
             {
                 Player.DeviceInfo?.ActivateGameplayBindings();
                 SubscribeToInputEvents();
@@ -175,7 +202,7 @@ namespace YARG.Gameplay.Player
             HighwayIndex = index;
             Player = player;
 
-            if (!Player.IsReplay)
+            if (!Player.IsReplay && !Player.IsRemote)
             {
                 Player.MenuInput += OnMenuInput;
             }
@@ -211,10 +238,10 @@ namespace YARG.Gameplay.Player
 
             if (!GameManager.Rewinding)
             {
-                UpdateInputs(GameManager.InputTime);
+                UpdateInputs(EffectiveInputTime);
             }
 
-            UpdateVisuals(GameManager.VisualTime);
+            UpdateVisuals(EffectiveVisualTime);
         }
 
         protected abstract void UpdateVisuals(double visualTime);
@@ -243,6 +270,11 @@ namespace YARG.Gameplay.Player
 
         public virtual void SetStarPowerFX(bool active)
         {
+            if (Player != null && Player.IsRemote)
+            {
+                return;
+            }
+
             GameManager.ChangeStemReverbState(SongStem.Song, active);
         }
 
@@ -260,7 +292,7 @@ namespace YARG.Gameplay.Player
 
         protected override void GameplayDestroy()
         {
-            if (!Player.IsReplay)
+            if (!Player.IsReplay && !Player.IsRemote)
             {
                 Player.MenuInput -= OnMenuInput;
                 UnsubscribeFromInputEvents();
@@ -287,7 +319,34 @@ namespace YARG.Gameplay.Player
         {
             // Apply input offset
             // Video offset is already accounted for
-            double time = inputTime + InputCalibration;
+            double time = Player.IsRemote ? inputTime : inputTime + InputCalibration;
+
+            if (Player.IsRemote)
+            {
+                if (RemoteInputReassembler != null)
+                {
+                    _remoteInputDrainScratch.Clear();
+                    RemoteInputReassembler.DrainInputsUpTo(time, _remoteInputDrainScratch, BaseEngine.CurrentTime);
+                    for (int i = 0; i < _remoteInputDrainScratch.Count; i++)
+                    {
+                        var remoteInput = _remoteInputDrainScratch[i];
+                        if (InterceptInput(ref remoteInput))
+                        {
+                            continue;
+                        }
+
+                        BaseEngine.QueueInput(ref remoteInput);
+                        OnInputQueued(remoteInput);
+                    }
+                }
+
+                if (time >= BaseEngine.CurrentTime)
+                {
+                    BaseEngine.Update(time);
+                }
+
+                return;
+            }
 
             if (Player.IsReplay && GameManager.ReplayInfo != null)
             {
@@ -424,10 +483,19 @@ namespace YARG.Gameplay.Player
             BaseEngine.QueueInput(ref input);
             OnInputQueued(input);
             _replayInputs.Add(input);
+            if (!Player.IsRemote && !Player.IsReplay)
+            {
+                LocalGameInputCaptured?.Invoke(input);
+            }
         }
 
         protected virtual void OnStarPowerPhraseHit()
         {
+            if (Player.IsRemote)
+            {
+                return;
+            }
+
             if (!GameManager.Paused && !GameManager.IsSeekingReplay)
             {
                 GlobalAudioHandler.PlaySoundEffect(SfxSample.StarPowerAward);
@@ -436,6 +504,11 @@ namespace YARG.Gameplay.Player
 
         protected virtual void OnStarPowerReady()
         {
+            if (Player.IsRemote)
+            {
+                return;
+            }
+
             if (!GameManager.Paused && !GameManager.IsSeekingReplay)
             {
                 GlobalAudioHandler.PlaySoundEffect(SfxSample.StarPowerReady);
@@ -449,6 +522,11 @@ namespace YARG.Gameplay.Player
 
         protected virtual void OnStarPowerStatus(bool active)
         {
+            if (Player.IsRemote)
+            {
+                return;
+            }
+
             var deploySample = SfxSample.StarPowerDeploy;
             if (SettingsManager.Settings.UseCrowdCheering.Value &&
                 !GlobalVariables.State.CrowdSfxVenueOverride)
@@ -501,11 +579,21 @@ namespace YARG.Gameplay.Player
 
         protected void OnComboIncrement(int amount)
         {
+            if (Player.IsRemote)
+            {
+                return;
+            }
+
             GameManager.AddBandCombo(amount);
         }
 
         protected void OnComboReset()
         {
+            if (Player.IsRemote)
+            {
+                return;
+            }
+
             GameManager.ResetBandCombo();
         }
 

@@ -413,7 +413,10 @@ namespace YARG.Gameplay.Player
             if (_sustainCount == 0)
             {
                 WhammyFactor = 0;
-                GameManager.ChangeStemWhammyPitch(_stem, 0);
+                if (!Player.IsRemote)
+                {
+                    GameManager.ChangeStemWhammyPitch(_stem, 0);
+                }
             }
         }
 

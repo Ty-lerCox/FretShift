@@ -57,6 +57,11 @@ namespace YARG.Gameplay.Player
         private List<SerializedMic> _microphoneSlots;
         public static int GetLiveMicrophoneCount(YargPlayer player, SongChart chart, VocalChartSelection selection)
         {
+            if (player.IsRemote)
+            {
+                return 1;
+            }
+
             if (!player.Profile.IsBot)
             {
                 return System.Math.Max(1, player.DeviceInfo.Microphones.Count + player.DeviceInfo.UnresolvedMicrophones.Count);
@@ -76,6 +81,9 @@ namespace YARG.Gameplay.Player
         }
 
         public override bool ShouldUpdateInputsOnResume => false;
+
+        // VocalTrack is shared across all vocalists at GameManager.VisualTime; only needle/engine timing uses EffectiveInputTime.
+        protected override bool UsesDelayedRemoteVisualTime => false;
 
         protected override float[] StarMultiplierThresholds { get; set; } =
         {
@@ -142,7 +150,7 @@ namespace YARG.Gameplay.Player
                 }
             }
 
-            if (!player.IsReplay && !player.Profile.IsBot)
+            if (!player.IsReplay && !player.IsRemote && !player.Profile.IsBot)
             {
                 _microphoneSlots = player.DeviceInfo.Microphones.Select(mic => mic.Serialize())
                     .Concat(player.DeviceInfo.UnresolvedMicrophones).ToList();
@@ -176,7 +184,7 @@ namespace YARG.Gameplay.Player
             _hud.ShowPlayerName(player, _needleIds, connectedSlots);
 
             // Create and start an input context for the mics
-            if (!Player.IsReplay && (player.DeviceInfo.Microphones.Count > 0 || _microphoneSlots?.Count > 0))
+            if (!Player.IsReplay && !Player.IsRemote && (player.DeviceInfo.Microphones.Count > 0 || _microphoneSlots?.Count > 0))
             {
                 _inputContext = new MicInputContext(player.DeviceInfo.Microphones, GameManager, true, _microphoneSlots);
                 _inputContext.Start();
@@ -243,13 +251,13 @@ namespace YARG.Gameplay.Player
             _originalAllVocalParts ??= _allVocalParts.Select(part => part.Clone()).ToList();
             EngineParams = (VocalsEngineParameters) engine.BaseParameters;
             HitWindow = EngineParams.HitWindow;
-            EngineContainer = GameManager.EngineManager.Register(
+            EngineContainer = GameManager.GetEngineManagerFor(Player).Register(
                 engine: engine,
                 instrumentDifficulty: construction.RegistrationTrack,
                 harmonyIndex: construction.RegistrationIndex,
                 chart: _chart,
                 rockMeterPreset: Player.RockMeterPreset,
-                engineTimeOffset: InputCalibration);
+                engineTimeOffset: Player.IsRemote ? 0.0 : InputCalibration);
 
             if (engine is PartyVocalsCoordinatorEngine coordinator)
                 coordinator.OnPartyVocalsPhrase += OnPartyVocalsPhrase;
@@ -297,7 +305,7 @@ namespace YARG.Gameplay.Player
             {
                 if (note.IsVocalPhrase)
                 {
-                    if (LastCombo >= 2)
+                    if (!Player.IsRemote && LastCombo >= 2)
                     {
                         GlobalAudioHandler.PlaySoundEffect(SfxSample.NoteMiss);
                     }
@@ -310,14 +318,14 @@ namespace YARG.Gameplay.Player
             engine.OnSing += (singing) =>
             {
                 _lastSingTime = singing
-                    ? GameManager.InputTime
+                    ? EffectiveInputTime
                     : null;
             };
 
             engine.OnHit += (hitting) =>
             {
                 _lastHitTime = hitting
-                    ? GameManager.InputTime
+                    ? EffectiveInputTime
                     : null;
             };
 
@@ -423,7 +431,7 @@ namespace YARG.Gameplay.Player
         {
             if (Engine is PartyVocalsCoordinatorEngine coordinator) coordinator.ResetMicSangFlags();
             // Push all inputs from mic
-            if (!Player.IsReplay && _inputContext != null)
+            if (!Player.IsReplay && !Player.IsRemote && _inputContext != null)
             {
                 foreach (var input in _inputContext.GetInputsFromMic())
                 {
@@ -590,21 +598,22 @@ namespace YARG.Gameplay.Player
 
         private void UpdateSingNeedle()
         {
+            double nowTime = EffectiveInputTime;
             for (int mic = 0; mic < _needles.Count; mic++)
             {
                 var needle = _needles[mic];
                 float pitch = Engine.PitchSang;
                 int part = Player.Profile.HarmonyIndex;
                 var target = _lastTargetNote;
-                bool singing = IsInThreshold(GameManager.InputTime, _lastSingTime);
-                bool hitting = IsInThreshold(GameManager.InputTime, _lastHitTime);
+                bool singing = IsInThreshold(nowTime, _lastSingTime);
+                bool hitting = IsInThreshold(nowTime, _lastHitTime);
                 if (Engine is PartyVocalsCoordinatorEngine party)
                 {
-                    if (party.DidMicSingThisTick(mic)) needle.LastSing = GameManager.InputTime;
+                    if (party.DidMicSingThisTick(mic)) needle.LastSing = nowTime;
                     int matchedPart = party.GetMicDisplayPart(mic);
                     if (matchedPart >= 0)
                     {
-                        needle.LastHit = GameManager.InputTime;
+                        needle.LastHit = nowTime;
                         needle.DisplayPart = matchedPart;
                         needle.DisplayTarget = party.GetMicDisplayNote(mic);
                     }
@@ -612,8 +621,8 @@ namespace YARG.Gameplay.Player
                     {
                         needle.LastHit = null;
                     }
-                    singing = IsInThreshold(GameManager.InputTime, needle.LastSing);
-                    hitting = IsInThreshold(GameManager.InputTime, needle.LastHit);
+                    singing = IsInThreshold(nowTime, needle.LastSing);
+                    hitting = IsInThreshold(nowTime, needle.LastHit);
                     pitch = party.GetMicPitch(mic);
                     part = needle.DisplayPart;
                     target = hitting ? needle.DisplayTarget ?? needle.Target : needle.Target;

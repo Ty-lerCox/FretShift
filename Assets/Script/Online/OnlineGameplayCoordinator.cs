@@ -6,8 +6,10 @@ using UnityEngine;
 using YARG.Core;
 using YARG.Core.Audio;
 using YARG.Core.Engine;
+using YARG.Core.Input;
 using YARG.Core.Logging;
 using YARG.Core.Networking.Protocol;
+using YARG.Core.Networking.Sync;
 using YARG.Gameplay;
 using YARG.Gameplay.HUD;
 using YARG.Gameplay.Player;
@@ -17,20 +19,26 @@ using YARG.Player;
 namespace YARG.Online
 {
     /// <summary>
-    /// Attached dynamically to GameManager during active Online Co-Op gameplay (Phase A).
+    /// Attached dynamically to GameManager during active Online Co-Op gameplay (Phase A + Phase B).
     /// Orchestrates the two-stage AllPeersReady (VenueReady + RealGuitarTuner) start barrier,
-    /// 20 Hz telemetry exchange, remote BandScore / BandStars / BandMultiplier / Unisons /
+    /// 20 Hz telemetry exchange, 30 Hz rolling-redundancy GameInput streaming for live remote highways
+    /// &amp; vocal pitch rendering, remote BandScore / BandStars / BandMultiplier / Unisons /
     /// Band Fail &amp; Star Power Rescue / Stem Muting, Pause synchronization, and ScoreScreen cards.
     /// </summary>
     public sealed class OnlineGameplayCoordinator : MonoBehaviour
     {
         private const float TELEMETRY_INTERVAL_SEC = 1f / OnlineProtocolConstants.DEFAULT_TELEMETRY_HZ; // 50ms (20 Hz)
+        private const float INPUT_BATCH_INTERVAL_SEC = 1f / OnlineProtocolConstants.INPUT_BATCH_SEND_HZ; // ~33ms (30 Hz)
 
         private GameManager _gameManager = null!;
         private RemoteBandmatesHud? _hud;
 
         private readonly List<(byte SeatId, BasePlayer Player)> _localSeatBindings = new();
+        private readonly List<(BasePlayer Player, Action<GameInput> Handler)> _localInputHandlers = new();
         private readonly Dictionary<byte, NetSeatDescriptor> _remoteSeatsById = new();
+        private readonly Dictionary<byte, BasePlayer> _remoteVisualPlayers = new();
+        private readonly Dictionary<byte, OutboundSeatInputWindow> _outboundInputWindows = new();
+        private readonly Dictionary<byte, RemoteSeatInputReassembler> _remoteInputReassemblers = new();
         private readonly Dictionary<byte, bool> _remoteStemMuted = new();
         private readonly Dictionary<byte, bool> _localPrevSpActive = new();
         private readonly Dictionary<byte, bool> _localPrevFailed = new();
@@ -44,10 +52,16 @@ namespace YARG.Online
         private bool _waitingForScheduledResume;
         private long _scheduledResumeLocalMonoMs;
         private float _nextTelemetrySendTime;
+        private float _nextInputBatchSendTime;
         private bool _completionSubmitted;
 
         public int RemoteBandScoreContribution { get; private set; }
         public bool IsHoldingStartBarrier => _holdingStartBarrier;
+        public int LiveRemoteHighwaysCount { get; private set; }
+        public int LiveRemoteVocalsCount { get; private set; }
+        public long LocalInputBatchesSent { get; private set; }
+        public long RemoteInputBatchesReceived { get; private set; }
+        public long RemoteUniqueInputsReceived { get; private set; }
 
         public void Initialize(GameManager gameManager)
         {
@@ -64,7 +78,7 @@ namespace YARG.Online
             OnlineSessionManager.SetLocalActivity(OnlinePeerActivity.InGameplay);
 
             _hud = gameObject.AddComponent<RemoteBandmatesHud>();
-            _hud.Initialize(this);
+            _hud.Initialize(this, _remoteVisualPlayers.Keys);
 
             // Hold SongRunner at -2.0s via OverridePause until GPU warmup + RealGuitarTuner + AllPeersReady!
             _holdingStartBarrier = true;
@@ -85,6 +99,16 @@ namespace YARG.Online
         private void OnDestroy()
         {
             UnsubscribeNetworkEvents();
+            for (int i = 0; i < _localInputHandlers.Count; i++)
+            {
+                var (bp, handler) = _localInputHandlers[i];
+                if (bp != null)
+                {
+                    bp.LocalGameInputCaptured -= handler;
+                }
+            }
+            _localInputHandlers.Clear();
+
             if (_holdingStartBarrier && _gameManager != null)
             {
                 _holdingStartBarrier = false;
@@ -180,10 +204,35 @@ namespace YARG.Online
 
             CheckAndSendLocalCriticalEvents();
 
+            if (Time.unscaledTime >= _nextInputBatchSendTime)
+            {
+                _nextInputBatchSendTime = Time.unscaledTime + INPUT_BATCH_INTERVAL_SEC;
+                SendLocalInputBatches();
+            }
+
             if (Time.unscaledTime >= _nextTelemetrySendTime)
             {
                 _nextTelemetrySendTime = Time.unscaledTime + TELEMETRY_INTERVAL_SEC;
+                UpdateRemoteAdaptiveDelays();
                 SendLocalTelemetryTick();
+            }
+        }
+
+        /// <summary>
+        /// Called by GameManager.ResumeCore() after synchronized Pause / RewindAndResume finishes.
+        /// Bumps outbound input generation and flushes stale pre-pause buffered remote inputs so
+        /// remote highways resume cleanly without drift or stale note triggers.
+        /// </summary>
+        public void OnGameplayResumed()
+        {
+            foreach (var window in _outboundInputWindows.Values)
+            {
+                window.ResetForSeekOrResume();
+            }
+
+            foreach (var reassembler in _remoteInputReassemblers.Values)
+            {
+                reassembler.Reset(newGeneration: 0, frontierTime: _gameManager.InputTime);
             }
         }
 
@@ -295,17 +344,53 @@ namespace YARG.Online
         private void BindLocalAndRemoteSeats()
         {
             _localSeatBindings.Clear();
+            _localInputHandlers.Clear();
             _remoteSeatsById.Clear();
+            _remoteVisualPlayers.Clear();
+            _outboundInputWindows.Clear();
+            _remoteInputReassemblers.Clear();
+            LiveRemoteHighwaysCount = 0;
+            LiveRemoteVocalsCount = 0;
 
             var localSeats = OnlineSessionManager.GetAssignedLocalSeats();
-            var localPlayers = _gameManager.Players;
-            for (int i = 0; i < localPlayers.Count; i++)
+            var allPlayers = _gameManager.Players;
+            int localIndex = 0;
+            for (int i = 0; i < allPlayers.Count; i++)
             {
-                byte seatId = i < localSeats.Count ? localSeats[i].SeatId : (byte) (200 + i);
-                _localSeatBindings.Add((seatId, localPlayers[i]));
+                var bp = allPlayers[i];
+                if (bp.Player.IsRemote)
+                {
+                    byte remoteSeatId = bp.Player.RemoteSeatId;
+                    _remoteVisualPlayers[remoteSeatId] = bp;
+                    var reassembler = new RemoteSeatInputReassembler(remoteSeatId);
+                    _remoteInputReassemblers[remoteSeatId] = reassembler;
+                    bp.RemoteInputReassembler = reassembler;
+                    bp.RemotePlaybackDelaySeconds = RemoteSeatInputReassembler.MIN_ADAPTIVE_DELAY_SEC;
+
+                    if (bp is VocalsPlayer)
+                    {
+                        LiveRemoteVocalsCount++;
+                    }
+                    else
+                    {
+                        LiveRemoteHighwaysCount++;
+                    }
+
+                    continue;
+                }
+
+                byte seatId = localIndex < localSeats.Count ? localSeats[localIndex].SeatId : (byte) (200 + localIndex);
+                localIndex++;
+                _localSeatBindings.Add((seatId, bp));
                 _localPrevSpActive[seatId] = false;
                 _localPrevFailed[seatId] = false;
                 _localPrevSpPhrasesHit[seatId] = 0;
+
+                var outWindow = new OutboundSeatInputWindow(seatId);
+                _outboundInputWindows[seatId] = outWindow;
+                Action<GameInput> handler = input => outWindow.RecordInput(input);
+                bp.LocalGameInputCaptured += handler;
+                _localInputHandlers.Add((bp, handler));
             }
 
             var remoteSeats = OnlineSessionManager.GetRemoteSeats();
@@ -313,6 +398,133 @@ namespace YARG.Online
             {
                 _remoteSeatsById[remoteSeats[i].SeatId] = remoteSeats[i];
                 _remoteStemMuted[remoteSeats[i].SeatId] = false;
+            }
+
+            UpdateRemoteAdaptiveDelays(immediate: true);
+            YargLogger.LogFormatInfo("[Online/PhaseB] Bound {0} local seat(s), {1} remote seat(s) ({2} live remote highways, {3} live remote vocals).",
+                _localSeatBindings.Count, _remoteSeatsById.Count, LiveRemoteHighwaysCount, LiveRemoteVocalsCount);
+        }
+
+        private void SendLocalInputBatches()
+        {
+            double frontier = _gameManager.InputTime;
+            foreach (var kv in _outboundInputWindows)
+            {
+                var batch = kv.Value.BuildBatch(frontier);
+                if (OnlineSessionManager.IsHost)
+                {
+                    OnlineSessionManager.Host?.SubmitHostInputBatch(batch);
+                }
+                else if (OnlineSessionManager.IsClientConnected)
+                {
+                    OnlineSessionManager.Client?.SendLocalInputBatch(batch);
+                }
+                LocalInputBatchesSent++;
+            }
+        }
+
+        private void UpdateRemoteAdaptiveDelays(bool immediate = false)
+        {
+            foreach (var kv in _remoteVisualPlayers)
+            {
+                byte seatId = kv.Key;
+                var bp = kv.Value;
+                if (bp == null || !_remoteSeatsById.TryGetValue(seatId, out var desc)) continue;
+
+                int rttMs = 0;
+                if (OnlineSessionManager.IsHost && OnlineSessionManager.Host != null)
+                {
+                    rttMs = OnlineSessionManager.Host.GetPeerRttMs(desc.OwnerPeerId);
+                }
+                else if (OnlineSessionManager.IsClientConnected)
+                {
+                    rttMs = OnlineSessionManager.HostRttMs;
+                    var lobby = OnlineSessionManager.LatestLobbyState;
+                    if (lobby != null && desc.OwnerPeerId != lobby.HostPeerId)
+                    {
+                        for (int p = 0; p < lobby.Peers.Count; p++)
+                        {
+                            if (lobby.Peers[p].PeerId == desc.OwnerPeerId)
+                            {
+                                rttMs += lobby.Peers[p].RttMs;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                double targetDelay = RemoteSeatInputReassembler.ComputeAdaptiveDelaySeconds(rttMs);
+                bp.RemotePlaybackDelaySeconds = immediate
+                    ? targetDelay
+                    : bp.RemotePlaybackDelaySeconds + (targetDelay - bp.RemotePlaybackDelaySeconds) * 0.15;
+            }
+        }
+
+        private void OnRemoteInputBatchReceived(InputFrameBatchPacket batch)
+        {
+            if (batch == null) return;
+            RemoteInputBatchesReceived++;
+            if (_remoteInputReassemblers.TryGetValue(batch.SeatId, out var reassembler))
+            {
+                int accepted = reassembler.IngestBatch(batch);
+                RemoteUniqueInputsReceived += accepted;
+            }
+        }
+
+        private void HandleLobbyStateChangedDuringGameplay(LobbyStatePacket lobby)
+        {
+            if (lobby == null || _remoteSeatsById.Count == 0) return;
+
+            var activeSeatIds = new HashSet<byte>();
+            for (int i = 0; i < lobby.Seats.Count; i++)
+            {
+                activeSeatIds.Add(lobby.Seats[i].SeatId);
+            }
+
+            List<byte>? departedSeats = null;
+            foreach (var seatId in _remoteSeatsById.Keys)
+            {
+                if (!activeSeatIds.Contains(seatId))
+                {
+                    departedSeats ??= new List<byte>();
+                    departedSeats.Add(seatId);
+                }
+            }
+
+            if (departedSeats == null) return;
+
+            for (int i = 0; i < departedSeats.Count; i++)
+            {
+                byte seatId = departedSeats[i];
+                if (_remoteSeatsById.TryGetValue(seatId, out var desc))
+                {
+                    // Unmute any stem previously muted by the departed peer
+                    if (_remoteStemMuted.TryGetValue(seatId, out bool wasMuted) && wasMuted)
+                    {
+                        foreach (var stem in desc.Instrument.ToSongStems())
+                        {
+                            _gameManager.ChangeStemMuteState(stem, false);
+                        }
+                    }
+                    _remoteSeatsById.Remove(seatId);
+                    _remoteStemMuted.Remove(seatId);
+                }
+
+                if (_remoteVisualPlayers.TryGetValue(seatId, out var remoteBp))
+                {
+                    if (remoteBp != null && remoteBp.Player != null)
+                    {
+                        remoteBp.Player.DropOut();
+                        if (remoteBp.EngineContainer != null)
+                        {
+                            _gameManager.RemoteEngineManager.Unregister(remoteBp.EngineContainer);
+                        }
+                    }
+                    _remoteVisualPlayers.Remove(seatId);
+                }
+
+                _remoteInputReassemblers.Remove(seatId);
+                _hud?.RemoveCard(seatId);
             }
         }
 
@@ -341,6 +553,7 @@ namespace YARG.Online
                     SeatId = seatId,
                     StarThresholds = container.BaseEngine.StarScoreThresholds ?? new int[6],
                     StarPowerPresence = container.StarPowerPresenceStatus,
+                    CapoDrop = bp is ProGuitarPlayer proGuitar ? proGuitar.ResolvedCapoDrop : (byte) 0,
                 };
 
                 if (container.UnisonPhrases != null)
@@ -518,16 +731,20 @@ namespace YARG.Online
             {
                 OnlineSessionManager.Host.OnAuthoritativeSongStart += OnHostSongStart;
                 OnlineSessionManager.Host.OnTelemetryUpdated += OnBandTelemetryReceived;
+                OnlineSessionManager.Host.OnRemoteInputBatchReceived += OnRemoteInputBatchReceived;
                 OnlineSessionManager.Host.OnCriticalEvent += OnCriticalEventReceived;
                 OnlineSessionManager.Host.OnPauseStateChanged += OnPauseStateReceived;
+                OnlineSessionManager.Host.OnLobbyStateChanged += HandleLobbyStateChangedDuringGameplay;
             }
 
             if (OnlineSessionManager.Client != null)
             {
                 OnlineSessionManager.Client.OnSongStartScheduled += OnClientSongStart;
                 OnlineSessionManager.Client.OnBandTelemetryReceived += OnBandTelemetryReceived;
+                OnlineSessionManager.Client.OnRemoteInputBatchReceived += OnRemoteInputBatchReceived;
                 OnlineSessionManager.Client.OnCriticalEventReceived += OnCriticalEventReceived;
                 OnlineSessionManager.Client.OnPauseStateReceived += OnPauseStateReceived;
+                OnlineSessionManager.Client.OnLobbyStateReceived += HandleLobbyStateChangedDuringGameplay;
             }
         }
 
@@ -537,22 +754,27 @@ namespace YARG.Online
             {
                 OnlineSessionManager.Host.OnAuthoritativeSongStart -= OnHostSongStart;
                 OnlineSessionManager.Host.OnTelemetryUpdated -= OnBandTelemetryReceived;
+                OnlineSessionManager.Host.OnRemoteInputBatchReceived -= OnRemoteInputBatchReceived;
                 OnlineSessionManager.Host.OnCriticalEvent -= OnCriticalEventReceived;
                 OnlineSessionManager.Host.OnPauseStateChanged -= OnPauseStateReceived;
+                OnlineSessionManager.Host.OnLobbyStateChanged -= HandleLobbyStateChangedDuringGameplay;
             }
 
             if (OnlineSessionManager.Client != null)
             {
                 OnlineSessionManager.Client.OnSongStartScheduled -= OnClientSongStart;
                 OnlineSessionManager.Client.OnBandTelemetryReceived -= OnBandTelemetryReceived;
+                OnlineSessionManager.Client.OnRemoteInputBatchReceived -= OnRemoteInputBatchReceived;
                 OnlineSessionManager.Client.OnCriticalEventReceived -= OnCriticalEventReceived;
                 OnlineSessionManager.Client.OnPauseStateReceived -= OnPauseStateReceived;
+                OnlineSessionManager.Client.OnLobbyStateReceived -= HandleLobbyStateChangedDuringGameplay;
             }
         }
 
         private void OnHostSongStart(SongStartPacket pkt)
         {
             ApplyAuthoritativeStarThresholds(pkt.AuthoritativeBandStarThresholds);
+            ApplyRemoteCapoDrops(pkt);
             short myOffset = pkt.GetOffsetForPeer(YARG.Core.Networking.Transport.NetPeerId.Host.Value);
             _scheduledStartLocalMonoMs = pkt.BaseStartServerMonoMs + myOffset;
             _waitingForScheduledStart = true;
@@ -561,8 +783,22 @@ namespace YARG.Online
         private void OnClientSongStart(SongStartPacket pkt, long localScheduledMs)
         {
             ApplyAuthoritativeStarThresholds(pkt.AuthoritativeBandStarThresholds);
+            ApplyRemoteCapoDrops(pkt);
             _scheduledStartLocalMonoMs = localScheduledMs;
             _waitingForScheduledStart = true;
+        }
+
+        private void ApplyRemoteCapoDrops(SongStartPacket pkt)
+        {
+            if (pkt == null || pkt.SeatCapoDrops.Count == 0) return;
+            for (int i = 0; i < pkt.SeatCapoDrops.Count; i++)
+            {
+                var entry = pkt.SeatCapoDrops[i];
+                if (_remoteVisualPlayers.TryGetValue(entry.SeatId, out var bp) && bp is ProGuitarPlayer pg)
+                {
+                    pg.ApplyRemoteCapoDrop(entry.CapoDrop);
+                }
+            }
         }
 
         private void ApplyAuthoritativeStarThresholds(int[] thresholds)

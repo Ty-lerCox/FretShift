@@ -489,12 +489,83 @@ namespace YARG.Gameplay
                 int index = -1;
                 int highwayIndex = -1;
                 int vocalIndex = -1;
-                foreach (var player in YargPlayers)
+                int instrumentHighwaysUsed = 0;
+
+                // Build combined player spawn list: local players first, then Phase B live remote players
+                // (capped cleanly at 4 instrument highways + shared VocalTrack when ShowRemoteHighways is ON).
+                var playersToSpawn = new List<YargPlayer>(YargPlayers.Count + 4);
+                foreach (var p in YargPlayers)
                 {
-                    player.IsScoreValid = true;
+                    playersToSpawn.Add(p);
+                }
+
+                if (YARG.Online.OnlineSessionManager.IsOnline &&
+                    !IsReplay &&
+                    SettingsManager.Settings.ShowRemoteHighways.Value)
+                {
+                    const int MAX_LIVE_INSTRUMENT_HIGHWAYS = 4;
+                    int localInstrumentCount = 0;
+                    for (int i = 0; i < YargPlayers.Count; i++)
+                    {
+                        var lp = YargPlayers[i];
+                        if (!lp.SittingOut && lp.Profile.GameMode is not (GameMode.Vocals or GameMode.PartyVocals))
+                        {
+                            localInstrumentCount++;
+                        }
+                    }
+
+                    int plannedInstrumentHighways = localInstrumentCount;
+                    var remoteSeats = YARG.Online.OnlineSessionManager.GetRemoteSeats();
+                    for (int i = 0; i < remoteSeats.Count; i++)
+                    {
+                        var seat = remoteSeats[i];
+                        bool remoteIsVocals = seat.GameMode is GameMode.Vocals or GameMode.PartyVocals;
+                        if (!remoteIsVocals)
+                        {
+                            if (plannedInstrumentHighways >= MAX_LIVE_INSTRUMENT_HIGHWAYS)
+                            {
+                                YargLogger.LogFormatInfo("[Online/PhaseB] Skipping live highway for {0} ({1}): reached {2}-lane readability cap (falling back to HUD card).",
+                                    seat.DisplayName, seat.Instrument, MAX_LIVE_INSTRUMENT_HIGHWAYS);
+                                continue;
+                            }
+
+                            if (!Song.HasInstrument(seat.Instrument))
+                            {
+                                YargLogger.LogFormatWarning("[Online/PhaseB] Skipping live highway for {0}: song lacks instrument {1}.",
+                                    seat.DisplayName, seat.Instrument);
+                                continue;
+                            }
+
+                            plannedInstrumentHighways++;
+                        }
+                        else if (!Song.HasInstrument(Instrument.Vocals) && !Song.HasInstrument(Instrument.Harmony))
+                        {
+                            YargLogger.LogFormatWarning("[Online/PhaseB] Skipping live vocal track for {0}: song lacks vocal parts.", seat.DisplayName);
+                            continue;
+                        }
+
+                        var remoteProfile = new YARG.Core.Game.YargProfile
+                        {
+                            Name = string.IsNullOrEmpty(seat.EquippedBadgeId)
+                                ? seat.DisplayName
+                                : $"{seat.DisplayName} [{seat.EquippedBadgeId}]",
+                            GameMode = seat.GameMode,
+                            CurrentInstrument = seat.Instrument,
+                            CurrentDifficulty = seat.Difficulty,
+                            HarmonyIndex = seat.HarmonyIndex,
+                            IsBot = false,
+                        };
+                        var remotePlayer = YargPlayer.CreateLiveRemotePlayer(remoteProfile, seat.SeatId, seat.CapoDrop);
+                        playersToSpawn.Add(remotePlayer);
+                    }
+                }
+
+                foreach (var player in playersToSpawn)
+                {
+                    player.IsScoreValid = !player.IsRemote;
                     player.ResetParticipation();
 
-                    if (!player.IsReplay)
+                    if (!player.IsReplay && !player.IsRemote && player.DeviceInfo != null)
                     {
                         // Reset microphones (resets channel buffers)
                         // We probably wanna do this no matter what, so put it up here
@@ -511,10 +582,10 @@ namespace YARG.Gameplay
                     }
                     index++;
 
-                    if (!player.IsReplay)
+                    if (!player.IsReplay && !player.IsRemote)
                     {
-                        // Don't do this if it's a replay, because the replay
-                        // would've already set its own presets at this point
+                        // Don't do this if it's a replay or remote visual player, because presets
+                        // are already populated on the player instance.
                         player.RefreshPresets();
                     }
 
@@ -545,20 +616,21 @@ namespace YARG.Gameplay
                                     }
                                 }
                             }
-                            int micCount = VocalsPlayer.GetLiveMicrophoneCount(player, Chart, liveVocalSelection);
+                            int micCount = player.IsRemote ? 1 : VocalsPlayer.GetLiveMicrophoneCount(player, Chart, liveVocalSelection);
                             player.VocalSession = new VocalSessionDefinition(liveVocalRequest.Value, liveVocalSelection, micCount);
                         }
                     }
 
-                    int? lastHighScore = player.IsReplay ? null : isVocalist
+                    int? lastHighScore = (player.IsReplay || player.IsRemote) ? null : isVocalist
                         ? ScoreContainer.GetHighScoreForSelection(Song.Hash, player.Profile.Id,
                             player.VocalSession.ScoreInstrument, player.VocalSession.EffectiveSelection, false)?.Score
                         : ScoreContainer.GetHighScore(Song.Hash, player.Profile.Id, player.Profile.CurrentInstrument, false)?.Score;
-                    YargLogger.LogFormatInfo("Current high score for player {0} on {1}: {2}",
-                        player.Profile.Name, player.Profile.CurrentInstrument, lastHighScore ?? 0);
+                    YargLogger.LogFormatInfo("Current high score for player {0} on {1} (remote={2}): {3}",
+                        player.Profile.Name, player.Profile.CurrentInstrument, player.IsRemote, lastHighScore ?? 0);
 
                     if (!isVocalist)
                     {
+                        instrumentHighwaysUsed++;
                         highwayIndex++;
                         var prefab = player.Profile.GameMode switch
                         {
@@ -626,7 +698,13 @@ namespace YARG.Gameplay
                         _players.Add(vocalsPlayer);
                     }
 
-                    // Add (or increase total of) the stem state
+                    // Add (or increase total of) the stem state for local players only.
+                    // Remote players' stems are registered once by OnlineGameplayCoordinator.
+                    if (player.IsRemote)
+                    {
+                        continue;
+                    }
+
                     var hasStem = false;
                     foreach (var stem in player.Profile.CurrentInstrument.ToSongStems())
                     {

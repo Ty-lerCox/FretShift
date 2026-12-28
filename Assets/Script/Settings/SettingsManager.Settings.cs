@@ -382,6 +382,9 @@ namespace YARG.Settings
 
             public ToggleSetting ReduceNoteSpeedByDifficulty { get; } = new(true);
 
+            /// <summary>Render live scrolling highways and vocal pitch tracks for remote Online Co-Op bandmates.</summary>
+            public ToggleSetting ShowRemoteHighways { get; } = new(true);
+
             public SliderSetting ShowCursorTimer      { get; } = new(2f, 0f, 5f);
 
             public ToggleSetting PauseOnDeviceDisconnect { get; } = new(true);

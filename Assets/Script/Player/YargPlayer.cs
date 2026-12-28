@@ -50,6 +50,8 @@ namespace YARG.Player
 
         public bool IsReplay { get; private set; }
         public bool IsRemote { get; private set; }
+        public byte RemoteSeatId { get; private set; }
+        public byte RemoteCapoDrop { get; set; }
         public int ReplayIndex = -1;
         public ReplayFrame RecordedFrame { get; }
         public VocalSessionDefinition VocalSession { get; internal set; }
@@ -69,6 +71,29 @@ namespace YARG.Player
             {
                 IsRemote = true,
                 IsReplay = true,
+                EnginePreset = EnginePreset.Default,
+                ThemePreset = ThemePreset.Default,
+                ColorProfile = ColorProfile.Default,
+                CameraPreset = CameraPreset.Default,
+                HighwayPreset = HighwayPreset.Default,
+                RockMeterPreset = RockMeterPreset.Normal,
+            };
+            return p;
+        }
+
+        /// <summary>
+        /// Creates a live Phase B visual-only remote player (IsRemote = true, IsReplay = false)
+        /// so native TrackPlayer / VocalsPlayer / ProGuitarPlayer engines build directly from EnginePreset
+        /// without requiring local hardware or ReplayFrame overrides.
+        /// </summary>
+        public static YargPlayer CreateLiveRemotePlayer(YargProfile profile, byte seatId, byte capoDrop = 0)
+        {
+            var p = new YargPlayer(profile, null)
+            {
+                IsRemote = true,
+                IsReplay = false,
+                RemoteSeatId = seatId,
+                RemoteCapoDrop = capoDrop,
                 EnginePreset = EnginePreset.Default,
                 ThemePreset = ThemePreset.Default,
                 ColorProfile = ColorProfile.Default,

@@ -45,6 +45,7 @@ namespace YARG.Settings
                 nameof(Settings.PracticeRestartDelay),
                 nameof(Settings.NoFail),
                 nameof(Settings.ReduceNoteSpeedByDifficulty),
+                nameof(Settings.ShowRemoteHighways),
 
                 new HeaderMetadata("StatusBar"),
                 nameof(Settings.ShowBattery),

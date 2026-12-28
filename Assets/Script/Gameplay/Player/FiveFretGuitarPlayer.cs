@@ -186,17 +186,17 @@ namespace YARG.Gameplay.Player
 
             if (EngineContainer != null)
             {
-                GameManager.EngineManager.Unregister(EngineContainer);
+                GameManager.GetEngineManagerFor(Player).Unregister(EngineContainer);
                 EngineContainer = null;
             }
 
             var engine = BuildEngine(EngineParams);
-            EngineContainer = GameManager.EngineManager.Register(
+            EngineContainer = GameManager.GetEngineManagerFor(Player).Register(
                 engine: engine,
                 instrumentDifficulty: NoteTrack,
                 chart: Chart,
                 rockMeterPreset: Player.RockMeterPreset,
-                engineTimeOffset: InputCalibration);
+                engineTimeOffset: Player.IsRemote ? 0.0 : InputCalibration);
 
             HitWindow = EngineParams.HitWindow;
 
@@ -293,7 +293,10 @@ namespace YARG.Gameplay.Player
             _openSustaining = false;
             _sustainCount = 0;
             WhammyFactor = 0;
-            GameManager.ChangeStemWhammyPitch(_stem, 0);
+            if (!Player.IsRemote)
+            {
+                GameManager.ChangeStemWhammyPitch(_stem, 0);
+            }
         }
 
         public override void SetPracticeSection(uint start, uint end)
@@ -475,6 +478,11 @@ namespace YARG.Gameplay.Player
 
         public override void SetStemMuteState(bool muted)
         {
+            if (Player.IsRemote)
+            {
+                return;
+            }
+
             if (IsStemMuted != muted)
             {
                 GameManager.ChangeStemMuteState(_stem, muted);
@@ -484,6 +492,11 @@ namespace YARG.Gameplay.Player
 
         public override void SetStarPowerFX(bool active)
         {
+            if (Player.IsRemote)
+            {
+                return;
+            }
+
             GameManager.ChangeStemReverbState(_stem, active);
         }
 
@@ -650,7 +663,7 @@ namespace YARG.Gameplay.Player
                 return;
             }
 
-            if (SettingsManager.Settings.OverstrumAndOverhitSoundEffects.Value)
+            if (!Player.IsRemote && SettingsManager.Settings.OverstrumAndOverhitSoundEffects.Value)
             {
                 const int MIN = (int) SfxSample.Overstrum1;
                 const int MAX = (int) SfxSample.Overstrum4;
@@ -775,7 +788,10 @@ namespace YARG.Gameplay.Player
             if (_sustainCount == 0)
             {
                 WhammyFactor = 0;
-                GameManager.ChangeStemWhammyPitch(_stem, 0);
+                if (!Player.IsRemote)
+                {
+                    GameManager.ChangeStemWhammyPitch(_stem, 0);
+                }
             }
         }
 
@@ -804,7 +820,10 @@ namespace YARG.Gameplay.Player
             if (_sustainCount > 0 && input.GetAction<GuitarAction>() == GuitarAction.Whammy)
             {
                 WhammyFactor = Mathf.Clamp01(input.Axis);
-                GameManager.ChangeStemWhammyPitch(_stem, WhammyFactor);
+                if (!Player.IsRemote)
+                {
+                    GameManager.ChangeStemWhammyPitch(_stem, WhammyFactor);
+                }
             }
         }
 

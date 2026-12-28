@@ -30,13 +30,23 @@ namespace YARG.Online
         }
 
         private readonly Dictionary<byte, CardRefs> _cards = new();
+        private readonly HashSet<byte> _liveRenderedSeatIds = new();
         private RectTransform? _cardsContainer;
+        private GameObject? _stripHeader;
         private GameObject? _barrierBanner;
         private TextMeshProUGUI? _barrierText;
         private TextMeshProUGUI? _headerText;
 
-        public void Initialize(OnlineGameplayCoordinator coordinator)
+        public void Initialize(OnlineGameplayCoordinator coordinator, IEnumerable<byte>? liveRenderedRemoteSeatIds = null)
         {
+            _liveRenderedSeatIds.Clear();
+            if (liveRenderedRemoteSeatIds != null)
+            {
+                foreach (var id in liveRenderedRemoteSeatIds)
+                {
+                    _liveRenderedSeatIds.Add(id);
+                }
+            }
             var canvasGo = new GameObject("RemoteBandmatesHudCanvas", typeof(RectTransform));
             canvasGo.transform.SetParent(transform, false);
             var canvas = canvasGo.AddComponent<Canvas>();
@@ -79,16 +89,44 @@ namespace YARG.Online
             MaterialLayout.SetLayout(hdrRt, height: 30f, flexW: 1f, flexH: 0f);
             _headerText = MaterialLayout.CreateText(hdrRt, "ONLINE BAND", 12.5f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.MidlineLeft, uppercase: true);
             MaterialLayout.Stretch(_headerText.rectTransform, 12f, 2f, 12f, 2f);
+            _stripHeader = hdrRt.gameObject;
 
             _cardsContainer = MaterialLayout.CreateChild(stripRt, "RemoteCards");
             MaterialLayout.SetLayout(_cardsContainer, flexW: 1f, flexH: 0f);
             MaterialLayout.AddVLayout(_cardsContainer, spacing: 8f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
             var remoteSeats = OnlineSessionManager.GetRemoteSeats();
-            hdrRt.gameObject.SetActive(remoteSeats.Count > 0);
+            int cardCount = 0;
             for (int i = 0; i < remoteSeats.Count; i++)
             {
+                // Auto-collapse side cards for seats already rendered live on-screen via Phase B highways/vocals
+                if (_liveRenderedSeatIds.Contains(remoteSeats[i].SeatId))
+                {
+                    continue;
+                }
+
                 CreateCard(remoteSeats[i]);
+                cardCount++;
+            }
+
+            _stripHeader.SetActive(cardCount > 0);
+        }
+
+        public void RemoveCard(byte seatId)
+        {
+            _liveRenderedSeatIds.Remove(seatId);
+            if (_cards.TryGetValue(seatId, out var card))
+            {
+                if (card.Root != null)
+                {
+                    Destroy(card.Root);
+                }
+                _cards.Remove(seatId);
+            }
+
+            if (_stripHeader != null)
+            {
+                _stripHeader.SetActive(_cards.Count > 0);
             }
         }
 
@@ -111,10 +149,12 @@ namespace YARG.Online
             for (int i = 0; i < pkt.Seats.Count; i++)
             {
                 var snap = pkt.Seats[i];
+                if (_liveRenderedSeatIds.Contains(snap.SeatId)) continue;
                 if (!remoteSeats.TryGetValue(snap.SeatId, out var desc)) continue;
                 if (!_cards.TryGetValue(snap.SeatId, out var card))
                 {
                     card = CreateCard(desc);
+                    if (_stripHeader != null) _stripHeader.SetActive(true);
                 }
 
                 bool spActive = (snap.Flags & TelemetryFlags.IsStarPowerActive) != 0;

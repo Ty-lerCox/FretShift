@@ -3018,6 +3018,10 @@
                 "Name": "Reduce Note Speed by Difficulty",
                 "Description": "Reduces the note speed if playing on a lower difficulty than Expert. The specified note speed is applied to Expert, and lower difficulties receive a reduction in speed. This setting does not affect vocal tracks."
             },
+            "ShowRemoteHighways": {
+                "Name": "Show Remote Online Highways",
+                "Description": "Render live scrolling highways and vocal pitch tracks for remote bandmates during Online Co-Op (up to 4 instrument lanes plus shared Vocals). Turn off to use compact side telemetry cards instead."
+            },
             "ShowPlayerNameWhenStartingSong": {
                 "Name": "Show Player Name When Starting Song",
                 "Description": "If enabled, the player name and instrument icon will appear when the song starts."
