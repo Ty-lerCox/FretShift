@@ -429,6 +429,75 @@ namespace YARG.Accounts
                 ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
 
+        public static bool CommitBandToTour(Guid bandId, TourDefinition tour)
+        {
+            if (_db == null || bandId == Guid.Empty || tour == null)
+            {
+                return false;
+            }
+
+            bool ok = TourProgressionService.CommitBandToTour(_db, bandId, tour);
+            if (ok)
+            {
+                NotifyChanged();
+            }
+            return ok;
+        }
+
+        public static bool AbandonBandActiveTour(Guid bandId)
+        {
+            if (_db == null || bandId == Guid.Empty)
+            {
+                return false;
+            }
+
+            bool ok = _db.AbandonBandActiveTour(bandId);
+            if (ok)
+            {
+                NotifyChanged();
+            }
+            return ok;
+        }
+
+        public static List<BandCompletedTourRecord> GetBandCompletedTours(Guid bandId)
+        {
+            return _db?.GetBandCompletedTours(bandId) ?? new List<BandCompletedTourRecord>();
+        }
+
+        public static HashSet<string> GetBandCompletedTourIds(Guid bandId)
+        {
+            return _db?.GetBandCompletedTourIds(bandId)
+                ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        public static bool IsTourCompletedByBand(Guid bandId, string? tourId)
+        {
+            return _db?.IsTourCompletedByBand(bandId, tourId) ?? false;
+        }
+
+        public static TourDefinition? TryRestoreActiveTour(BandRecord? band)
+        {
+            return TourProgressionService.TryRestoreActiveTour(band, TourSessionManager.TourCatalog);
+        }
+
+        public static HashSet<string> GetOwnedUnlockItemIds(Guid accountId)
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (_db == null || accountId == Guid.Empty)
+            {
+                return set;
+            }
+
+            foreach (var u in _db.GetUnlocks(accountId))
+            {
+                if (!string.IsNullOrWhiteSpace(u.ItemId))
+                {
+                    set.Add(u.ItemId.Trim());
+                }
+            }
+            return set;
+        }
+
         public static bool TryEscrowWagerBuyIn(Guid payerAccountId, TourGigDefinition gig, out string error)
         {
             if (_db == null)
@@ -470,11 +539,20 @@ namespace YARG.Accounts
             IReadOnlyList<TourGigSongOutcome> outcomes,
             IReadOnlyCollection<Guid> participatingAccountIds,
             bool aborted = false,
-            string? abortReason = null)
+            string? abortReason = null,
+            TourDefinition? activeTour = null)
         {
             if (_db == null)
             {
                 return null;
+            }
+
+            var resolvedTour = activeTour;
+            if (resolvedTour == null)
+            {
+                var band = _db.GetBand(bandId);
+                resolvedTour = TourProgressionService.TryRestoreActiveTour(band, TourSessionManager.TourCatalog)
+                    ?? TourSessionManager.TourCatalog.GetTourForGig(gig.Id);
             }
 
             var result = TourProgressionService.CompleteGig(
@@ -485,7 +563,8 @@ namespace YARG.Accounts
                 outcomes,
                 participatingAccountIds,
                 aborted,
-                abortReason);
+                abortReason,
+                resolvedTour);
             NotifyChanged();
             return result;
         }
@@ -495,7 +574,10 @@ namespace YARG.Accounts
             int bandEra,
             ShopItemDefinition item,
             out string error,
-            out List<AchievementDefinition> newlyUnlocked)
+            out List<AchievementDefinition> newlyUnlocked,
+            BandRecord? band = null,
+            string? activeTourTag = null,
+            HashSet<string>? completedTourTags = null)
         {
             newlyUnlocked = new List<AchievementDefinition>();
             if (_db == null)
@@ -511,7 +593,10 @@ namespace YARG.Accounts
                 bandEra,
                 item,
                 out error,
-                out newlyUnlocked);
+                out newlyUnlocked,
+                band,
+                activeTourTag,
+                completedTourTags);
             if (ok)
             {
                 NotifyChanged();

@@ -253,6 +253,12 @@ namespace YARG.Gameplay.HUD
         protected override void OnFretBlue() => Manager?.PushMenu(PauseMenuManager.Menu.QuickSettings);
         protected override void OnFretOrange()
         {
+            if (TourSessionManager.HasActiveGig)
+            {
+                YARG.Menu.Persistent.ToastManager.ToastWarning("Practice Mode is disabled during an active Tour Gig.");
+                return;
+            }
+
             GlobalVariables.State.IsPractice = !GlobalVariables.State.IsPractice;
             Manager?.Restart();
         }
@@ -274,7 +280,14 @@ namespace YARG.Gameplay.HUD
                     OnFretOrange();
                     break;
                 case "quit":
-                    Manager?.Quit();
+                    if (TourSessionManager.HasActiveGig)
+                    {
+                        TourDialogs.ShowForfeitGigConfirmation(() => Manager?.Quit());
+                    }
+                    else
+                    {
+                        Manager?.Quit();
+                    }
                     break;
             }
         }

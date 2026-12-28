@@ -536,8 +536,15 @@ namespace YARG.Menu.ScoreScreen
             {
                 if (YARG.Tour.TourSessionManager.HasActiveGig)
                 {
-                    YARG.Tour.TourSessionManager.AbortActiveGig("Ended setlist early before finishing the gig.");
+                    YARG.Tour.TourDialogs.ShowForfeitGigConfirmation(() =>
+                    {
+                        YARG.Tour.TourSessionManager.AbortActiveGig("Ended setlist early before finishing the gig.");
+                        Setlist.EndShow();
+                        GlobalVariables.Instance.LoadScene(SceneIndex.Menu);
+                    });
+                    return;
                 }
+
                 Setlist.EndShow();
                 GlobalVariables.Instance.LoadScene(SceneIndex.Menu);
             });
@@ -774,7 +781,7 @@ namespace YARG.Menu.ScoreScreen
             {
                 buttons.Add(_viewReplayButtonEntry);
             }
-            else
+            else if (!YARG.Tour.TourSessionManager.HasActiveGig)
             {
                 buttons.Add(_restartButtonEntry);
             }

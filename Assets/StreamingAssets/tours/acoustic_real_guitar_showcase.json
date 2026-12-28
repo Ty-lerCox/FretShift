@@ -1,0 +1,207 @@
+{
+  "Version": 3,
+  "Id": "acoustic_real_guitar_showcase",
+  "Name": "Real Guitar & Acoustic Showcase",
+  "Subtitle": "5-Gig Session Pro Tour Prioritizing Real Guitar & AI-Charted Tracks",
+  "Description": "Built for plugged-in Real Guitar players: chord-strumming coffeehouses to virtuoso session stages using your Pro Guitar & AI-charted library.",
+  "Category": "RealGuitar",
+  "BandFormat": "Real Guitar / Band",
+  "Tags": [
+    "real_guitar",
+    "acoustic",
+    "session_pro",
+    "ai_charted"
+  ],
+  "DifficultyProgression": "Era 1 -> Era 4",
+  "CompletionBonusCash": 2800,
+  "CompletionBonusFans": 2000,
+  "CompletionForgeTokens": 2,
+  "UnlockShopTag": "real_guitar",
+  "Gigs": [
+    {
+      "Id": "rg_gig1_coffeehouse",
+      "VenueId": "rg_coffeehouse",
+      "VenueName": "Unplugged Coffeehouse",
+      "RequiredEra": 1,
+      "Name": "1. Open Chord Warmup",
+      "Description": "Relaxed open-chord acoustic & Real Guitar tracks to lock in your tone.",
+      "BonusCash": 380,
+      "BonusFans": 160,
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Real Guitar Pick #1",
+          "PreferRealGuitar": true,
+          "MaxDifficulty": 3
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Real Guitar Pick #2",
+          "PreferRealGuitar": true,
+          "MaxDifficulty": 3
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Acoustic Closer (Your Pick)",
+          "PreferRealGuitar": true
+        }
+      ]
+    },
+    {
+      "Id": "rg_gig2_unplugged_club",
+      "VenueId": "rg_unplugged_lounge",
+      "VenueName": "MTV Unplugged Lounge",
+      "RequiredEra": 1,
+      "Name": "2. Unplugged Studio Session",
+      "Description": "Three Real Guitar tracks under studio mics. Hold 4.0* average.",
+      "IsHeadliner": true,
+      "BonusCash": 640,
+      "BonusFans": 300,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Real Guitar Session #1",
+          "PreferRealGuitar": true,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Real Guitar Session #2",
+          "PreferRealGuitar": true,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Real Guitar Session #3",
+          "PreferRealGuitar": true,
+          "MaxDifficulty": 4
+        }
+      ]
+    },
+    {
+      "Id": "rg_gig3_nashville_writers",
+      "VenueId": "rg_nashville_stage",
+      "VenueName": "Nashville Songwriter's Room",
+      "RequiredEra": 2,
+      "Name": "3. Session Guitarist Showcase",
+      "Description": "Barre chords, arpeggios, and tight groove tracking.",
+      "BonusCash": 1050,
+      "BonusFans": 560,
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Real Guitar Feature #1",
+          "PreferRealGuitar": true,
+          "MinDifficulty": 1,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Real Guitar Feature #2",
+          "PreferRealGuitar": true,
+          "MinDifficulty": 2,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "BlindAudition",
+          "Label": "Studio Sight-Read",
+          "PreferRealGuitar": true
+        }
+      ]
+    },
+    {
+      "Id": "rg_gig4_concert_hall",
+      "VenueId": "rg_symphony_hall",
+      "VenueName": "Royal Acoustic Hall",
+      "RequiredEra": 3,
+      "Name": "4. Virtuoso Fretboard Recital",
+      "Description": "Precision accuracy showcase (90%+) across four Real Guitar charts.",
+      "IsHeadliner": true,
+      "BonusCash": 2200,
+      "BonusFans": 1400,
+      "ForgeTokenReward": 1,
+      "MinAveragePercent": 0.9,
+      "Modifiers": [
+        "AccuracyGate"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Virtuoso Piece #1",
+          "PreferRealGuitar": true,
+          "MinDifficulty": 2,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Virtuoso Piece #2",
+          "PreferRealGuitar": true,
+          "MinDifficulty": 3,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Virtuoso Piece #3",
+          "PreferRealGuitar": true,
+          "MinDifficulty": 3,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Signature Encore",
+          "PreferRealGuitar": true
+        }
+      ]
+    },
+    {
+      "Id": "rg_gig5_master_session",
+      "VenueId": "rg_abbey_studio",
+      "VenueName": "Abbey Master Soundstage",
+      "RequiredEra": 4,
+      "Name": "5. Session Pro Legend Finale",
+      "Description": "The pinnacle Real Guitar test: 4.5* average with No Safety Net.",
+      "IsHeadliner": true,
+      "BonusCash": 4600,
+      "BonusFans": 3200,
+      "ForgeTokenReward": 2,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "NoSafetyNet"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Master Cut #1",
+          "PreferRealGuitar": true,
+          "MinDifficulty": 3,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Master Cut #2",
+          "PreferRealGuitar": true,
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Master Cut #3",
+          "PreferRealGuitar": true,
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Master Finale (Your Pick)",
+          "PreferRealGuitar": true
+        }
+      ]
+    }
+  ]
+}

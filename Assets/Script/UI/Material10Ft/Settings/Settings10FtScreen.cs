@@ -9,14 +9,18 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+using YARG.Core;
 using YARG.Core.Audio;
+using YARG.Core.Game;
 using YARG.Helpers;
 using YARG.Input;
+using YARG.Input.Bindings;
 using YARG.Menu;
 using YARG.Menu.Filters;
 using YARG.Menu.Navigation;
 using YARG.Menu.Persistent;
 using YARG.Menu.Settings;
+using YARG.Player;
 using YARG.Settings;
 using YARG.Settings.Types;
 using YARG.Song;
@@ -874,6 +878,55 @@ namespace YARG.UI.Material10Ft.Settings
                 ? $"{e.CategoryLabel} › {e.SubTabLabel}  ·  {e.Description}"
                 : e.Description;
 
+            if (e.Kind == SettingsEntryKind.VocalMicQuickBind)
+            {
+                var vocalProfile = ResolveTargetVocalProfile();
+                var devInfo = vocalProfile != null ? BindingsContainer.GetDeviceInfoForProfile(vocalProfile) : null;
+                int connectedCount = MicrophoneWatcher.Connected.Count;
+
+                string boundSummary;
+                if (vocalProfile == null)
+                {
+                    boundSummary = $"No Vocals profile found · {connectedCount} microphone(s) connected";
+                }
+                else if (devInfo != null && devInfo.Microphones.Count > 0)
+                {
+                    boundSummary = $"{vocalProfile.Name}: {string.Join(", ", devInfo.Microphones.Select(m => m.DisplayName))} ({connectedCount} connected)";
+                }
+                else if (devInfo != null && devInfo.UnresolvedMicrophones.Count > 0)
+                {
+                    boundSummary = $"{vocalProfile.Name}: Saved '{devInfo.UnresolvedMicrophones[0].Name}' (unplugged) · {connectedCount} connected";
+                }
+                else
+                {
+                    boundSummary = $"{vocalProfile.Name}: No microphone bound · {connectedCount} microphone(s) connected";
+                }
+
+                var chips = new List<SettingsActionChipSpec>
+                {
+                    new SettingsActionChipSpec(
+                        "PickVocalMic",
+                        "Pick Vocal Mic...",
+                        MaterialTokens.Cyan,
+                        MaterialTokens.CyanDarkText,
+                        OpenQuickVocalMicPopover,
+                        SettingsButtonSafety.SafeImmediate),
+                };
+
+                var row = _rowPool.RentAction();
+                row.Bind(
+                    e.Key,
+                    e.DisplayName,
+                    boundSummary,
+                    "Click Pick Vocal Mic to bind any connected microphone directly to your Vocals profile without tap-only hunting.",
+                    "CLICK OR PRESS [GREEN] TO PICK MIC",
+                    chips,
+                    OnRowFocused,
+                    OnRowValueMutated);
+                _activeRows.Add(row);
+                return;
+            }
+
             if (e.Kind == SettingsEntryKind.HideYargStockSongs)
             {
                 var row = _rowPool.RentToggle();
@@ -1104,6 +1157,80 @@ namespace YARG.UI.Material10Ft.Settings
                     strSet,
                     OnRowFocused, OnRowValueMutated);
                 _activeRows.Add(row);
+            }
+        }
+
+        private static YargProfile? ResolveTargetVocalProfile()
+        {
+            // Prefer a currently seated human Vocals player, then any saved human Vocals profile
+            var seated = PlayerContainer.Players.FirstOrDefault(p =>
+                !p.Profile.IsBot && p.Profile.GameMode == GameMode.Vocals);
+            if (seated != null) return seated.Profile;
+
+            return PlayerContainer.Profiles.FirstOrDefault(p =>
+                p != null && !p.IsBot && p.GameMode == GameMode.Vocals);
+        }
+
+        private void OpenQuickVocalMicPopover()
+        {
+            var vocalProfile = ResolveTargetVocalProfile();
+            if (vocalProfile == null)
+            {
+                ToastManager.ToastWarning("Create a Vocals profile in Profiles & Bindings first to bind a vocal microphone.");
+                return;
+            }
+
+            var connected = MicrophoneWatcher.Connected
+                .OrderBy(info => MicrophoneClaim.IsBluetoothHandsFreeDevice(info.DisplayName) ? 1 : 0)
+                .ThenBy(info => info.DisplayName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (connected.Count == 0)
+            {
+                ToastManager.ToastWarning("No microphones detected. Connect a microphone and try again.");
+                return;
+            }
+
+            var labels = connected
+                .Select(m => MicrophoneClaim.IsBluetoothHandsFreeDevice(m.DisplayName)
+                    ? $"{m.DisplayName} [BT HFP]"
+                    : m.DisplayName)
+                .ToList();
+
+            _popover.Open($"VOCAL MIC -> {vocalProfile.Name.ToUpperInvariant()}", labels, 0, idx =>
+            {
+                if (idx >= 0 && idx < connected.Count)
+                {
+                    BindQuickVocalMicAsync(vocalProfile, connected[idx]).Forget();
+                }
+            });
+        }
+
+        private async UniTaskVoid BindQuickVocalMicAsync(YargProfile profile, InputDeviceInfo mic)
+        {
+            var player = PlayerContainer.GetPlayerFromProfile(profile)
+                ?? PlayerContainer.CreatePlayerFromProfile(profile, resolveDevices: false);
+            if (player == null)
+            {
+                ToastManager.ToastWarning($"Could not seat '{profile.Name}'.");
+                return;
+            }
+
+            bool unique = MicrophoneWatcher.Connected.Count(other => other.Id == mic.Id) == 1;
+            var res = await MicrophoneClaim.TryClaimAsync(player, mic, matchSavedBinding: unique);
+            if (res is MicrophoneClaimResult.Claimed or MicrophoneClaimResult.AlreadyHeld)
+            {
+                BindingsContainer.SaveBindings();
+                ToastManager.ToastSuccess($"Bound Vocal Mic '{mic.DisplayName}' -> {profile.Name}");
+            }
+            else
+            {
+                ToastManager.ToastWarning($"Could not bind '{mic.DisplayName}' ({res}).");
+            }
+
+            if (isActiveAndEnabled)
+            {
+                RebuildCurrentView(resetScroll: false);
             }
         }
 

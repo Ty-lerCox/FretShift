@@ -26,6 +26,7 @@ namespace YARG.UI.Material10Ft.Settings
         HeroCalibrator,
         HideYargStockSongs,
         RealGuitarStringColorsStrip,
+        VocalMicQuickBind,
     }
 
     public enum SettingsButtonSafety
@@ -168,7 +169,7 @@ namespace YARG.UI.Material10Ft.Settings
             var cSound = CreateCategory(CAT_SOUND, "Sound", "Sound & Real Guitar", "11C", MaterialTokens.Emerald);
             AddSubTab(cSound, "OutputConfiguration", "Output & ASIO", "Experimental", "OutputConfiguration");
             AddSubTab(cSound, "Volume", "Mixer", "Sound", "Volume");
-            AddSubTab(cSound, "Input", "Real Guitar", "Sound", "Input");
+            AddSubTab(cSound, "Input", "Input & Mic", "Sound", "Input");
             AddSubTab(cSound, "RealGuitarHighway", "Gtr Highway", "Sound", "RealGuitarHighway");
             AddSubTab(cSound, "Gameplay", "Gameplay SFX", "Sound", "Gameplay");
             AddSubTab(cSound, "CrowdFX", "Crowd FX", "Sound", "CrowdFX");
@@ -330,7 +331,24 @@ namespace YARG.UI.Material10Ft.Settings
                 SearchHaystack = BuildHaystack("Hide Upstream YARG Stock Songs", "classic custom songs filter hide stock", "HideYargStockSongs", cSongs.Label, scanningSub.Label, "SongManager", "ScanningOptions"),
             }, insertAt: 0);
 
-            //    b) Quick-access Input & Polling references in Devices & Input -> Input & Polling
+            //    b) Vocal Microphone Quick-Bind in Sound -> Input & Mic (1-click direct mic assignment!)
+            var soundInputSub = cSound.SubTabs[2];
+            AddEntry(soundInputSub, new SettingsCatalogEntry
+            {
+                Key = "FretShift:VocalMicQuickBind",
+                Kind = SettingsEntryKind.VocalMicQuickBind,
+                CategoryIndex = CAT_SOUND,
+                SubTabIndex = 2,
+                CategoryLabel = cSound.Label,
+                SubTabLabel = soundInputSub.Label,
+                SourceTabName = "Sound",
+                SourceHeaderName = "Input",
+                DisplayName = "Vocal Microphone (Quick-Bind)",
+                Description = "View bound vocal microphone(s) and assign any connected USB or audio-interface mic in 1 click.",
+                SearchHaystack = BuildHaystack("Vocal Microphone Quick-Bind", "vocals mic input focusrite usb bind microphone", "VocalMicQuickBind", cSound.Label, soundInputSub.Label, "Sound", "Input"),
+            }, insertAt: 0);
+
+            //    c) Quick-access Input & Polling references in Devices & Input -> Input & Polling
             var inputQuickSub = cDevices.SubTabs[1];
             AddReferenceMirror(inputQuickSub, nameof(SettingsManager.Settings.InputPollingFrequency), defaults);
             AddReferenceMirror(inputQuickSub, nameof(SettingsManager.Settings.PauseOnDeviceDisconnect), defaults);

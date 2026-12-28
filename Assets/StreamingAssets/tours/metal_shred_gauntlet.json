@@ -1,0 +1,280 @@
+{
+  "Version": 3,
+  "Id": "metal_shred_gauntlet",
+  "Name": "Heavy Metal & Shred Gauntlet",
+  "Subtitle": "5-Gig High-Intensity Tour (Escalating Difficulty 2 -> 6)",
+  "Description": "Galloping basslines, double-kick marathons, and blistering thrash solos under Rowdy Crowd & Accuracy Gates.",
+  "Category": "Genre",
+  "BandFormat": "Full Band",
+  "Tags": [
+    "metal",
+    "metal_shred",
+    "thrash",
+    "hardcore",
+    "shred"
+  ],
+  "DifficultyProgression": "Difficulty 2 -> 6 (Era 1 -> Era 4)",
+  "CompletionBonusCash": 3200,
+  "CompletionBonusFans": 2400,
+  "CompletionForgeTokens": 2,
+  "UnlockShopTag": "metal_shred",
+  "Gigs": [
+    {
+      "Id": "metal_gig1_iron_pit",
+      "VenueId": "metal_iron_club",
+      "VenueName": "The Iron Foundry",
+      "RequiredEra": 1,
+      "Name": "1. Heavy Riffs Warmup",
+      "Description": "Stomping heavy rock & classic metal grooves (Difficulty 2–4).",
+      "BonusCash": 400,
+      "BonusFans": 180,
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Metal Opener #1",
+          "PreferredGenres": [
+            "Metal",
+            "Heavy Metal",
+            "Hard Rock"
+          ],
+          "MinDifficulty": 2,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Metal Opener #2",
+          "PreferredGenres": [
+            "Metal",
+            "Heavy Metal",
+            "Nu-Metal"
+          ],
+          "MinDifficulty": 2,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Metal Closer",
+          "PreferredGenres": [
+            "Metal",
+            "Heavy Metal",
+            "Hard Rock"
+          ],
+          "MinDifficulty": 2,
+          "MaxDifficulty": 4
+        }
+      ]
+    },
+    {
+      "Id": "metal_gig2_mosh_club",
+      "VenueId": "metal_mosh_hall",
+      "VenueName": "Mosh Pit Underground",
+      "RequiredEra": 2,
+      "Name": "2. Mosh Pit Headliner",
+      "Description": "Rowdy crowd expects 4.0* across three crushing metal cuts.",
+      "IsHeadliner": true,
+      "BonusCash": 950,
+      "BonusFans": 520,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Metal Cut #1",
+          "PreferredGenres": [
+            "Metal",
+            "Heavy Metal",
+            "Thrash"
+          ],
+          "MinDifficulty": 3,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Metal Cut #2",
+          "PreferredGenres": [
+            "Metal",
+            "Thrash",
+            "Metalcore"
+          ],
+          "MinDifficulty": 3,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Metal Cut #3",
+          "PreferredGenres": [
+            "Metal",
+            "Heavy Metal",
+            "Prog Metal"
+          ],
+          "MinDifficulty": 3,
+          "MaxDifficulty": 5
+        }
+      ]
+    },
+    {
+      "Id": "metal_gig3_thrash_theater",
+      "VenueId": "metal_thrash_theater",
+      "VenueName": "Bay Area Thrash Hall",
+      "RequiredEra": 2,
+      "Name": "3. Speed & Thrash Showcase",
+      "Description": "Down-picking endurance and rapid-fire fills (Difficulty 3–5).",
+      "BonusCash": 1350,
+      "BonusFans": 760,
+      "Modifiers": [
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Thrash Track #1",
+          "PreferredGenres": [
+            "Thrash",
+            "Metal",
+            "Heavy Metal"
+          ],
+          "MinDifficulty": 3,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Thrash Track #2",
+          "PreferredGenres": [
+            "Metal",
+            "Metalcore",
+            "Groove Metal"
+          ],
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Pit Encore (Your Pick)"
+        }
+      ]
+    },
+    {
+      "Id": "metal_gig4_pyro_festival",
+      "VenueId": "metal_wacken_stage",
+      "VenueName": "Pyro Metal Open-Air",
+      "RequiredEra": 3,
+      "Name": "4. Open-Air Precision Gauntlet",
+      "Description": "Hold 92% average accuracy through four brutal tracks before a Rowdy Crowd.",
+      "IsHeadliner": true,
+      "BonusCash": 2400,
+      "BonusFans": 1500,
+      "ForgeTokenReward": 1,
+      "MinAveragePercent": 0.92,
+      "Modifiers": [
+        "AccuracyGate",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Gauntlet #1",
+          "PreferredGenres": [
+            "Metal",
+            "Heavy Metal",
+            "Thrash"
+          ],
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Gauntlet #2",
+          "PreferredGenres": [
+            "Metal",
+            "Prog Metal",
+            "Thrash"
+          ],
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Gauntlet #3",
+          "PreferredGenres": [
+            "Metal",
+            "Death Metal",
+            "Metalcore"
+          ],
+          "MinDifficulty": 5,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Gauntlet #4",
+          "PreferredGenres": [
+            "Metal",
+            "Heavy Metal"
+          ],
+          "MinDifficulty": 5,
+          "MaxDifficulty": 6
+        }
+      ]
+    },
+    {
+      "Id": "metal_gig5_inferno_finale",
+      "VenueId": "metal_valhalla_dome",
+      "VenueName": "Valhalla Pyro Dome",
+      "RequiredEra": 4,
+      "Name": "5. Devil-Tier Shred Finale",
+      "Description": "No Safety Net, Rowdy Crowd, 93% accuracy gate — ultimate metal glory.",
+      "IsHeadliner": true,
+      "BonusCash": 5200,
+      "BonusFans": 3600,
+      "ForgeTokenReward": 2,
+      "MinAveragePercent": 0.93,
+      "Modifiers": [
+        "AccuracyGate",
+        "NoSafetyNet",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "Devil Tier #1",
+          "PreferredGenres": [
+            "Metal",
+            "Thrash",
+            "Heavy Metal"
+          ],
+          "MinDifficulty": 5,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Devil Tier #2",
+          "PreferredGenres": [
+            "Metal",
+            "Prog Metal",
+            "Power Metal"
+          ],
+          "MinDifficulty": 5,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Devil Tier #3",
+          "PreferredGenres": [
+            "Metal",
+            "Thrash",
+            "Metalcore"
+          ],
+          "MinDifficulty": 5,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Final Shred Encore"
+        }
+      ]
+    }
+  ]
+}

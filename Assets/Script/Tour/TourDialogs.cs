@@ -26,6 +26,46 @@ namespace YARG.Tour
         private static readonly Color WAGER_COLOR = new(0.48f, 0.20f, 0.14f, 1f);
         private static readonly Color PRESTIGE_COLOR = new(0.48f, 0.36f, 0.10f, 1f);
 
+        /// <summary>
+        /// Displays an explicit Full-Gig Commitment confirmation before forfeiting an in-progress Tour Gig.
+        /// Never clears the band's committed <c>ActiveTourId</c> — only forfeits the current gig attempt.
+        /// </summary>
+        public static void ShowForfeitGigConfirmation(Action onForfeit)
+        {
+            if (DialogManager.Instance == null)
+            {
+                onForfeit();
+                return;
+            }
+
+            if (DialogManager.Instance.IsDialogShowing)
+            {
+                return;
+            }
+
+            var session = TourSessionManager.ActiveSession;
+            string wagerWarning = session != null && session.Gig.IsWager && session.Gig.WagerBuyIn > 0
+                ? $" Your ${session.Gig.WagerBuyIn:N0} wager buy-in will also be forfeited."
+                : string.Empty;
+
+            var btn = YARG.Settings.Metadata.PresetSubTab.ShowCompactConfirmation(
+                "Forfeit Tour Gig?",
+                $"You're in the middle of a Tour Gig — quitting early forfeits gig rewards!{wagerWarning}\nFinish the set or confirm Forfeit Gig.",
+                "Menu.Common.Confirm",
+                MenuData.Colors.CancelButton,
+                () =>
+                {
+                    DialogManager.Instance?.ClearDialog();
+                    onForfeit();
+                },
+                cancelColor: MenuData.Colors.BrightButton);
+
+            if (btn != null && btn.Text != null)
+            {
+                btn.Text.text = "Forfeit Gig";
+            }
+        }
+
         // ---- Milestone 4: Tour Mode Hub ----
 
         public static void ShowTourHubDialog(Action? onChanged = null)

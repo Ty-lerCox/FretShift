@@ -1,12 +1,25 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using SQLite;
 
 namespace YARG.Tour
 {
+    [JsonConverter(typeof(StringEnumConverter))]
+    public enum TourCategory
+    {
+        Featured,
+        GameAndDlc,
+        Genre,
+        Decade,
+        Artist,
+        RealGuitar,
+        Wager,
+    }
+
     [JsonConverter(typeof(StringEnumConverter))]
     public enum GigSlotKind
     {
@@ -47,11 +60,73 @@ namespace YARG.Tour
     {
         public string Id { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
+        public string Subtitle { get; set; } = string.Empty;
+        public TourCategory Category { get; set; } = TourCategory.Featured;
         public string BandFormat { get; set; } = "Full Band";
         public bool IsWager { get; set; }
+        public bool IsDynamic { get; set; }
         public int GigCount { get; set; }
         public int MinEra { get; set; } = 1;
         public int MaxEra { get; set; } = 4;
+        public string? UnlockShopTag { get; set; }
+    }
+
+    /// <summary>
+    /// Full definition of a single playable Tour (either loaded from a modular <c>tours/*.json</c> file
+    /// or dynamically synthesized from the player's song library via <see cref="DynamicTourGenerator"/>).
+    /// </summary>
+    public sealed class TourDefinition
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Subtitle { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public TourCategory Category { get; set; } = TourCategory.Featured;
+        public string BandFormat { get; set; } = "Full Band";
+        public List<string> Tags { get; set; } = new();
+        public string DifficultyProgression { get; set; } = "Era 1 -> Era 4";
+        public long CompletionBonusCash { get; set; }
+        public long CompletionBonusFans { get; set; }
+        public int CompletionForgeTokens { get; set; }
+        public string? UnlockShopTag { get; set; }
+        public bool IsWager { get; set; }
+        public bool IsDynamic { get; set; }
+        public string? SourceFile { get; set; }
+        public List<TourGigDefinition> Gigs { get; set; } = new();
+
+        [JsonIgnore]
+        public int GigCount => Gigs.Count;
+
+        [JsonIgnore]
+        public int MinEra => Gigs.Count == 0 ? 1 : Gigs.Min(g => g.RequiredEra);
+
+        [JsonIgnore]
+        public int MaxEra => Gigs.Count == 0 ? 1 : Gigs.Max(g => g.RequiredEra);
+
+        public bool HasTag(string? tag)
+        {
+            if (tag == null || string.IsNullOrWhiteSpace(tag))
+            {
+                return false;
+            }
+
+            string needle = tag.Trim();
+            if (!string.IsNullOrWhiteSpace(UnlockShopTag) &&
+                string.Equals(UnlockShopTag!.Trim(), needle, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            for (int i = 0; i < Tags.Count; i++)
+            {
+                if (string.Equals(Tags[i]?.Trim(), needle, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 
     public sealed class TourGigDefinition
@@ -77,14 +152,34 @@ namespace YARG.Tour
         public List<GigSlotRule> Slots { get; set; } = new();
     }
 
+    /// <summary>
+    /// JSON file envelope supporting BOTH:
+    /// 1. Modular 1-JSON-per-tour files (top-level <see cref="Id"/>, <see cref="Name"/>, <see cref="Category"/>, <see cref="Gigs"/>), and
+    /// 2. Legacy multi-campaign <c>core_tour.json</c> files (<see cref="Id"/> omitted, per-gig <c>CampaignId</c>).
+    /// </summary>
     public sealed class TourCatalogFile
     {
-        public int Version { get; set; } = 1;
+        public int Version { get; set; } = 3;
+        public string? Id { get; set; }
+        public string? Name { get; set; }
+        public string? Subtitle { get; set; }
+        public string? Description { get; set; }
+        public TourCategory? Category { get; set; }
+        public string? BandFormat { get; set; }
+        public List<string>? Tags { get; set; }
+        public string? DifficultyProgression { get; set; }
+        public long CompletionBonusCash { get; set; }
+        public long CompletionBonusFans { get; set; }
+        public int CompletionForgeTokens { get; set; }
+        public string? UnlockShopTag { get; set; }
+        public bool IsWager { get; set; }
+        public TourDefinition? Tour { get; set; }
         public List<TourGigDefinition> Gigs { get; set; } = new();
     }
 
     /// <summary>
-    /// Pure C# lightweight song metadata snapshot for deterministic dynamic gig slot matching.
+    /// Pure C# lightweight song metadata snapshot for deterministic dynamic gig slot matching
+    /// and dynamic library tour generation.
     /// </summary>
     public sealed class TourSongCandidate
     {
@@ -153,6 +248,15 @@ namespace YARG.Tour
         public int NewEra { get; set; }
         public string NewEraName { get; set; } = string.Empty;
         public string NewTransportName { get; set; } = string.Empty;
+
+        // Whole-Tour Completion Rewards (populated when clearing the final remaining gig of the band's Active Tour)
+        public bool TourCompleted { get; set; }
+        public string CompletedTourId { get; set; } = string.Empty;
+        public string CompletedTourName { get; set; } = string.Empty;
+        public long TourCompletionBonusCash { get; set; }
+        public long TourCompletionBonusFans { get; set; }
+        public int TourCompletionForgeTokens { get; set; }
+        public string? UnlockedShopTag { get; set; }
     }
 
     /// <summary>

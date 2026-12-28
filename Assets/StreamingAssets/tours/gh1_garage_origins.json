@@ -1,0 +1,220 @@
+{
+  "Version": 3,
+  "Id": "gh1_garage_origins",
+  "Name": "Guitar Hero 1 — Garage Origins",
+  "Subtitle": "5-Gig Throwback Guitar Career (Basement -> RedOctane Auditorium)",
+  "Description": "Where plastic-guitar stardom began: raw basement punk, classic rock riffs, and fierce guitar encores.",
+  "Category": "GameAndDlc",
+  "BandFormat": "Guitar / Bass",
+  "Tags": [
+    "gh1",
+    "guitar_hero",
+    "garage",
+    "classic"
+  ],
+  "DifficultyProgression": "Era 1 -> Era 4",
+  "CompletionBonusCash": 2400,
+  "CompletionBonusFans": 1700,
+  "CompletionForgeTokens": 1,
+  "UnlockShopTag": "gh1_origins",
+  "Gigs": [
+    {
+      "Id": "gh1_gig1_basement_jams",
+      "VenueId": "gh1_basement",
+      "VenueName": "The Basement",
+      "RequiredEra": 1,
+      "Name": "1. Opening Licks (2005)",
+      "Description": "Kick off your guitar journey with classic GH1 / garage rock openers.",
+      "BonusCash": 320,
+      "BonusFans": 130,
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "GH1 Opener",
+          "RequiredSourceHint": "gh1",
+          "MaxDifficulty": 2
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Garage Rock Pick",
+          "PreferredGenres": [
+            "Rock",
+            "Classic Rock",
+            "Punk"
+          ],
+          "MaxDifficulty": 3
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "GH1 Closer",
+          "RequiredSourceHint": "gh1",
+          "MaxDifficulty": 3
+        }
+      ]
+    },
+    {
+      "Id": "gh1_gig2_axe_grinders",
+      "VenueId": "gh1_red_cellar",
+      "VenueName": "Big House Blues Club",
+      "RequiredEra": 1,
+      "Name": "2. Axe-Grinders Headliner",
+      "Description": "Step up to heavier fuzz and lead solos. Hold 4.0* average.",
+      "IsHeadliner": true,
+      "BonusCash": 560,
+      "BonusFans": 260,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "GH1 Track #1",
+          "RequiredSourceHint": "gh1",
+          "MinDifficulty": 1,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "GH1 Track #2",
+          "RequiredSourceHint": "gh1",
+          "MinDifficulty": 2,
+          "MaxDifficulty": 4
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Hard Rock Encore",
+          "PreferredGenres": [
+            "Hard Rock",
+            "Classic Rock"
+          ],
+          "MinDifficulty": 2,
+          "MaxDifficulty": 4
+        }
+      ]
+    },
+    {
+      "Id": "gh1_gig3_thrash_and_burn",
+      "VenueId": "gh1_subway_theater",
+      "VenueName": "Vortex Theater",
+      "RequiredEra": 2,
+      "Name": "3. Fret-Burners Set",
+      "Description": "Tight alternate-picking and classic rock solos.",
+      "BonusCash": 920,
+      "BonusFans": 480,
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "GH1 Fret-Burner #1",
+          "RequiredSourceHint": "gh1",
+          "MinDifficulty": 2,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "GH1 Fret-Burner #2",
+          "RequiredSourceHint": "gh1",
+          "MinDifficulty": 3,
+          "MaxDifficulty": 5
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Club Encore (Your Pick)"
+        }
+      ]
+    },
+    {
+      "Id": "gh1_gig4_return_of_shred",
+      "VenueId": "gh1_harmony_arena",
+      "VenueName": "Harmonix Arena",
+      "RequiredEra": 3,
+      "Name": "4. Return of the Shred",
+      "Description": "Rowdy arena crowd and scorching solos. Average 4.5*.",
+      "IsHeadliner": true,
+      "BonusCash": 1950,
+      "BonusFans": 1200,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "GH1 Shred #1",
+          "RequiredSourceHint": "gh1",
+          "MinDifficulty": 3,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "GH1 Shred #2",
+          "RequiredSourceHint": "gh1",
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Metal Showcase",
+          "PreferredGenres": [
+            "Metal",
+            "Heavy Metal",
+            "Hard Rock"
+          ],
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        }
+      ]
+    },
+    {
+      "Id": "gh1_gig5_face_melters",
+      "VenueId": "gh1_auditorium",
+      "VenueName": "RedOctane Auditorium",
+      "RequiredEra": 4,
+      "Name": "5. Face-Melters Auditorium Finale",
+      "Description": "Survive the ultimate original-era guitar gauntlet with No Safety Net.",
+      "IsHeadliner": true,
+      "BonusCash": 4200,
+      "BonusFans": 2800,
+      "ForgeTokenReward": 2,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "NoSafetyNet"
+      ],
+      "Slots": [
+        {
+          "Kind": "DynamicRule",
+          "Label": "GH1 Finale #1",
+          "RequiredSourceHint": "gh1",
+          "MinDifficulty": 4,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "GH1 Finale #2",
+          "RequiredSourceHint": "gh1",
+          "MinDifficulty": 5,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "DynamicRule",
+          "Label": "Shred Closer",
+          "PreferredGenres": [
+            "Metal",
+            "Hard Rock",
+            "Prog"
+          ],
+          "MinDifficulty": 5,
+          "MaxDifficulty": 6
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Legend Encore"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,380 @@
+{
+  "Version": 3,
+  "Id": "rb1_world_tour",
+  "Name": "Rock Band 1 — World Tour",
+  "Subtitle": "Classic 8-Gig Full Band Campaign (Warmup -> Hall of Fame)",
+  "Description": "Play the iconic Rock Band 1 career setlists from Boston dive bars to the Tokyo Mega-Dome finale.",
+  "Category": "Featured",
+  "BandFormat": "Full Band",
+  "Tags": [
+    "rb1",
+    "classic",
+    "full_band",
+    "featured"
+  ],
+  "DifficultyProgression": "Era 1 -> Era 4",
+  "CompletionBonusCash": 2500,
+  "CompletionBonusFans": 1800,
+  "CompletionForgeTokens": 2,
+  "UnlockShopTag": "rb1_world_tour",
+  "Gigs": [
+    {
+      "Id": "rb1_gig1_basement_warmup",
+      "CampaignId": "rb1_world_tour",
+      "CampaignName": "Rock Band 1 — World Tour",
+      "BandFormat": "Full Band",
+      "VenueId": "rb1_boston_dive",
+      "VenueName": "Boston Dive Bar",
+      "RequiredEra": 1,
+      "Name": "1. Warmup Set",
+      "Description": "Classic Rock Band 1 openers to kick off your band's world tour.",
+      "IsHeadliner": false,
+      "BonusCash": 300,
+      "BonusFans": 120,
+      "ForgeTokenReward": 0,
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Opener",
+          "RequiredTitle": "Say It Ain't So",
+          "RequiredArtist": "Weezer",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Track 2",
+          "RequiredTitle": "Should I Stay or Should I Go",
+          "RequiredArtist": "The Clash",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Closer",
+          "RequiredTitle": "In Bloom",
+          "RequiredArtist": "Nirvana",
+          "RequiredSourceHint": "rb1"
+        }
+      ]
+    },
+    {
+      "Id": "rb1_gig2_indie_showcase",
+      "CampaignId": "rb1_world_tour",
+      "CampaignName": "Rock Band 1 — World Tour",
+      "BandFormat": "Full Band",
+      "VenueId": "rb1_nyc_subway",
+      "VenueName": "NYC Subway Club",
+      "RequiredEra": 1,
+      "Name": "2. Subway Club Showcase",
+      "Description": "Alternative staples from the Rock Band 1 Warmup tier.",
+      "IsHeadliner": false,
+      "BonusCash": 380,
+      "BonusFans": 160,
+      "ForgeTokenReward": 0,
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Opener",
+          "RequiredTitle": "Maps",
+          "RequiredArtist": "Yeah Yeah Yeahs",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Track 2",
+          "RequiredTitle": "Creep",
+          "RequiredArtist": "Radiohead",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Closer",
+          "RequiredTitle": "Wave of Mutilation",
+          "RequiredArtist": "Pixies",
+          "RequiredSourceHint": "rb1"
+        }
+      ]
+    },
+    {
+      "Id": "rb1_gig3_apprentice_headliner",
+      "CampaignId": "rb1_world_tour",
+      "CampaignName": "Rock Band 1 — World Tour",
+      "BandFormat": "Full Band",
+      "VenueId": "rb1_seattle_hall",
+      "VenueName": "Seattle Grunge Hall",
+      "RequiredEra": 1,
+      "Name": "3. Apprentice Headliner",
+      "Description": "Rock Band 1 Apprentice tier headliner. Average 4.0* to earn a Forge Token.",
+      "IsHeadliner": true,
+      "BonusCash": 550,
+      "BonusFans": 260,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Opener",
+          "RequiredTitle": "Blitzkrieg Bop",
+          "RequiredArtist": "Ramones",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Track 2",
+          "RequiredTitle": "Black Hole Sun",
+          "RequiredArtist": "Soundgarden",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Encore",
+          "RequiredTitle": "Sabotage",
+          "RequiredArtist": "Beastie Boys",
+          "RequiredSourceHint": "rb1"
+        }
+      ]
+    },
+    {
+      "Id": "rb1_gig4_classic_roadshow",
+      "CampaignId": "rb1_world_tour",
+      "CampaignName": "Rock Band 1 — World Tour",
+      "BandFormat": "Full Band",
+      "VenueId": "rb1_chicago_club",
+      "VenueName": "Chicago House of Rock",
+      "RequiredEra": 2,
+      "Name": "4. Solid Tier Roadshow",
+      "Description": "Hit the road in the Tour Van with Rock Band 1 Solid tier anthems.",
+      "IsHeadliner": false,
+      "BonusCash": 700,
+      "BonusFans": 380,
+      "ForgeTokenReward": 0,
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Opener",
+          "RequiredTitle": "When You Were Young",
+          "RequiredArtist": "The Killers",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Track 2",
+          "RequiredTitle": "Learn to Fly",
+          "RequiredArtist": "Foo Fighters",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Closer",
+          "RequiredTitle": "Wanted Dead or Alive",
+          "RequiredArtist": "Bon Jovi",
+          "RequiredSourceHint": "rb1"
+        }
+      ]
+    },
+    {
+      "Id": "rb1_gig5_moderate_headliner",
+      "CampaignId": "rb1_world_tour",
+      "CampaignName": "Rock Band 1 — World Tour",
+      "BandFormat": "Full Band",
+      "VenueId": "rb1_london_club",
+      "VenueName": "London Underground",
+      "RequiredEra": 2,
+      "Name": "5. Moderate Theater Headliner",
+      "Description": "Four heavy Rock Band 1 tracks before a rowdy London crowd.",
+      "IsHeadliner": true,
+      "BonusCash": 1050,
+      "BonusFans": 580,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Opener",
+          "RequiredTitle": "Gimme Shelter",
+          "RequiredArtist": "The Rolling Stones",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Track 2",
+          "RequiredTitle": "Epic",
+          "RequiredArtist": "Faith No More",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Track 3",
+          "RequiredTitle": "Paranoid",
+          "RequiredArtist": "Black Sabbath",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Encore",
+          "RequiredTitle": "The Hand That Feeds",
+          "RequiredArtist": "Nine Inch Nails",
+          "RequiredSourceHint": "rb1"
+        }
+      ]
+    },
+    {
+      "Id": "rb1_gig6_arena_breakout",
+      "CampaignId": "rb1_world_tour",
+      "CampaignName": "Rock Band 1 — World Tour",
+      "BandFormat": "Full Band",
+      "VenueId": "rb1_la_forum",
+      "VenueName": "Los Angeles Arena",
+      "RequiredEra": 3,
+      "Name": "6. Challenging Arena Breakout",
+      "Description": "Rock Band 1 Challenging tier bangers to pack your first arena.",
+      "IsHeadliner": false,
+      "BonusCash": 1500,
+      "BonusFans": 860,
+      "ForgeTokenReward": 0,
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Opener",
+          "RequiredTitle": "Are You Gonna Be My Girl",
+          "RequiredArtist": "Jet",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Track 2",
+          "RequiredTitle": "Dani California",
+          "RequiredArtist": "Red Hot Chili Peppers",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Track 3",
+          "RequiredTitle": "Go with the Flow",
+          "RequiredArtist": "Queens of the Stone Age",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Encore",
+          "RequiredTitle": "Welcome Home",
+          "RequiredArtist": "Coheed and Cambria",
+          "RequiredSourceHint": "rb1"
+        }
+      ]
+    },
+    {
+      "Id": "rb1_gig7_nightmare_set",
+      "CampaignId": "rb1_world_tour",
+      "CampaignName": "Rock Band 1 — World Tour",
+      "BandFormat": "Full Band",
+      "VenueId": "rb1_berlin_arena",
+      "VenueName": "Berlin Festival Stage",
+      "RequiredEra": 3,
+      "Name": "7. Nightmare Festival Headliner",
+      "Description": "Rock Band 1 Nightmare tier showcase. Hold 4.5* against a rowdy festival crowd.",
+      "IsHeadliner": true,
+      "BonusCash": 2100,
+      "BonusFans": 1300,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Opener",
+          "RequiredTitle": "(Don't Fear) The Reaper",
+          "RequiredArtist": "Blue Öyster Cult",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Track 2",
+          "RequiredTitle": "Cherub Rock",
+          "RequiredArtist": "The Smashing Pumpkins",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Track 3",
+          "RequiredTitle": "Reptilia",
+          "RequiredArtist": "The Strokes",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Encore",
+          "RequiredTitle": "Enter Sandman",
+          "RequiredArtist": "Metallica",
+          "RequiredSourceHint": "rb1"
+        }
+      ]
+    },
+    {
+      "Id": "rb1_gig8_hall_of_fame",
+      "CampaignId": "rb1_world_tour",
+      "CampaignName": "Rock Band 1 — World Tour",
+      "BandFormat": "Full Band",
+      "VenueId": "rb1_tokyo_dome",
+      "VenueName": "Tokyo Mega-Dome",
+      "RequiredEra": 4,
+      "Name": "8. Hall of Fame Induction (Finale)",
+      "Description": "The legendary Rock Band 1 Impossible tier finale. No Safety Net, 4.5* avg, 2 Forge Tokens.",
+      "IsHeadliner": true,
+      "BonusCash": 4500,
+      "BonusFans": 3000,
+      "ForgeTokenReward": 2,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "NoSafetyNet"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Finale #1",
+          "RequiredTitle": "Foreplay / Long Time",
+          "RequiredArtist": "Boston",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Finale #2",
+          "RequiredTitle": "Highway Star",
+          "RequiredArtist": "Deep Purple",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Finale #3",
+          "RequiredTitle": "Tom Sawyer",
+          "RequiredArtist": "Rush",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Finale #4",
+          "RequiredTitle": "Won't Get Fooled Again",
+          "RequiredArtist": "The Who",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Grand Encore",
+          "RequiredTitle": "Green Grass and High Tides",
+          "RequiredArtist": "The Outlaws",
+          "RequiredSourceHint": "rb1"
+        }
+      ]
+    }
+  ]
+}

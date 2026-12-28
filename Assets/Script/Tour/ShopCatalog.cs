@@ -65,6 +65,164 @@ namespace YARG.Tour
                 .ToList();
         }
 
+        /// <summary>
+        /// Evaluates whether a shop item is unlocked for purchase by the specified band given its
+        /// current Era, committed Active Tour, and Completed Tour history.
+        /// </summary>
+        public static bool IsItemUnlockedForBand(
+            ShopItemDefinition item,
+            BandRecord? band,
+            IReadOnlyCollection<string>? completedTourIds,
+            string? activeTourTag,
+            IReadOnlyCollection<string>? completedTourTags,
+            out string lockReason)
+        {
+            lockReason = string.Empty;
+            if (item == null)
+            {
+                lockReason = "Invalid shop item.";
+                return false;
+            }
+
+            int bandEra = band?.CurrentEra ?? 1;
+            if (item.UnlockScope == ShopUnlockScope.Core)
+            {
+                if (bandEra < item.RequiredEra)
+                {
+                    lockReason = $"Requires Band Era {item.RequiredEra} (current Era {bandEra}).";
+                    return false;
+                }
+                return true;
+            }
+
+            bool matchesActive = MatchesActiveTour(item, band?.ActiveTourId, activeTourTag);
+            bool matchesCompleted = MatchesCompletedTours(item, completedTourIds, completedTourTags);
+
+            if (item.UnlockScope == ShopUnlockScope.ActiveOrCompletedTour)
+            {
+                if (matchesActive || matchesCompleted)
+                {
+                    return true;
+                }
+
+                string target = !string.IsNullOrWhiteSpace(item.RequiredTourId)
+                    ? item.RequiredTourId!
+                    : (item.RequiredTourTag ?? "a matching tour");
+                lockReason = $"Start or complete tour '{target}' to unlock this gear.";
+                return false;
+            }
+
+            if (item.UnlockScope == ShopUnlockScope.CompletedTourOnly)
+            {
+                if (matchesCompleted)
+                {
+                    return true;
+                }
+
+                string target = !string.IsNullOrWhiteSpace(item.RequiredTourId)
+                    ? item.RequiredTourId!
+                    : (item.RequiredTourTag ?? "a matching tour");
+                lockReason = $"Complete tour '{target}' to unlock this trophy gear.";
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Contextual Tour-Gated store filter: hides locked items from tours the band is NOT currently
+        /// playing and has NOT completed. Shows ONLY:
+        /// 1. Items already owned by the shopper,
+        /// 2. Core items unlocked for the band's current Era,
+        /// 3. ActiveOrCompletedTour items matching the band's Active Tour or Completed Tours,
+        /// 4. CompletedTourOnly items permanently unlocked by Completed Tours.
+        /// </summary>
+        public List<ShopItemDefinition> GetVisibleItemsForBand(
+            BandRecord? band,
+            HashSet<string>? completedTourIds,
+            HashSet<string>? ownedItemIds,
+            string? activeTourTag = null,
+            HashSet<string>? completedTourTags = null,
+            string? categoryFilter = null)
+        {
+            var visible = new List<ShopItemDefinition>();
+
+            for (int i = 0; i < _items.Count; i++)
+            {
+                var item = _items[i];
+                if (!string.IsNullOrWhiteSpace(categoryFilter) &&
+                    !string.Equals(item.Category, categoryFilter!.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                bool owned = ownedItemIds != null && ownedItemIds.Contains(item.Id);
+                if (owned || IsItemUnlockedForBand(item, band, completedTourIds, activeTourTag, completedTourTags, out _))
+                {
+                    visible.Add(item);
+                }
+            }
+
+            return visible
+                .OrderByDescending(i => i.UnlockScope != ShopUnlockScope.Core)
+                .ThenBy(i => i.RequiredEra)
+                .ThenBy(i => i.Price)
+                .ToList();
+        }
+
+        private static bool MatchesActiveTour(ShopItemDefinition item, string? activeTourId, string? activeTourTag)
+        {
+            if (!string.IsNullOrWhiteSpace(item.RequiredTourId) && !string.IsNullOrWhiteSpace(activeTourId))
+            {
+                if (string.Equals(item.RequiredTourId!.Trim(), activeTourId!.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(item.RequiredTourTag) && !string.IsNullOrWhiteSpace(activeTourTag))
+            {
+                if (string.Equals(item.RequiredTourTag!.Trim(), activeTourTag!.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool MatchesCompletedTours(
+            ShopItemDefinition item,
+            IReadOnlyCollection<string>? completedTourIds,
+            IReadOnlyCollection<string>? completedTourTags)
+        {
+            if (!string.IsNullOrWhiteSpace(item.RequiredTourId) && completedTourIds != null)
+            {
+                string reqId = item.RequiredTourId!.Trim();
+                foreach (var id in completedTourIds)
+                {
+                    if (string.Equals(id?.Trim(), reqId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(item.RequiredTourTag) && completedTourTags != null)
+            {
+                string reqTag = item.RequiredTourTag!.Trim();
+                foreach (var tag in completedTourTags)
+                {
+                    if (string.Equals(tag?.Trim(), reqTag, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         public static ShopCatalog LoadFromFileOrDefault(string? jsonPath)
         {
             if (jsonPath != null && !string.IsNullOrWhiteSpace(jsonPath) && File.Exists(jsonPath))
@@ -112,7 +270,7 @@ namespace YARG.Tour
                     ColorHex = color,
                     SourceAchievementId = "shop",
                     Description = item.Description,
-                    IconPath = !string.IsNullOrWhiteSpace(item.BadgeIcon) ? item.BadgeIcon : item.PreviewImage,
+                    IconPath = !string.IsNullOrWhiteSpace(item.BadgeIcon) ? item.BadgeIcon : item.GetEffectivePreviewImage(),
                 };
             }
             return map;

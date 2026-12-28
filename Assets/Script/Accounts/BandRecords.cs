@@ -40,9 +40,47 @@ namespace YARG.Accounts
 
         public int TotalGigsCompleted { get; set; }
 
+        /// <summary>Committed active tour ID (empty when band is browsing between tours).</summary>
+        public string ActiveTourId { get; set; } = string.Empty;
+
+        /// <summary>Display name of the band's committed active tour.</summary>
+        public string ActiveTourName { get; set; } = string.Empty;
+
+        /// <summary>Serialized TourDefinition snapshot so dynamic cover-band/library tours survive app restarts.</summary>
+        public string ActiveTourSnapshotJson { get; set; } = string.Empty;
+
         public DateTime CreatedAt { get; set; }
 
         public DateTime LastPlayedAt { get; set; }
+    }
+
+    /// <summary>
+    /// Persistent history of fully completed Tours for a Band inside <c>accounts.db</c>.
+    /// Permanently unlocks tour-gated Gear Shop items for this band.
+    /// </summary>
+    [Table("BandCompletedTours")]
+    public sealed class BandCompletedTourRecord
+    {
+        [PrimaryKey, AutoIncrement]
+        public int Id { get; set; }
+
+        [Indexed]
+        public Guid BandId { get; set; }
+
+        [Indexed]
+        public string TourId { get; set; } = string.Empty;
+
+        public string TourName { get; set; } = string.Empty;
+
+        public string TourCategory { get; set; } = string.Empty;
+
+        public int GigsCompleted { get; set; }
+
+        public int TotalGigs { get; set; }
+
+        public DateTime CompletedAt { get; set; }
+
+        public int TimesCompleted { get; set; } = 1;
     }
 
     /// <summary>

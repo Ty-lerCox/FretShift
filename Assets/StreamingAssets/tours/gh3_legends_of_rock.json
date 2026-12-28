@@ -1,0 +1,414 @@
+{
+  "Version": 3,
+  "Id": "gh3_career",
+  "Name": "Guitar Hero III — Legends of Rock",
+  "Subtitle": "All 8 Classic Tiers capped by Through The Fire & Flames",
+  "Description": "Step up to the classic 8-tier Guitar Hero III shred gauntlet from Backyard Bash to Lou's Inferno.",
+  "Category": "Featured",
+  "BandFormat": "Guitar / Bass",
+  "Tags": [
+    "gh3",
+    "classic",
+    "guitar_hero",
+    "shred",
+    "featured"
+  ],
+  "DifficultyProgression": "Era 1 -> Era 4",
+  "CompletionBonusCash": 3500,
+  "CompletionBonusFans": 2500,
+  "CompletionForgeTokens": 2,
+  "UnlockShopTag": "gh3_career",
+  "Gigs": [
+    {
+      "Id": "gh3_tier1_starting_out",
+      "CampaignId": "gh3_career",
+      "CampaignName": "Guitar Hero III — Legends of Rock",
+      "BandFormat": "Guitar / Bass",
+      "VenueId": "gh3_backyard_bash",
+      "VenueName": "Backyard Bash",
+      "RequiredEra": 1,
+      "Name": "Tier 1: Starting Out Small",
+      "Description": "Original Guitar Hero III Tier 1 setlist (Guitar/Bass career).",
+      "IsHeadliner": false,
+      "BonusCash": 360,
+      "BonusFans": 150,
+      "ForgeTokenReward": 0,
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 1 #1",
+          "RequiredTitle": "Slow Ride",
+          "RequiredArtist": "Foghat",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 1 #2",
+          "RequiredTitle": "Hit Me With Your Best Shot",
+          "RequiredArtist": "Pat Benatar",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 1 #3",
+          "RequiredTitle": "Story Of My Life",
+          "RequiredArtist": "Social Distortion",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 1 Encore",
+          "RequiredTitle": "Rock & Roll All Nite",
+          "RequiredArtist": "KISS",
+          "RequiredSourceHint": "gh3"
+        }
+      ]
+    },
+    {
+      "Id": "gh3_tier2_first_real_gig",
+      "CampaignId": "gh3_career",
+      "CampaignName": "Guitar Hero III — Legends of Rock",
+      "BandFormat": "Guitar / Bass",
+      "VenueId": "gh3_moose_lounge",
+      "VenueName": "Mitch's Moose Lounge",
+      "RequiredEra": 1,
+      "Name": "Tier 2: Your First Real Gig",
+      "Description": "Original Guitar Hero III Tier 2 headliner. Hold 4.0* average for a Forge Token.",
+      "IsHeadliner": true,
+      "BonusCash": 580,
+      "BonusFans": 270,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 2 #1",
+          "RequiredTitle": "Mississippi Queen",
+          "RequiredArtist": "Mountain",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 2 #2",
+          "RequiredTitle": "School's Out",
+          "RequiredArtist": "Alice Cooper",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 2 #3",
+          "RequiredTitle": "Sunshine of Your Love",
+          "RequiredArtist": "Cream",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 2 Encore",
+          "RequiredTitle": "Bulls on Parade",
+          "RequiredArtist": "Rage Against the Machine",
+          "RequiredSourceHint": "gh3"
+        }
+      ]
+    },
+    {
+      "Id": "gh3_tier3_making_video",
+      "CampaignId": "gh3_career",
+      "CampaignName": "Guitar Hero III — Legends of Rock",
+      "BandFormat": "Guitar / Bass",
+      "VenueId": "gh3_video_shoot",
+      "VenueName": "Video Shoot Soundstage",
+      "RequiredEra": 2,
+      "Name": "Tier 3: Making the Video",
+      "Description": "Original Guitar Hero III Tier 3 setlist.",
+      "IsHeadliner": false,
+      "BonusCash": 800,
+      "BonusFans": 420,
+      "ForgeTokenReward": 0,
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 3 #1",
+          "RequiredTitle": "When You Were Young",
+          "RequiredArtist": "The Killers",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 3 #2",
+          "RequiredTitle": "Miss Murder",
+          "RequiredArtist": "AFI",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 3 #3",
+          "RequiredTitle": "Paint It Black",
+          "RequiredArtist": "The Rolling Stones",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 3 Encore",
+          "RequiredTitle": "Paranoid",
+          "RequiredArtist": "Black Sabbath",
+          "RequiredSourceHint": "gh3"
+        }
+      ]
+    },
+    {
+      "Id": "gh3_tier4_euro_invasion",
+      "CampaignId": "gh3_career",
+      "CampaignName": "Guitar Hero III — Legends of Rock",
+      "BandFormat": "Guitar / Bass",
+      "VenueId": "gh3_royal_odeon",
+      "VenueName": "Ye Olde Royal Odeon",
+      "RequiredEra": 2,
+      "Name": "Tier 4: European Invasion",
+      "Description": "Original Guitar Hero III Tier 4 headliner. Hold 4.0* average.",
+      "IsHeadliner": true,
+      "BonusCash": 1100,
+      "BonusFans": 580,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 4 #1",
+          "RequiredTitle": "Anarchy In The UK",
+          "RequiredArtist": "The Sex Pistols",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 4 #2",
+          "RequiredTitle": "Kool Thing",
+          "RequiredArtist": "Sonic Youth",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 4 #3",
+          "RequiredTitle": "My Name Is Jonas",
+          "RequiredArtist": "Weezer",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 4 Encore",
+          "RequiredTitle": "Even Flow",
+          "RequiredArtist": "Pearl Jam",
+          "RequiredSourceHint": "gh3"
+        }
+      ]
+    },
+    {
+      "Id": "gh3_tier5_bighouse_blues",
+      "CampaignId": "gh3_career",
+      "CampaignName": "Guitar Hero III — Legends of Rock",
+      "BandFormat": "Guitar / Bass",
+      "VenueId": "gh3_shankers_island",
+      "VenueName": "Shanker's Island",
+      "RequiredEra": 3,
+      "Name": "Tier 5: Bighouse Blues",
+      "Description": "Original Guitar Hero III Tier 5 setlist with a Rowdy Crowd.",
+      "IsHeadliner": false,
+      "BonusCash": 1550,
+      "BonusFans": 880,
+      "ForgeTokenReward": 0,
+      "Modifiers": [
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 5 #1",
+          "RequiredTitle": "Holiday In Cambodia",
+          "RequiredArtist": "The Dead Kennedys",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 5 #2",
+          "RequiredTitle": "Rock You Like A Hurricane",
+          "RequiredArtist": "Scorpions",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 5 #3",
+          "RequiredTitle": "La Grange",
+          "RequiredArtist": "ZZ Top",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 5 Encore",
+          "RequiredTitle": "Welcome To The Jungle",
+          "RequiredArtist": "Guns N' Roses",
+          "RequiredSourceHint": "gh3"
+        }
+      ]
+    },
+    {
+      "Id": "gh3_tier6_hottest_band",
+      "CampaignId": "gh3_career",
+      "CampaignName": "Guitar Hero III — Legends of Rock",
+      "BandFormat": "Guitar / Bass",
+      "VenueId": "gh3_desert_rock",
+      "VenueName": "Desert Rock Tour",
+      "RequiredEra": 3,
+      "Name": "Tier 6: Hottest Band on Earth",
+      "Description": "Original Guitar Hero III Tier 6 headliner. Hold 4.5* average.",
+      "IsHeadliner": true,
+      "BonusCash": 2100,
+      "BonusFans": 1250,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 6 #1",
+          "RequiredTitle": "Black Magic Woman",
+          "RequiredArtist": "Santana",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 6 #2",
+          "RequiredTitle": "Cherub Rock",
+          "RequiredArtist": "The Smashing Pumpkins",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 6 #3",
+          "RequiredTitle": "The Metal",
+          "RequiredArtist": "Tenacious D",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 6 Encore",
+          "RequiredTitle": "Pride & Joy",
+          "RequiredArtist": "Stevie Ray Vaughan",
+          "RequiredSourceHint": "gh3"
+        }
+      ]
+    },
+    {
+      "Id": "gh3_tier7_live_in_japan",
+      "CampaignId": "gh3_career",
+      "CampaignName": "Guitar Hero III — Legends of Rock",
+      "BandFormat": "Guitar / Bass",
+      "VenueId": "gh3_kaiju_dome",
+      "VenueName": "Kaiju Megadome",
+      "RequiredEra": 4,
+      "Name": "Tier 7: Live in Japan",
+      "Description": "Original Guitar Hero III Tier 7 shredder showcase before a Rowdy Crowd.",
+      "IsHeadliner": false,
+      "BonusCash": 3000,
+      "BonusFans": 1900,
+      "ForgeTokenReward": 1,
+      "Modifiers": [
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 7 #1",
+          "RequiredTitle": "Before I Forget",
+          "RequiredArtist": "Slipknot",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 7 #2",
+          "RequiredTitle": "3's & 7's",
+          "RequiredArtist": "Queens of the Stone Age",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 7 #3",
+          "RequiredTitle": "Helicopter",
+          "RequiredArtist": "Bloc Party",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Tier 7 Encore",
+          "RequiredTitle": "Knights of Cydonia",
+          "RequiredArtist": "Muse",
+          "RequiredSourceHint": "gh3"
+        }
+      ]
+    },
+    {
+      "Id": "gh3_tier8_battle_for_soul",
+      "CampaignId": "gh3_career",
+      "CampaignName": "Guitar Hero III — Legends of Rock",
+      "BandFormat": "Guitar / Bass",
+      "VenueId": "gh3_lous_inferno",
+      "VenueName": "Lou's Inferno",
+      "RequiredEra": 4,
+      "Name": "Tier 8: Battle for Your Soul (Finale)",
+      "Description": "The infamous Guitar Hero III final tier capped by Through The Fire & Flames. No Safety Net + Rowdy Crowd.",
+      "IsHeadliner": true,
+      "BonusCash": 5500,
+      "BonusFans": 4000,
+      "ForgeTokenReward": 2,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "NoSafetyNet",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Finale #1",
+          "RequiredTitle": "Cult Of Personality",
+          "RequiredArtist": "Living Colour",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Finale #2",
+          "RequiredTitle": "Cliffs Of Dover",
+          "RequiredArtist": "Eric Johnson",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Finale #3",
+          "RequiredTitle": "The Number of the Beast",
+          "RequiredArtist": "Iron Maiden",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Finale #4",
+          "RequiredTitle": "Raining Blood",
+          "RequiredArtist": "Slayer",
+          "RequiredSourceHint": "gh3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH3 Ultimate Encore",
+          "RequiredTitle": "Through The Fire & Flames",
+          "RequiredArtist": "Dragonforce",
+          "RequiredSourceHint": "gh3"
+        }
+      ]
+    }
+  ]
+}

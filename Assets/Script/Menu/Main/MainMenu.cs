@@ -594,7 +594,38 @@ namespace YARG.Menu.Main
 
         protected override void OnNavigateVertical(int delta) => _navSpine.MoveFocus(delta);
         protected override void OnFretGreen() => _navSpine.ConfirmFocused();
-        protected override void OnFretRed() => Exit();
+        protected override void OnFretRed() => ConfirmExit();
+
+        private void ConfirmExit()
+        {
+            if (DialogManager.Instance == null)
+            {
+                Exit();
+                return;
+            }
+
+            if (DialogManager.Instance.IsDialogShowing)
+            {
+                return;
+            }
+
+            var btn = YARG.Settings.Metadata.PresetSubTab.ShowCompactConfirmation(
+                "Exit FretShift?",
+                "Are you sure you want to exit the game?",
+                "Menu.Common.Confirm",
+                YARG.Menu.Data.MenuData.Colors.CancelButton,
+                () =>
+                {
+                    DialogManager.Instance?.ClearDialog();
+                    Exit();
+                },
+                cancelColor: YARG.Menu.Data.MenuData.Colors.BrightButton);
+
+            if (btn != null && btn.Text != null)
+            {
+                btn.Text.text = "Exit";
+            }
+        }
         protected override void OnFretYellow() => MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.BandSelect);
         protected override void OnFretBlue() => ToggleOvershellLineup();
         protected override void OnFretOrange() => MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.GearShop);

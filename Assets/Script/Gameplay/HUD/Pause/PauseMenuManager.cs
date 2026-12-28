@@ -199,6 +199,12 @@ namespace YARG.Gameplay.HUD
 
         public void Skip()
         {
+            if (YARG.Tour.TourSessionManager.HasActiveGig)
+            {
+                YARG.Menu.Persistent.ToastManager.ToastWarning("You must finish every song in an active Tour Gig.");
+                return;
+            }
+
             if (!Setlist.IsPlaying)
             {
                 // We should not be called in this case, so do nothing

@@ -1296,6 +1296,27 @@ namespace YARG.Menu.Overshell
                 AddHeldRow(card, rows, device);
             }
 
+            // Direct 1-click microphone picker alongside tap-to-assign (wired/USB mics first, Bluetooth HFP last)
+            if (!IsFull(card))
+            {
+                var freeMics = _game.FreeMicrophoneInputs()
+                    .OrderBy(info => YARG.Input.MicrophoneClaim.IsBluetoothHandsFreeDevice(info.DisplayName) ? 1 : 0)
+                    .ThenBy(info => info.DisplayName, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                foreach (var info in freeMics)
+                {
+                    bool isBt = YARG.Input.MicrophoneClaim.IsBluetoothHandsFreeDevice(info.DisplayName);
+                    string label = isBt ? $"+ {info.DisplayName} [BT]" : $"+ {info.DisplayName}";
+                    rows.Add(ShownRow.Button(
+                        key: new RowKey(RowId.AvailableMicrophone, info.Id),
+                        body: label,
+                        pick: RowPick.AddMic(info),
+                        wrapIfLong: true,
+                        allowTinyText: true));
+                }
+            }
+
             rows.Add(ShownRow.Button(
                 key: RowId.Done,
                 body: _game.Text("Menu.DifficultySelect.Done"),

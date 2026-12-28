@@ -43,6 +43,10 @@ namespace YARG.Gameplay.HUD
             }
             else
             {
+                if (YARG.Tour.TourSessionManager.IsActiveGigForcingFail)
+                {
+                    YARG.Tour.TourSessionManager.AbortActiveGig("Enabled No Fail during a No Safety Net Tour Gig.");
+                }
                 Restart();
             }
         }

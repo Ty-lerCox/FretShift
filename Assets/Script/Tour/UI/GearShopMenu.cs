@@ -404,9 +404,24 @@ namespace YARG.Tour.UI
         {
             _visibleEntries.Clear();
 
+            var band = CouchSessionService.GetActiveBand();
+            var shopper = CouchSessionService.GetActiveAccount();
+            var ownedIds = shopper != null
+                ? AccountContainer.GetOwnedUnlockItemIds(shopper.Id)
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            ResolveBandTourContext(band, out var completedTourIds, out string? activeTourTag, out var completedTourTags);
+
             if (_activeCategory is "Highway" or "ColorProfile" or "Badge")
             {
-                var liveItems = TourSessionManager.ShopCatalog.GetItemsByCategory(_activeCategory);
+                var liveItems = TourSessionManager.ShopCatalog.GetVisibleItemsForBand(
+                    band,
+                    completedTourIds,
+                    ownedIds,
+                    activeTourTag,
+                    completedTourTags,
+                    categoryFilter: _activeCategory);
+
                 foreach (var item in liveItems)
                 {
                     Color swatch = item.Category switch
@@ -417,13 +432,17 @@ namespace YARG.Tour.UI
                     };
 
                     string catDisplay = item.Category == "ColorProfile" ? "Fret Gems" : item.Category;
-                    string prestige = item.IsPrestige ? $"Prestige {dot} " : string.Empty;
+                    string scopeTag = item.UnlockScope == ShopUnlockScope.CompletedTourOnly
+                        ? $"Tour Trophy {dot} "
+                        : item.UnlockScope == ShopUnlockScope.ActiveOrCompletedTour
+                            ? $"Tour Exclusive {dot} "
+                            : item.IsPrestige ? $"Prestige {dot} " : string.Empty;
                     _visibleEntries.Add(new CatalogEntry
                     {
                         LiveItem = item,
                         PreviewId = item.Id,
                         Name = item.Name,
-                        Subtitle = $"{prestige}{catDisplay} {dot} Era {item.RequiredEra}",
+                        Subtitle = $"{scopeTag}{catDisplay} {dot} Era {item.RequiredEra}",
                         Description = item.Description,
                         CategoryTab = _activeCategory,
                         RequiredEra = item.RequiredEra,
@@ -435,24 +454,31 @@ namespace YARG.Tour.UI
                 return;
             }
 
-            // Guitars & Bass tab: load LIVE purchasable 3D .yarginst items first, then upcoming previews!
+            // Guitars & Bass tab: show ONLY real contextual 3D .yarginst items (no fake placeholders when live gear exists!)
             if (_activeCategory == "Guitars")
             {
-                var liveGuitars = TourSessionManager.ShopCatalog.GetItemsByCategory("Guitar")
-                    .Concat(TourSessionManager.ShopCatalog.GetItemsByCategory("Bass"))
-                    .OrderBy(i => i.RequiredEra)
+                var liveGuitars = TourSessionManager.ShopCatalog.GetVisibleItemsForBand(
+                        band, completedTourIds, ownedIds, activeTourTag, completedTourTags, categoryFilter: "Guitar")
+                    .Concat(TourSessionManager.ShopCatalog.GetVisibleItemsForBand(
+                        band, completedTourIds, ownedIds, activeTourTag, completedTourTags, categoryFilter: "Bass"))
+                    .OrderByDescending(i => i.UnlockScope != ShopUnlockScope.Core)
+                    .ThenBy(i => i.RequiredEra)
                     .ThenBy(i => i.Price)
                     .ToList();
 
                 foreach (var item in liveGuitars)
                 {
-                    string prestige = item.IsPrestige ? $"Prestige {dot} " : string.Empty;
+                    string scopeTag = item.UnlockScope == ShopUnlockScope.CompletedTourOnly
+                        ? $"Tour Trophy {dot} "
+                        : item.UnlockScope == ShopUnlockScope.ActiveOrCompletedTour
+                            ? $"Tour Exclusive {dot} "
+                            : item.IsPrestige ? $"Prestige {dot} " : string.Empty;
                     _visibleEntries.Add(new CatalogEntry
                     {
                         LiveItem = item,
                         PreviewId = item.Id,
                         Name = item.Name,
-                        Subtitle = $"{prestige}3D Stage {item.Category} {dot} Era {item.RequiredEra}",
+                        Subtitle = $"{scopeTag}3D Stage {item.Category} {dot} Era {item.RequiredEra}",
                         Description = item.Description,
                         CategoryTab = _activeCategory,
                         RequiredEra = item.RequiredEra,
@@ -462,8 +488,10 @@ namespace YARG.Tour.UI
                     });
                 }
 
-                _visibleEntries.Add(MakePreview("m6_strat", "Sunburst Classic Strat", $"Electric / Real Guitar {dot} Era 1", "Classic stage-ready sunburst double-cut body with warm maple neck. Additional 3D silhouette arriving soon.", 1, 0, MaterialTokens.Amber));
-                _visibleEntries.Add(MakePreview("m6_gold_lp", "24K Solid Gold Les Paul", $"Prestige Guitar {dot} Era 4", "Mirror-finished stadium legend gold top built for Era 4 Private Jet headliners.", 4, 0, MaterialTokens.Gold));
+                if (liveGuitars.Count == 0)
+                {
+                    _visibleEntries.Add(MakePreview("m6_strat", "Unlock Tour Guitars", $"Complete Tours to Unlock 3D Gear", "Commit your band to a Tour or reach higher Eras to unlock contextual 3D stage guitars.", 1, 0, MaterialTokens.Amber));
+                }
             }
             else if (_activeCategory == "Drums")
             {
@@ -472,13 +500,87 @@ namespace YARG.Tour.UI
             }
             else if (_activeCategory == "Mics")
             {
-                _visibleEntries.Add(MakePreview("m6_mic_chrome", "Vintage Ribbon Chrome", $"Vocals & Harmony {dot} Era 1", "Classic brushed aluminum broadcast vocal mic with stage-noir stand.", 1, 0, MaterialTokens.Sky));
-                _visibleEntries.Add(MakePreview("m6_mic_gold", "Headliner Gold Condenser", $"Vocals {dot} Era 3", "Gold-anodized wireless festival condenser reserved for Era 3 headliners.", 3, 0, MaterialTokens.Gold));
+                var liveMics = TourSessionManager.ShopCatalog.GetVisibleItemsForBand(
+                    band, completedTourIds, ownedIds, activeTourTag, completedTourTags, categoryFilter: "Vocals");
+                foreach (var item in liveMics)
+                {
+                    _visibleEntries.Add(new CatalogEntry
+                    {
+                        LiveItem = item,
+                        PreviewId = item.Id,
+                        Name = item.Name,
+                        Subtitle = $"3D Stage Mic {dot} Era {item.RequiredEra}",
+                        Description = item.Description,
+                        CategoryTab = _activeCategory,
+                        RequiredEra = item.RequiredEra,
+                        Price = item.Price,
+                        SwatchPrimary = MaterialTokens.Sky,
+                        IsMilestone6Preview = false,
+                    });
+                }
+
+                if (liveMics.Count == 0)
+                {
+                    _visibleEntries.Add(MakePreview("m6_mic_chrome", "Vintage Ribbon Chrome", $"Vocals & Harmony {dot} Era 1", "Classic brushed aluminum broadcast vocal mic with stage-noir stand.", 1, 0, MaterialTokens.Sky));
+                }
             }
             else
             {
                 _visibleEntries.Add(MakePreview("m6_ai_axe", "AI-Forged Signature Axe", $"1-of-1 Gig Custom {dot} Milestone 6", "Spend 1 Forge Token earned from Classic Headliners & Wagers to forge a 1-of-1 Gemini-generated signature guitar finish.", 1, 1, MaterialTokens.Gold));
                 _visibleEntries.Add(MakePreview("m6_ai_highway", "AI-Forged Custom Highway", $"1-of-1 Runway Art {dot} Milestone 6", "Generate a custom Stage Noir highway artwork inspired by your Band's name and Era transport.", 2, 1, MaterialTokens.Cyan));
+            }
+        }
+
+        private static void ResolveBandTourContext(
+            BandRecord? band,
+            out HashSet<string> completedTourIds,
+            out string? activeTourTag,
+            out HashSet<string> completedTourTags)
+        {
+            completedTourIds = band != null
+                ? AccountContainer.GetBandCompletedTourIds(band.Id)
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            completedTourTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            activeTourTag = null;
+
+            if (band == null)
+            {
+                return;
+            }
+
+            var activeTour = AccountContainer.TryRestoreActiveTour(band);
+            if (activeTour != null)
+            {
+                activeTourTag = activeTour.UnlockShopTag;
+                if (string.IsNullOrWhiteSpace(activeTourTag) && activeTour.Tags.Count > 0)
+                {
+                    activeTourTag = activeTour.Tags[0];
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(band.ActiveTourId))
+            {
+                if (band.ActiveTourId.StartsWith("artist_", StringComparison.OrdinalIgnoreCase)) activeTourTag = "artist_cover";
+                else if (band.ActiveTourId.StartsWith("genre_", StringComparison.OrdinalIgnoreCase)) activeTourTag = "genre_master";
+                else if (band.ActiveTourId.StartsWith("decade_", StringComparison.OrdinalIgnoreCase)) activeTourTag = band.ActiveTourId;
+            }
+
+            foreach (var cid in completedTourIds)
+            {
+                var tour = TourSessionManager.TourCatalog.GetTour(cid);
+                if (tour != null)
+                {
+                    if (!string.IsNullOrWhiteSpace(tour.UnlockShopTag)) completedTourTags.Add(tour.UnlockShopTag!.Trim());
+                    foreach (var tag in tour.Tags)
+                    {
+                        if (!string.IsNullOrWhiteSpace(tag)) completedTourTags.Add(tag.Trim());
+                    }
+                }
+                else
+                {
+                    if (cid.StartsWith("artist_", StringComparison.OrdinalIgnoreCase)) completedTourTags.Add("artist_cover");
+                    else if (cid.StartsWith("genre_", StringComparison.OrdinalIgnoreCase)) completedTourTags.Add("genre_master");
+                    else if (cid.StartsWith("decade_", StringComparison.OrdinalIgnoreCase)) completedTourTags.Add(cid);
+                }
             }
         }
 
@@ -784,7 +886,7 @@ namespace YARG.Tour.UI
 
             if (entry.LiveItem != null && ShopCosmeticApplier.IsInstrumentCategory(entry.LiveItem.Category))
             {
-                var heroTex = ShopArtCache.GetTexture(entry.LiveItem.PreviewImage);
+                var heroTex = ShopArtCache.GetTexture(entry.LiveItem.GetEffectivePreviewImage());
                 if (heroTex != null)
                 {
                     float aspect = heroTex.height > 0 ? (float) heroTex.width / heroTex.height : 4f / 3f;
@@ -914,11 +1016,12 @@ namespace YARG.Tour.UI
             var item = entry.LiveItem;
             var band = CouchSessionService.GetActiveBand();
             int bandEra = band?.CurrentEra ?? 1;
+            ResolveBandTourContext(band, out _, out string? activeTourTag, out var completedTourTags);
 
             bool owned = AccountContainer.OwnsUnlock(shopper.Id, item.Category, item.Id);
             if (!owned)
             {
-                if (!AccountContainer.PurchaseShopItem(shopper.Id, bandEra, item, out string err, out var newlyUnlocked))
+                if (!AccountContainer.PurchaseShopItem(shopper.Id, bandEra, item, out string err, out var newlyUnlocked, band, activeTourTag, completedTourTags))
                 {
                     ToastManager.ToastWarning(err);
                     return;

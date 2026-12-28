@@ -392,6 +392,114 @@
       "IsPrestige": true,
       "BadgeTag": "ROYALTY",
       "BadgeColor": "#F59E0B"
+    },
+    {
+      "Id": "shop_tour_hw_seattle_flannel",
+      "Name": "Seattle Flannel & Fuzz Highway",
+      "Description": "Tour Exclusive: muted crimson plaid & rain-soaked concrete stage runway unlocked while touring the 90s Grunge & Alt-Rock Circuit.",
+      "Category": "Highway",
+      "Price": 750,
+      "RequiredEra": 1,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourTag": "90s_grunge",
+      "Highway": {
+        "StarPower": "#38BDF8",
+        "Base1": "#170C0E",
+        "Base2": "#4A1D24",
+        "Pattern": "#7F1D1D",
+        "Groove1": "#1E1B24",
+        "Groove2": "#475569",
+        "GroovePattern": "#94A3B8",
+        "BaseWaviness": 0.012,
+        "SideWaviness": 0.015
+      }
+    },
+    {
+      "Id": "shop_tour_gems_classic_vinyl",
+      "Name": "Classic Vinyl Tube-Amp Gems",
+      "Description": "Tour Exclusive: warm amber tube-glow and vintage gold frets unlocked while touring Classic Rock Anthems.",
+      "Category": "ColorProfile",
+      "Price": 800,
+      "RequiredEra": 1,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourTag": "classic_rock",
+      "Gems": {
+        "Green": "#84CC16",
+        "Red": "#EF4444",
+        "Yellow": "#F59E0B",
+        "Blue": "#38BDF8",
+        "Orange": "#EA580C",
+        "Open": "#D97706",
+        "StarPower": "#FEF08A"
+      }
+    },
+    {
+      "Id": "shop_tour_hw_acoustic_spruce",
+      "Name": "Unplugged Sitka Spruce Highway",
+      "Description": "Tour Exclusive: warm bookmatched spruce rosette & abalone inlay highway unlocked while touring the Real Guitar & Acoustic Showcase.",
+      "Category": "Highway",
+      "Price": 900,
+      "RequiredEra": 1,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourTag": "real_guitar",
+      "Highway": {
+        "StarPower": "#FDE047",
+        "Base1": "#21150B",
+        "Base2": "#6B4423",
+        "Pattern": "#A16207",
+        "Groove1": "#2E1C0E",
+        "Groove2": "#B45309",
+        "GroovePattern": "#F59E0B",
+        "BaseWaviness": 0.004,
+        "SideWaviness": 0.004
+      }
+    },
+    {
+      "Id": "shop_tour_badge_tribute_headliner",
+      "Name": "Tribute Band Headliner Pin",
+      "Description": "Tour Exclusive: unlocked while playing or after conquering any Artist Cover Band Tribute Tour.",
+      "Category": "Badge",
+      "Price": 500,
+      "RequiredEra": 1,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourTag": "artist_cover",
+      "BadgeTag": "TRIBUTE ACT",
+      "BadgeColor": "#22D3EE"
+    },
+    {
+      "Id": "shop_tour_badge_rb1_hall_of_fame",
+      "Name": "RB1 Hall of Fame Inductee",
+      "Description": "Tour Trophy: permanently unlocked ONLY after completing all 8 gigs of Rock Band 1 — World Tour.",
+      "Category": "Badge",
+      "Price": 1500,
+      "RequiredEra": 1,
+      "IsPrestige": true,
+      "UnlockScope": "CompletedTourOnly",
+      "RequiredTourId": "rb1_world_tour",
+      "BadgeTag": "RB1 LEGEND",
+      "BadgeColor": "#FACC15"
+    },
+    {
+      "Id": "shop_tour_hw_metal_inferno",
+      "Name": "Inferno Shred Gauntlet Highway",
+      "Description": "Tour Trophy: obsidian molten-steel highway permanently unlocked ONLY after conquering the Heavy Metal & Shred Gauntlet.",
+      "Category": "Highway",
+      "Price": 2200,
+      "RequiredEra": 1,
+      "IsPrestige": true,
+      "UnlockScope": "CompletedTourOnly",
+      "RequiredTourTag": "metal_shred",
+      "Highway": {
+        "StarPower": "#F97316",
+        "Base1": "#0D0607",
+        "Base2": "#450A0A",
+        "Pattern": "#DC2626",
+        "Groove1": "#1C0805",
+        "Groove2": "#B91C1C",
+        "GroovePattern": "#FB923C",
+        "BaseWaviness": 0.025,
+        "SideWaviness": 0.028
+      }
     }
   ]
 }

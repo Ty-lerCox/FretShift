@@ -1,0 +1,272 @@
+{
+  "Version": 3,
+  "Id": "gh2_encore_run",
+  "Name": "Guitar Hero II — Encore Run",
+  "Subtitle": "6-Gig Classic Riff Tour from Opening Licks to Free Bird & Jordan",
+  "Description": "Relive the golden era of Guitar Hero II with classic encores, thrash milestones, and shredding showdowns.",
+  "Category": "GameAndDlc",
+  "BandFormat": "Guitar / Bass",
+  "Tags": [
+    "gh2",
+    "classic",
+    "guitar_hero",
+    "encore"
+  ],
+  "DifficultyProgression": "Era 1 -> Era 4",
+  "CompletionBonusCash": 3000,
+  "CompletionBonusFans": 2200,
+  "CompletionForgeTokens": 2,
+  "UnlockShopTag": "gh2_encore",
+  "Gigs": [
+    {
+      "Id": "gh2_gig1_opening_licks",
+      "VenueId": "gh2_basement_party",
+      "VenueName": "Basement Party",
+      "RequiredEra": 1,
+      "Name": "1. Opening Licks",
+      "Description": "Plug in and warm up with classic 70s & 80s Guitar Hero II crowd-pleasers.",
+      "IsHeadliner": false,
+      "BonusCash": 340,
+      "BonusFans": 140,
+      "ForgeTokenReward": 0,
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Opener",
+          "RequiredTitle": "Strutter",
+          "RequiredArtist": "Kiss",
+          "RequiredSourceHint": "gh2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Track 2",
+          "RequiredTitle": "You Really Got Me",
+          "RequiredArtist": "Van Halen",
+          "RequiredSourceHint": "gh2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Encore",
+          "RequiredTitle": "Cherry Pie",
+          "RequiredArtist": "Warrant",
+          "RequiredSourceHint": "gh2"
+        }
+      ]
+    },
+    {
+      "Id": "gh2_gig2_amp_warmers",
+      "VenueId": "gh2_rat_cellar",
+      "VenueName": "The Rat Cellar",
+      "RequiredEra": 1,
+      "Name": "2. Amp-Warmers Headliner",
+      "Description": "Early Guitar Hero II headliner. Hold 4.0* average for a Forge Token.",
+      "IsHeadliner": true,
+      "BonusCash": 560,
+      "BonusFans": 260,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Opener",
+          "RequiredTitle": "Message In A Bottle",
+          "RequiredArtist": "The Police",
+          "RequiredSourceHint": "gh2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Track 2",
+          "RequiredTitle": "Bad Reputation",
+          "RequiredArtist": "Thin Lizzy",
+          "RequiredSourceHint": "gh2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Encore",
+          "RequiredTitle": "Sweet Child O' Mine",
+          "RequiredArtist": "Guns N' Roses",
+          "RequiredSourceHint": "gh2"
+        }
+      ]
+    },
+    {
+      "Id": "gh2_gig3_string_snappers",
+      "VenueId": "gh2_blackout_bar",
+      "VenueName": "Blackout Bar",
+      "RequiredEra": 2,
+      "Name": "3. String-Snappers Set",
+      "Description": "Modern alt-rock & fuzz riffs from Guitar Hero II's mid tiers.",
+      "IsHeadliner": false,
+      "BonusCash": 820,
+      "BonusFans": 420,
+      "ForgeTokenReward": 0,
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Opener",
+          "RequiredTitle": "Dead!",
+          "RequiredArtist": "My Chemical Romance",
+          "RequiredSourceHint": "gh2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Track 2",
+          "RequiredTitle": "Woman",
+          "RequiredArtist": "Wolfmother",
+          "RequiredSourceHint": "gh2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Closer",
+          "RequiredTitle": "Killing In The Name",
+          "RequiredArtist": "Rage Against The Machine",
+          "RequiredSourceHint": "gh2"
+        }
+      ]
+    },
+    {
+      "Id": "gh2_gig4_thrash_and_burn",
+      "VenueId": "gh2_red_octane_club",
+      "VenueName": "RedOctane Club",
+      "RequiredEra": 2,
+      "Name": "4. Classic Fretwork Headliner",
+      "Description": "Four unforgettable Guitar Hero II guitar showcases. Average 4.0*.",
+      "IsHeadliner": true,
+      "BonusCash": 1150,
+      "BonusFans": 620,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Opener",
+          "RequiredTitle": "Carry On Wayward Son",
+          "RequiredArtist": "Kansas",
+          "RequiredSourceHint": "gh2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Track 2",
+          "RequiredTitle": "Crazy on You",
+          "RequiredArtist": "Heart",
+          "RequiredSourceHint": "gh2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Track 3",
+          "RequiredTitle": "Them Bones",
+          "RequiredArtist": "Alice in Chains",
+          "RequiredSourceHint": "gh2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Encore",
+          "RequiredTitle": "Trippin' on a Hole in a Paper Heart",
+          "RequiredArtist": "Stone Temple Pilots",
+          "RequiredSourceHint": "gh2"
+        }
+      ]
+    },
+    {
+      "Id": "gh2_gig5_return_of_shred",
+      "VenueId": "gh2_rock_city_theater",
+      "VenueName": "Rock City Theater",
+      "RequiredEra": 3,
+      "Name": "5. Return of the Shred",
+      "Description": "Heavy metal anthems before a Rowdy Crowd. Hold 4.5* average.",
+      "IsHeadliner": true,
+      "BonusCash": 2150,
+      "BonusFans": 1300,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Opener",
+          "RequiredTitle": "War Pigs",
+          "RequiredArtist": "Black Sabbath",
+          "RequiredSourceHint": "gh2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Track 2",
+          "RequiredTitle": "The Trooper",
+          "RequiredArtist": "Iron Maiden",
+          "RequiredSourceHint": "gh2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Track 3",
+          "RequiredTitle": "Madhouse",
+          "RequiredArtist": "Anthrax",
+          "RequiredSourceHint": "gh2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Encore",
+          "RequiredTitle": "Beast And the Harlot",
+          "RequiredArtist": "Avenged Sevenfold",
+          "RequiredSourceHint": "gh2"
+        }
+      ]
+    },
+    {
+      "Id": "gh2_gig6_face_melters",
+      "VenueId": "gh2_stonehenge",
+      "VenueName": "Stonehenge Mega-Stage",
+      "RequiredEra": 4,
+      "Name": "6. Face-Melters Finale",
+      "Description": "The legendary Guitar Hero II finale capped by Jordan & Free Bird. No Safety Net + Rowdy Crowd.",
+      "IsHeadliner": true,
+      "BonusCash": 4800,
+      "BonusFans": 3400,
+      "ForgeTokenReward": 2,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "LabelScout",
+        "NoSafetyNet",
+        "RowdyCrowd"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Finale #1",
+          "RequiredTitle": "YYZ",
+          "RequiredArtist": "Rush",
+          "RequiredSourceHint": "gh2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Finale #2",
+          "RequiredTitle": "Hangar 18",
+          "RequiredArtist": "Megadeth",
+          "RequiredSourceHint": "gh2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Finale #3",
+          "RequiredTitle": "Jordan",
+          "RequiredArtist": "Buckethead",
+          "RequiredSourceHint": "gh2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "GH2 Ultimate Encore",
+          "RequiredTitle": "Free Bird",
+          "RequiredArtist": "Lynyrd Skynyrd",
+          "RequiredSourceHint": "gh2"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,169 @@
+{
+  "Version": 3,
+  "Id": "wager_circuit",
+  "Name": "Promoter Wager Circuit",
+  "Subtitle": "High-Stakes Double-or-Nothing Contracts (No Safety Net + Rowdy Crowd)",
+  "Description": "Escrow personal wallet cash against brutal star & accuracy gates to multiply payouts and earn Forge Tokens.",
+  "Category": "Wager",
+  "BandFormat": "Full Band",
+  "Tags": [
+    "wager",
+    "high_stakes",
+    "hardcore"
+  ],
+  "DifficultyProgression": "Era 1 -> Era 3",
+  "CompletionBonusCash": 0,
+  "CompletionBonusFans": 0,
+  "CompletionForgeTokens": 0,
+  "UnlockShopTag": "wager_circuit",
+  "IsWager": true,
+  "Gigs": [
+    {
+      "Id": "wager_underground",
+      "CampaignId": "wager_circuit",
+      "CampaignName": "Promoter Wager Circuit",
+      "BandFormat": "Full Band",
+      "VenueId": "promoter_vault",
+      "VenueName": "Promoter Wager Circuit",
+      "RequiredEra": 1,
+      "Name": "Underground Double-or-Nothing",
+      "Description": "Risk $1,000 on 2 Rock Band anthems + your Player's Choice closer (4.0* avg, No Safety Net, Rowdy Crowd). Win $2,500 + 800 Fans + 1 Forge Token.",
+      "IsHeadliner": false,
+      "IsWager": true,
+      "WagerBuyIn": 1000,
+      "BonusCash": 2500,
+      "BonusFans": 800,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": [
+        "RowdyCrowd",
+        "NoSafetyNet",
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Wager Anthem",
+          "RequiredTitle": "Enter Sandman",
+          "RequiredArtist": "Metallica",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Wager Anthem",
+          "RequiredTitle": "Livin' on a Prayer",
+          "RequiredArtist": "Bon Jovi",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Closer (Your Pick)"
+        }
+      ]
+    },
+    {
+      "Id": "wager_label_showcase",
+      "CampaignId": "wager_circuit",
+      "CampaignName": "Promoter Wager Circuit",
+      "BandFormat": "Full Band",
+      "VenueId": "promoter_vault",
+      "VenueName": "Promoter Wager Circuit",
+      "RequiredEra": 2,
+      "Name": "High-Stakes Label Showcase",
+      "Description": "Risk $2,500 on Everlong, Bohemian Rhapsody, a Blind Audition, and your Closer (4.5* avg, No Safety Net, Rowdy Crowd). Win $6,000 + 2,000 Fans + 2 Forge Tokens.",
+      "IsHeadliner": true,
+      "IsWager": true,
+      "WagerBuyIn": 2500,
+      "BonusCash": 6000,
+      "BonusFans": 2000,
+      "ForgeTokenReward": 2,
+      "MinAverageStars": 4.5,
+      "Modifiers": [
+        "RowdyCrowd",
+        "NoSafetyNet",
+        "LabelScout"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Wager Track",
+          "RequiredTitle": "Everlong",
+          "RequiredArtist": "Foo Fighters",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Wager Track",
+          "RequiredTitle": "Bohemian Rhapsody",
+          "RequiredArtist": "Queen",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "BlindAudition",
+          "Label": "Blind Wager Track (Non-Stock)"
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Closer (Your Pick)"
+        }
+      ]
+    },
+    {
+      "Id": "wager_legends_gauntlet",
+      "CampaignId": "wager_circuit",
+      "CampaignName": "Promoter Wager Circuit",
+      "BandFormat": "Full Band",
+      "VenueId": "promoter_vault",
+      "VenueName": "Promoter Wager Circuit",
+      "RequiredEra": 3,
+      "Name": "Legend's Gauntlet Wager",
+      "Description": "Risk $5,000 on Rock Band's 4 hardest marathons + your finale (95% accuracy, No Safety Net, Rowdy Crowd). Win $12,500 + 5,000 Fans + 3 Forge Tokens.",
+      "IsHeadliner": true,
+      "IsWager": true,
+      "WagerBuyIn": 5000,
+      "BonusCash": 12500,
+      "BonusFans": 5000,
+      "ForgeTokenReward": 3,
+      "MinAveragePercent": 0.95,
+      "Modifiers": [
+        "AccuracyGate",
+        "RowdyCrowd",
+        "NoSafetyNet"
+      ],
+      "Slots": [
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB1 Boss Track",
+          "RequiredTitle": "Green Grass and High Tides",
+          "RequiredArtist": "The Outlaws",
+          "RequiredSourceHint": "rb1"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB2 Boss Track",
+          "RequiredTitle": "Painkiller",
+          "RequiredArtist": "Judas Priest",
+          "RequiredSourceHint": "rb2"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Boss Track #1",
+          "RequiredTitle": "Crazy Train",
+          "RequiredArtist": "Ozzy Osbourne",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "RequiredSong",
+          "Label": "RB3 Boss Track #2",
+          "RequiredTitle": "Free Bird",
+          "RequiredArtist": "Lynyrd Skynyrd",
+          "RequiredSourceHint": "rb3"
+        },
+        {
+          "Kind": "PlayerChoice",
+          "Label": "Final Gamble (Your Pick)"
+        }
+      ]
+    }
+  ]
+}
