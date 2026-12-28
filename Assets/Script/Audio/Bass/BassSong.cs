@@ -24,6 +24,7 @@ namespace YARG.Audio.BASS
         private readonly BassStemPipeline            _stemPipeline;
         private readonly HashSet<BassOneShotChannel> _oneShots     = new();
         private readonly HashSet<BassToneChannel>    _toneChannels = new();
+        private readonly int                         _transposeSemitones;
 
         private int _bufferLength;
 
@@ -45,10 +46,12 @@ namespace YARG.Audio.BASS
         private double _volume = 1;
 
         private BassSong(string name, BassAudioManager manager, float speed, double volume,
-            BassStemPipeline stemPipeline, bool clampStemVolume, OutputChannel? outputChannel)
+            BassStemPipeline stemPipeline, bool clampStemVolume, OutputChannel? outputChannel,
+            int transposeSemitones)
             : base(name, manager, clampStemVolume)
         {
             _stemPipeline = stemPipeline;
+            _transposeSemitones = transposeSemitones;
 
             SetOutputChannel_Internal(outputChannel);
             SetVolume_Internal(volume);
@@ -59,17 +62,25 @@ namespace YARG.Audio.BASS
         private bool IsOutputPlaying => _connection?.IsPlaying == true;
 
         internal static BassSong? Create(string name, BassAudioManager manager, float speed, double volume,
-            bool clampStemVolume, bool normalize, OutputChannel? outputChannel)
+            bool clampStemVolume, bool normalize, OutputChannel? outputChannel, int transposeSemitones = 0)
         {
+            int clampedTranspose = Math.Clamp(transposeSemitones, -12, 12);
             bool enableNormalization = normalize && SettingsManager.Settings.EnableNormalization.Value;
             var stemPipeline = BassStemPipeline.Create(44100, 2, BassFlags.Float | BassFlags.Decode,
-                withWhammyFx: GlobalAudioHandler.UseWhammyFx, withCompressor: true, withNormalization: enableNormalization);
+                withWhammyFx: GlobalAudioHandler.UseWhammyFx, withCompressor: true, withNormalization: enableNormalization,
+                transposeSemitones: clampedTranspose);
             if (stemPipeline == null)
             {
                 return null;
             }
 
-            return new BassSong(name, manager, speed, volume, stemPipeline, clampStemVolume, outputChannel);
+            if (clampedTranspose != 0)
+            {
+                YargLogger.LogFormatInfo("BassSong: runtime pitch shift enabled ({0:+0;-0} semitones; drums/crowd unshifted)",
+                    clampedTranspose);
+            }
+
+            return new BassSong(name, manager, speed, volume, stemPipeline, clampStemVolume, outputChannel, clampedTranspose);
         }
 
         internal event Action<BassSong>? Disposing;
@@ -352,8 +363,11 @@ namespace YARG.Audio.BASS
         private void CreateChannel(SongStem stem, int sourceHandle, StreamHandle streamHandles,
             StreamHandle reverbHandles)
         {
+            float basePitchRatio = (_transposeSemitones != 0 && AudioHelpers.IsPitchedStem(stem))
+                ? MathF.Pow(2f, _transposeSemitones / 12f)
+                : 1f;
             var channel = new BassStemChannel(_manager, stem, _clampStemVolume, sourceHandle, streamHandles,
-                reverbHandles);
+                reverbHandles, basePitchRatio);
 
             double length = BassHelpers.GetLengthInSeconds(streamHandles.Stream);
             if (length > _length)

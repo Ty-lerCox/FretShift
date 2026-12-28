@@ -155,7 +155,10 @@ namespace YARG.Settings
                 nameof(Settings.RealGuitarInput),
                 new ButtonRowMetadata(nameof(Settings.RescanRealGuitarInputs)),
                 nameof(Settings.RealGuitarExclusive),
+                nameof(Settings.RealGuitarWasapiChannel),
                 nameof(Settings.RealGuitarHearGuitar),
+                nameof(Settings.RealGuitarAutoMonitorTransposed),
+                nameof(Settings.RealGuitarKeepStandardTuning),
                 nameof(Settings.RealGuitarVolume),
                 nameof(Settings.RealGuitarMissVolume),
 

@@ -30,6 +30,7 @@ using YARG.Replays;
 using YARG.Scores;
 using YARG.Settings;
 using YARG.Settings.Types;
+using YARG.Song;
 using YARG.Venue.Characters;
 using YARG.Venue.VenueCamera;
 
@@ -107,6 +108,12 @@ namespace YARG.Gameplay
 
         public SongEntry Song  { get; private set; }
         public SongChart    Chart { get; private set; }
+
+        /// <summary>
+        /// Active runtime song key shift in semitones (-6..+6), resolved from per-song saved override
+        /// or realguitar.json defaultTranspose (always 0 during replays).
+        /// </summary>
+        public int SongTransposeSemitones { get; private set; }
 
         // For clarity, try to avoid using these properties inside GameManager itself
         // These are just to expose properties from the song runner to the outside
@@ -222,6 +229,13 @@ namespace YARG.Gameplay
             ReplayInfo = GlobalVariables.State.CurrentReplay;
             IsPractice = GlobalVariables.State.IsPractice && ReplayInfo == null;
             _bandComboType = SettingsManager.Settings.BandComboTypeSetting.Value;
+            SongTransposeSemitones = ReplayInfo != null
+                ? 0
+                : SongTransposeContainer.GetTransposeSemitones(Song);
+            if (SongTransposeSemitones != 0)
+            {
+                YargLogger.LogFormatInfo("Runtime song key shift active: {0:+0;-0} semitones", SongTransposeSemitones);
+            }
 
             Navigator.Instance.PopAllSchemes();
             GameStateFetcher.SetSongEntry(Song);

@@ -14,18 +14,21 @@ namespace YARG.Audio.BASS
         private          StreamHandle               _streamHandles;
         private          StreamHandle               _reverbHandles;
         private          IBassReverbDsp              _reverbDsp;
+        private readonly float                      _basePitchRatio;
         private          float                      _pitchRatio = 1f;
 
         private          double _volume;
         private          bool   _isReverbing;
         private readonly long   _length;
 
-        internal BassStemChannel(AudioManager manager, SongStem stem, bool clampStemVolume, int sourceStream, in StreamHandle streamHandles, in StreamHandle reverbHandles)
+        internal BassStemChannel(AudioManager manager, SongStem stem, bool clampStemVolume, int sourceStream, in StreamHandle streamHandles, in StreamHandle reverbHandles, float basePitchRatio = 1f)
             : base(manager, stem, clampStemVolume)
         {
             _sourceHandle = sourceStream;
             _streamHandles = streamHandles;
             _reverbHandles = reverbHandles;
+            _basePitchRatio = basePitchRatio > 0f ? basePitchRatio : 1f;
+            _pitchRatio = _basePitchRatio;
 
             _length = Bass.ChannelGetLength(_streamHandles.Stream);
             if (_length < 0)
@@ -49,8 +52,9 @@ namespace YARG.Audio.BASS
                 return;
             }
 
-            // Calculate shift
-            _pitchRatio = Mathf.Pow(2, -(GlobalAudioHandler.WhammyPitchShiftAmount * percent) / 12);
+            // Calculate shift relative to the song's base transpose pitch ratio
+            float whammyRatio = Mathf.Pow(2, -(GlobalAudioHandler.WhammyPitchShiftAmount * percent) / 12);
+            _pitchRatio = _basePitchRatio * whammyRatio;
             if (!_streamHandles.PitchShift.SetRatio(_pitchRatio))
             {
                 YargLogger.LogError("Failed to set pitch on stream!");

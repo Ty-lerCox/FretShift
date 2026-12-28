@@ -42,11 +42,13 @@ namespace YARG.Audio.BASS
         private readonly List<StemData>  _stemDatas = new();
         private readonly BassTempoStream _tempoStream;
         private readonly bool            _whammyFxEnabled;
+        private readonly int             _transposeSemitones;
+        private readonly float           _transposePitchRatio;
         private          bool            _disposed;
         private          bool            _normalizationEnabled;
 
         private BassStemPipeline(BassMixer mixer, BassTempoStream tempoStream,
-            BassNormalizer? normalizer, BassGainDsp? gainDsp, bool whammyFxEnabled)
+            BassNormalizer? normalizer, BassGainDsp? gainDsp, bool whammyFxEnabled, int transposeSemitones)
         {
             _mixer = mixer;
             _tempoStream = tempoStream;
@@ -54,6 +56,8 @@ namespace YARG.Audio.BASS
             _gainDsp = gainDsp;
             _normalizationEnabled = normalizer != null;
             _whammyFxEnabled = whammyFxEnabled;
+            _transposeSemitones = transposeSemitones;
+            _transposePitchRatio = transposeSemitones != 0 ? MathF.Pow(2f, transposeSemitones / 12f) : 1f;
         }
 
         public int OutputHandle => _tempoStream.Handle;
@@ -61,7 +65,8 @@ namespace YARG.Audio.BASS
         internal double CommandDelay => _tempoStream.CommandDelay;
 
         public static BassStemPipeline? Create(int sampleRate, int channelCount, BassFlags flags,
-            bool withWhammyFx, bool withCompressor = true, bool withNormalization = false, int processingThreads = 0)
+            bool withWhammyFx, bool withCompressor = true, bool withNormalization = false, int processingThreads = 0,
+            int transposeSemitones = 0)
         {
             var mixer = BassMixer.Create(sampleRate, channelCount, flags, processingThreads);
             if (mixer == null)
@@ -106,7 +111,7 @@ namespace YARG.Audio.BASS
                 }
             }
 
-            return new BassStemPipeline(mixer, tempoStream, normalizer, gainDsp, withWhammyFx);
+            return new BassStemPipeline(mixer, tempoStream, normalizer, gainDsp, withWhammyFx, transposeSemitones);
         }
 
         public bool AddStems(Stream stream, IEnumerable<StemMixer.StemInfo> stemInfos,
@@ -267,12 +272,14 @@ namespace YARG.Audio.BASS
                 }
 
                 var (streamHandle, reverbHandle) = handles.Value;
-                double whammyLatencySeconds = _whammyFxEnabled && AudioHelpers.PitchBendAllowedStems.Contains(stem)
-                    ? AttachPitchShift(streamHandle, reverbHandle)
+                bool needsTranspose = _transposeSemitones != 0 && AudioHelpers.IsPitchedStem(stem);
+                bool needsWhammy = _whammyFxEnabled && AudioHelpers.PitchBendAllowedStems.Contains(stem);
+                double pitchShiftLatencySeconds = (needsTranspose || needsWhammy)
+                    ? AttachPitchShift(streamHandle, reverbHandle, needsTranspose ? _transposePitchRatio : 1f)
                     : 0;
 
                 float[,]? volumeMatrix = BassHelpers.BuildVolumeMatrix(group, indices.Length);
-                stemDatas.Add(new StemData(stem, source, volumeMatrix, streamHandle, reverbHandle, whammyLatencySeconds));
+                stemDatas.Add(new StemData(stem, source, volumeMatrix, streamHandle, reverbHandle, pitchShiftLatencySeconds));
             }
 
             if (stemDatas.Count > 0)
@@ -284,16 +291,22 @@ namespace YARG.Audio.BASS
             return false;
         }
 
-        private static double AttachPitchShift(StreamHandle streamHandle, StreamHandle reverbHandle)
+        private static double AttachPitchShift(StreamHandle streamHandle, StreamHandle reverbHandle, float initialRatio = 1f)
         {
             var streamShift = BassPitchShiftDsp.Attach(streamHandle.Stream);
             var reverbShift = streamShift != null ? BassPitchShiftDsp.Attach(reverbHandle.Stream) : null;
             if (streamShift == null || reverbShift == null)
             {
-                YargLogger.LogError("Failed to set up whammy pitch shift. Whammy will not bend this stem.");
+                YargLogger.LogError("Failed to set up pitch shift DSP. Pitch shifting will not apply to this stem.");
                 streamShift?.Dispose();
                 reverbShift?.Dispose();
                 return 0;
+            }
+
+            if (MathF.Abs(initialRatio - 1f) > 1e-6f)
+            {
+                streamShift.SetRatio(initialRatio);
+                reverbShift.SetRatio(initialRatio);
             }
 
             streamHandle.PitchShift = streamShift;

@@ -358,6 +358,11 @@ namespace YARG.Gameplay
                     {
                         Chart.ApplyCensorship();
                     }
+                    if (SongTransposeSemitones != 0)
+                    {
+                        Chart.ApplyVocalTranspose(SongTransposeSemitones);
+                        YargLogger.LogFormatInfo("Applied runtime vocal pitch shift: {0:+0;-0} semitones", SongTransposeSemitones);
+                    }
                     GenerateVenueTrack();
                     GenerateLipsyncTrack();
                 }

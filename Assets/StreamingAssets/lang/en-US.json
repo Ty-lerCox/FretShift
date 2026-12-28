@@ -345,6 +345,7 @@
             "Instrument": "Instrument",
             "Difficulty": "Difficulty",
             "Harmony": "Harmony",
+            "KeyShift": "Key Shift",
             "Adjustments": "Adjustments",
             "Modifiers": "Modifiers",
             "Accessibility": "Accessibility",
@@ -2667,6 +2668,24 @@
             "RealGuitarHearGuitar": {
                 "Name": "Hear My Guitar",
                 "Description": "Plays your guitar through the same speakers as YARG while you play Real Guitar. Off: the cable is only used to check your notes, and you hear just the song. Applies from the next song."
+            },
+            "RealGuitarAutoMonitorTransposed": {
+                "Name": "Auto-Hear Guitar When Shifted",
+                "Description": "Automatically plays your pitch-shifted guitar through the speakers whenever Key Shift or Virtual Standard E Tuning shifts your guitar pitch, even if Hear My Guitar is off."
+            },
+            "RealGuitarKeepStandardTuning": {
+                "Name": "Keep Standard E Tuning (Virtual Drop)",
+                "Description": "For uniformly detuned songs (such as D-Standard or Eb-Standard), keep your electric guitar tuned to Standard E and automatically pitch-shift your guitar monitor instead of retuning."
+            },
+            "RealGuitarWasapiChannel": {
+                "Name": "Guitar Windows Input Channel",
+                "Description": "Channel to read from multi-channel Windows (WASAPI) interfaces such as Focusrite Scarlett Solo (Input 2). ASIO inputs pick their exact channel in Guitar Input.",
+                "Dropdown": {
+                    "Auto": "Auto (Active / Sum)",
+                    "Channel1": "Channel 1 (Left)",
+                    "Channel2": "Channel 2 (Right)",
+                    "MonoSum": "Mono Sum (All Channels)"
+                }
             },
             "RealGuitarClearChords": {
                 "Name": "Clear Chords",

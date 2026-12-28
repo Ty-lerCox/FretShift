@@ -34,6 +34,14 @@ using Object = UnityEngine.Object;
 
 namespace YARG.Settings
 {
+    public enum RealGuitarWasapiChannelMode
+    {
+        Auto,
+        Channel1,
+        Channel2,
+        MonoSum,
+    }
+
     public enum SongLengthLabelMode
     {
         RangeLabels,
@@ -573,8 +581,18 @@ namespace YARG.Settings
             /// <summary>Real Guitar opens the guitar cable exclusively (exclusive mode)</summary>
             public ToggleSetting RealGuitarExclusive { get; } = new(true);
 
+            /// <summary>Which channel to read from multi-channel Windows (WASAPI) interfaces (e.g. Scarlett Solo Input 2)</summary>
+            public DropdownSetting<RealGuitarWasapiChannelMode> RealGuitarWasapiChannel { get; } =
+                new(RealGuitarWasapiChannelMode.Auto);
+
             /// <summary>Real Guitar plays your guitar back through the speakers (off: you only hear the song)</summary>
             public ToggleSetting RealGuitarHearGuitar { get; } = new(false);
+
+            /// <summary>Automatically play your pitch-shifted guitar through speakers when runtime transpose shifts your guitar</summary>
+            public ToggleSetting RealGuitarAutoMonitorTransposed { get; } = new(true);
+
+            /// <summary>Keep Standard E tuning for uniformly detuned songs (e.g. D-Standard) and pitch-shift guitar monitoring instead</summary>
+            public ToggleSetting RealGuitarKeepStandardTuning { get; } = new(true);
 
             /// <summary>How loud you hear your own guitar in Real Guitar</summary>
             public VolumeSetting RealGuitarVolume { get; } = new(0.8f);

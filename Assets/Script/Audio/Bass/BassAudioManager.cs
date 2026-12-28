@@ -113,6 +113,10 @@ namespace YARG.Audio.BASS
 
         protected override StemMixer? CreateMixer(string name, float speed, double mixerVolume, bool clampStemVolume,
             bool normalize)
+            => CreateMixer(name, speed, mixerVolume, clampStemVolume, normalize, transposeSemitones: 0);
+
+        protected override StemMixer? CreateMixer(string name, float speed, double mixerVolume, bool clampStemVolume,
+            bool normalize, int transposeSemitones)
         {
             if (GlobalAudioHandler.LogMixerStatus)
             {
@@ -120,7 +124,8 @@ namespace YARG.Audio.BASS
             }
 
             var song = BassSong.Create(name, this, speed, mixerVolume, clampStemVolume, normalize,
-                CreateOutputChannel(SettingsManager.Settings?.OutputChannelDefault.Value ?? 0));
+                CreateOutputChannel(SettingsManager.Settings?.OutputChannelDefault.Value ?? 0),
+                transposeSemitones);
             if (song == null)
             {
                 return null;

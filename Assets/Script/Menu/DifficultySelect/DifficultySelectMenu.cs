@@ -7,6 +7,7 @@ using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
 using YARG.Core;
+using YARG.Core.Chart.RealGuitar;
 using YARG.Core.Extensions;
 using YARG.Core.Game;
 using YARG.Core.Input;
@@ -22,6 +23,7 @@ using YARG.Menu.Filters;
 using YARG.Menu.MusicLibrary;
 using YARG.Player;
 using YARG.Playlists;
+using YARG.Settings;
 using YARG.Song;
 
 namespace YARG.Menu.DifficultySelect
@@ -38,6 +40,7 @@ namespace YARG.Menu.DifficultySelect
             Main,
             Instrument,
             Difficulty,
+            KeyShift,
             Adjustments,
             Modifiers,
             OpenLane,
@@ -298,6 +301,9 @@ namespace YARG.Menu.DifficultySelect
                 case State.Difficulty:
                     CreateDifficultyMenu();
                     break;
+                case State.KeyShift:
+                    CreateKeyShiftMenu();
+                    break;
                 case State.Adjustments:
                     CreateAdjustmentsMenu();
                     break;
@@ -490,6 +496,25 @@ namespace YARG.Menu.DifficultySelect
                     });
                 }
 
+                // Per-song runtime key shift (-6..+6 semitones), saved in song_transpose.json
+                var currentSong = GlobalVariables.State.CurrentSong;
+                if (currentSong != null)
+                {
+                    int currentShift = SongTransposeContainer.GetTransposeSemitones(currentSong);
+                    string keyShiftBody = FormatKeyShiftLabel(currentSong, player.Profile.CurrentInstrument, currentShift, includeDefaultTag: false);
+                    var keyShiftItem = CreateItem(LocalizeHeader("KeyShift"),
+                        keyShiftBody,
+                        _lastMenuState == State.KeyShift, () =>
+                    {
+                        _menuState = State.KeyShift;
+                        UpdateForPlayer();
+                    });
+                    if (keyShiftBody.Length > 18)
+                    {
+                        keyShiftItem.UseSmallBodyText();
+                    }
+                }
+
                 // Only allow vocal modifiers to be selected once (so they don't conflict)
                 if (player.Profile.GameMode != GameMode.Vocals ||
                     _vocalModifierSelectIndex == -1 ||
@@ -640,6 +665,102 @@ namespace YARG.Menu.DifficultySelect
                     UpdateForPlayer();
                 });
             }
+        }
+
+        private void CreateKeyShiftMenu()
+        {
+            var song = GlobalVariables.State.CurrentSong;
+            if (song == null)
+            {
+                _menuState = State.Main;
+                UpdateForPlayer();
+                return;
+            }
+
+            var instrument = CurrentPlayer.Profile.CurrentInstrument;
+            int activeShift = SongTransposeContainer.GetTransposeSemitones(song);
+            var (origCapo, uniformTuning, hasArrangement) = TryGetRealGuitarMeta(song, instrument);
+            bool keepStd = SettingsManager.Settings?.RealGuitarKeepStandardTuning?.Value ?? true;
+
+            for (int shift = SongTransposeContainer.MAX_SEMITONES; shift >= SongTransposeContainer.MIN_SEMITONES; shift--)
+            {
+                int capture = shift;
+                bool selected = shift == activeShift;
+                string label = FormatKeyShiftOption(song, shift, origCapo, uniformTuning, hasArrangement, keepStd);
+                CreateItem(label, selected, () =>
+                {
+                    SongTransposeContainer.SetTransposeSemitones(song.Hash.ToString(), capture, song.RealGuitarDefaultTranspose);
+                    _menuState = State.Main;
+                    UpdateForPlayer();
+                });
+            }
+        }
+
+        private static (int OrigCapo, int UniformTuning, bool Found) TryGetRealGuitarMeta(SongEntry song, Instrument instrument)
+        {
+            if (instrument is not (Instrument.ProGuitar_22Fret or Instrument.ProGuitar_17Fret or Instrument.ProBass_22Fret))
+            {
+                return (0, 0, false);
+            }
+
+            var link = song.TryLoadRealGuitarLink();
+            if (link == null || !RealGuitarArrangementFile.IsArrangementFile(link.SourcePath))
+            {
+                return (0, 0, false);
+            }
+
+            try
+            {
+                var arrangements = RealGuitarArrangementFile.Load(link.SourcePath);
+                string arrName = instrument switch
+                {
+                    Instrument.ProGuitar_22Fret => link.Guitar,
+                    Instrument.ProGuitar_17Fret => link.Rhythm,
+                    Instrument.ProBass_22Fret   => link.Bass,
+                    _ => null,
+                };
+                var arr = RealGuitarLink.FindArrangement(arrangements, arrName);
+                if (arr == null)
+                {
+                    return (0, 0, false);
+                }
+
+                int uniformTuning = RealGuitarTranspose.GetUniformTuningOffset(arr.TuningOffsets, arr.StringCount);
+                return (arr.Capo, uniformTuning, true);
+            }
+            catch
+            {
+                return (0, 0, false);
+            }
+        }
+
+        private static string FormatKeyShiftLabel(SongEntry song, Instrument instrument, int shift, bool includeDefaultTag)
+        {
+            var (origCapo, uniformTuning, hasArrangement) = TryGetRealGuitarMeta(song, instrument);
+            bool keepStd = SettingsManager.Settings?.RealGuitarKeepStandardTuning?.Value ?? true;
+            return FormatKeyShiftOption(song, shift, origCapo, uniformTuning, hasArrangement, keepStd, includeDefaultTag);
+        }
+
+        private static string FormatKeyShiftOption(SongEntry song, int shift, int origCapo, int uniformTuning,
+            bool hasArrangement, bool keepStd, bool includeDefaultTag = true)
+        {
+            string baseText = SongTransposeContainer.FormatSemitones(shift);
+            if (includeDefaultTag && song.RealGuitarDefaultTranspose.HasValue &&
+                song.RealGuitarDefaultTranspose.Value == shift && shift != 0)
+            {
+                baseText += " [Song Default]";
+            }
+
+            if (hasArrangement)
+            {
+                var plan = RealGuitarTranspose.Compute(origCapo, uniformTuning, shift, keepStd);
+                if (plan.HasAnyChange || origCapo > 0)
+                {
+                    baseText += $" ({plan.FormatHint()})";
+                }
+            }
+
+            return baseText;
         }
 
         // Intermediate menu grouping the Modifiers and Accessibility sub-menus,

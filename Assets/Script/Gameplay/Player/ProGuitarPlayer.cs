@@ -162,6 +162,10 @@ namespace YARG.Gameplay.Player
                 _stem = SongStem.Rhythm;
             }
 
+            // Resolve the linked Real Guitar arrangement and Smart Capo Subtraction plan BEFORE
+            // base.Initialize() calls GetNotes(chart), so highway fret numbers and detection agree.
+            ResolveArrangementAndTranspose(chart);
+
             // Must happen before base.Initialize, which themes the pool's note prefab
             PrepareNotePrefab();
 
@@ -200,7 +204,34 @@ namespace YARG.Gameplay.Player
         private double _latencyMax;
         private int _latencyCount;
         private RealGuitarArrangement _arrangement;
+        private RealGuitarTransposePlan _transposePlan;
         private readonly List<ExpectedChord> _expected = new();
+
+        private void ResolveArrangementAndTranspose(SongChart chart)
+        {
+            var linked = chart.RealGuitar;
+            _arrangement = Player.Profile.CurrentInstrument switch
+            {
+                Instrument.ProGuitar_22Fret => linked?.Guitar,
+                Instrument.ProGuitar_17Fret => linked?.Rhythm,
+                Instrument.ProBass_22Fret => linked?.Bass,
+                _ => null,
+            };
+
+            bool keepStandard = SettingsManager.Settings?.RealGuitarKeepStandardTuning?.Value ?? true;
+            int songTranspose = GameManager != null ? GameManager.SongTransposeSemitones : 0;
+            _transposePlan = RealGuitarTranspose.ComputeForArrangement(_arrangement, songTranspose, keepStandard);
+
+            if (_transposePlan.HasAnyChange)
+            {
+                YargLogger.LogFormatInfo(
+                    "Real guitar transpose plan: song={0:+0;-0;0} st, origCapo={1}, effectiveCapo={2} (drop {3}), " +
+                    "uniformTuning={4:+0;-0;0}, virtualStd={5}, monitorShift={6:+0;-0;0} st",
+                    _transposePlan.SongTranspose, _transposePlan.OriginalCapo, _transposePlan.EffectiveCapo,
+                    _transposePlan.CapoDrop, _transposePlan.UniformTuningOffset,
+                    _transposePlan.VirtualStandardTuning, _transposePlan.GuitarMonitorShift);
+            }
+        }
 
         /// <summary>
         /// Starts listening to the player's guitar if their profile has an audio input (a "microphone")
@@ -217,21 +248,13 @@ namespace YARG.Gameplay.Player
                 return;
             }
 
-            var linked = chart.RealGuitar;
-            _arrangement = Player.Profile.CurrentInstrument switch
-            {
-                Instrument.ProGuitar_22Fret => linked?.Guitar,
-                Instrument.ProGuitar_17Fret => linked?.Rhythm,
-                Instrument.ProBass_22Fret => linked?.Bass,
-                _ => null,
-            };
-
             try
             {
                 // The guitar cable itself, opened directly (not through the profile's microphones)
                 bool exclusive = SettingsManager.Settings.RealGuitarExclusive.Value;
-                _listener = new RealGuitarListener(exclusive);
-                YargLogger.LogFormatInfo("Real guitar: opening the guitar cable ({0})", exclusive ? "exclusive" : "shared");
+                _listener = new RealGuitarListener(exclusive, _transposePlan.GuitarMonitorShift);
+                YargLogger.LogFormatInfo("Real guitar: opening the guitar cable ({0}, monitor shift {1:+0;-0;0} st)",
+                    exclusive ? "exclusive" : "shared", _transposePlan.GuitarMonitorShift);
             }
             catch (Exception exception)
             {
@@ -257,13 +280,13 @@ namespace YARG.Gameplay.Player
             for (int s = 0; s < count; s++)
             {
                 targets[s] = _arrangement != null
-                    ? _arrangement.GetOpenStringMidi(s) + _arrangement.CentOffset / 100.0
+                    ? _arrangement.GetOpenStringMidi(s) + _transposePlan.DetectorTuningDelta + _arrangement.CentOffset / 100.0
                     : (IsBassPart ? StandardBassMidi : StandardGuitarMidi)[s];
             }
             return targets;
         }
 
-        /// <summary>"E standard", "Drop D" and so on.</summary>
+        /// <summary>"E standard", "Drop D" and so on, including Smart Capo / Key Shift details.</summary>
         public string TuningName
         {
             get
@@ -279,9 +302,19 @@ namespace YARG.Gameplay.Player
                 {
                     name += $" ({_arrangement.CentOffset:+0;-0} cents)";
                 }
-                if (_arrangement != null && _arrangement.Capo > 0)
+                if (_transposePlan.EffectiveCapo > 0)
                 {
-                    name += $", capo {_arrangement.Capo}";
+                    name += $", capo {_transposePlan.EffectiveCapo}";
+                }
+                else if (_transposePlan.CapoDrop > 0)
+                {
+                    name += ", capo OFF";
+                }
+                if (_transposePlan.SongTranspose != 0 || _transposePlan.GuitarMonitorShift != 0)
+                {
+                    string keyStr = _transposePlan.SongTranspose != 0 ? $"Key {_transposePlan.SongTranspose:+0;-0} st" : "Original Key";
+                    string monStr = _transposePlan.GuitarMonitorShift != 0 ? $", Monitor {_transposePlan.GuitarMonitorShift:+0;-0} st" : "";
+                    name += $" ({keyStr}{monStr})";
                 }
                 return name;
             }
@@ -349,7 +382,7 @@ namespace YARG.Gameplay.Player
             _reopening = System.Threading.Tasks.Task.Run(() =>
             {
                 old?.Dispose();
-                var listener = new RealGuitarListener(SettingsManager.Settings.RealGuitarExclusive.Value);
+                var listener = new RealGuitarListener(SettingsManager.Settings.RealGuitarExclusive.Value, _transposePlan.GuitarMonitorShift);
                 if (_destroyed)
                 {
                     listener.Dispose();
@@ -372,7 +405,13 @@ namespace YARG.Gameplay.Player
         {
             if (_arrangement != null)
             {
-                return _arrangement.GetMidiNote(stringIndex, fret) + _arrangement.CentOffset / 100.0;
+                // Note: highway frets already have Smart Capo Subtraction (-CapoDrop) applied in GetNotes(),
+                // so fret == 0 maps to EffectiveCapo and fret > 0 is the exact physical neck fret played!
+                int effectiveFret = fret == 0 ? _transposePlan.EffectiveCapo : fret;
+                return _arrangement.GetOpenStringMidi(stringIndex)
+                    + _transposePlan.DetectorTuningDelta
+                    + effectiveFret
+                    + _arrangement.CentOffset / 100.0;
             }
 
             var open = IsBassPart ? StandardBassMidi : StandardGuitarMidi;
@@ -771,7 +810,15 @@ namespace YARG.Gameplay.Player
         protected override InstrumentDifficulty<ProGuitarNote> GetNotes(SongChart chart)
         {
             var track = chart.GetProGuitarTrack(Player.Profile.CurrentInstrument).Clone();
-            return track.GetDifficulty(Player.Profile.CurrentDifficulty);
+            var diff = track.GetDifficulty(Player.Profile.CurrentDifficulty);
+            if (_transposePlan.CapoDrop > 0)
+            {
+                foreach (var chord in diff.Notes)
+                {
+                    chord.ApplyCapoDrop(_transposePlan.CapoDrop);
+                }
+            }
+            return diff;
         }
 
         protected override ProGuitarEngine CreateEngine()

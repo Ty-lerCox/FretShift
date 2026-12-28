@@ -100,7 +100,7 @@ namespace YARG.Gameplay
                 (!isReplay && SettingsManager.Settings.CensorMatureContent.Value);
 
             _stemStates.Clear();
-            _mixer = Song.LoadAudio(GlobalVariables.State.SongSpeed, DEFAULT_VOLUME, censorAudio);
+            _mixer = Song.LoadAudio(GlobalVariables.State.SongSpeed, DEFAULT_VOLUME, censorAudio, SongTransposeSemitones);
             if (_mixer == null)
             {
                 _loadState = LoadFailureState.Error;
