@@ -69,6 +69,12 @@ namespace YARG.Player
             {
                 IsRemote = true,
                 IsReplay = true,
+                EnginePreset = EnginePreset.Default,
+                ThemePreset = ThemePreset.Default,
+                ColorProfile = ColorProfile.Default,
+                CameraPreset = CameraPreset.Default,
+                HighwayPreset = HighwayPreset.Default,
+                RockMeterPreset = RockMeterPreset.Normal,
             };
             return p;
         }

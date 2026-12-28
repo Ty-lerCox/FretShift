@@ -166,12 +166,20 @@ namespace YARG.Online
             {
                 var (seatId, bp) = _localSeatBindings[i];
                 var profile = bp.Player.Profile;
+                string badgeTag = string.Empty;
+                if (!profile.IsBot && YARG.Accounts.AccountContainer.IsInitialized)
+                {
+                    var acc = YARG.Accounts.AccountContainer.GetActiveAccount(profile.Id);
+                    var badge = acc != null ? YARG.Accounts.AccountContainer.GetBadgeInfo(acc.EquippedBadgeId) : null;
+                    badgeTag = badge?.Tag ?? string.Empty;
+                }
+
                 localResults.Add(new FinalSeatScoreSummary
                 {
                     SeatId = seatId,
                     OwnerPeerId = myPeerId,
                     DisplayName = profile.Name,
-                    EquippedBadgeId = string.Empty,
+                    EquippedBadgeId = badgeTag,
                     GameMode = profile.GameMode,
                     Instrument = profile.CurrentInstrument,
                     Difficulty = profile.CurrentDifficulty,
@@ -198,10 +206,15 @@ namespace YARG.Online
             }
         }
 
-        public List<PlayerScoreCard> BuildRemoteScoreCards()
+        public void BeginWaitingForOutcome()
+        {
+            _hud?.SetBarrierStatus("Syncing final band results...");
+        }
+
+        public List<PlayerScoreCard> BuildRemoteScoreCards(SongOutcomePacket? explicitOutcome = null)
         {
             var cards = new List<PlayerScoreCard>();
-            var outcome = OnlineSessionManager.LastSongOutcome;
+            var outcome = explicitOutcome ?? (OnlineSessionManager.TryGetOutcomeForActiveRun(out var active) ? active : null);
             if (outcome == null) return cards;
 
             int myPeerId = OnlineSessionManager.IsHost
@@ -212,26 +225,24 @@ namespace YARG.Online
             {
                 if (seat.OwnerPeerId == myPeerId) continue;
 
+                var stats = YARG.Core.Networking.Sync.OnlineRemoteStatsFactory.CreateStatsForSeat(seat);
+                if (stats == null)
+                {
+                    YargLogger.LogFormatWarning("[Online/ScoreScreen] Skipping unsupported remote seat mode {0} for {1}",
+                        seat.GameMode, seat.DisplayName);
+                    continue;
+                }
+
                 var profile = new YARG.Core.Game.YargProfile
                 {
                     Name = string.IsNullOrEmpty(seat.EquippedBadgeId)
-                        ? $"{seat.DisplayName} [ONLINE]"
+                        ? seat.DisplayName
                         : $"{seat.DisplayName} [{seat.EquippedBadgeId}]",
                     GameMode = seat.GameMode,
                     CurrentInstrument = seat.Instrument,
                     CurrentDifficulty = seat.Difficulty,
                 };
                 var remotePlayer = YargPlayer.CreateRemotePlaceholder(profile);
-                var stats = new YARG.Core.Engine.Guitar.GuitarStats
-                {
-                    CommittedScore = seat.PersonalScore,
-                    BandBonusScore = seat.BandBonusScore,
-                    NotesHit = seat.NotesHit,
-                    TotalNotes = seat.TotalNotes,
-                    MaxCombo = seat.MaxCombo,
-                    Stars = seat.Stars,
-                    StarPowerRevives = seat.StarPowerRevives,
-                };
                 cards.Add(new PlayerScoreCard
                 {
                     IsHighScore = false,
@@ -459,7 +470,6 @@ namespace YARG.Online
                 OnlineSessionManager.Host.OnTelemetryUpdated += OnBandTelemetryReceived;
                 OnlineSessionManager.Host.OnCriticalEvent += OnCriticalEventReceived;
                 OnlineSessionManager.Host.OnPauseStateChanged += OnPauseStateReceived;
-                OnlineSessionManager.Host.OnAllPeersSongCompleted += OnHostAllPeersCompleted;
             }
 
             if (OnlineSessionManager.Client != null)
@@ -479,7 +489,6 @@ namespace YARG.Online
                 OnlineSessionManager.Host.OnTelemetryUpdated -= OnBandTelemetryReceived;
                 OnlineSessionManager.Host.OnCriticalEvent -= OnCriticalEventReceived;
                 OnlineSessionManager.Host.OnPauseStateChanged -= OnPauseStateReceived;
-                OnlineSessionManager.Host.OnAllPeersSongCompleted -= OnHostAllPeersCompleted;
             }
 
             if (OnlineSessionManager.Client != null)
@@ -582,11 +591,6 @@ namespace YARG.Online
                     GlobalVariables.Instance.LoadScene(SceneIndex.Menu);
                     break;
             }
-        }
-
-        private void OnHostAllPeersCompleted(SongOutcomePacket outcome)
-        {
-            OnlineSessionManager.SettleSongOutcomeLocally(outcome, _gameManager.SongSpeed);
         }
 
         private static long GetLocalMonoMs()

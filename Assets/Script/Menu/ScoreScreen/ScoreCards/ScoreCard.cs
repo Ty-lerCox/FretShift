@@ -167,6 +167,19 @@ namespace YARG.Menu.ScoreScreen
                 _colorizer.SetCardColor(ScoreCardColorizer.ScoreCardColor.Gray);
                 ShowTag("Bot");
             }
+            else if (Player.IsRemote)
+            {
+                if (Stats.IsFullCombo)
+                {
+                    _colorizer.SetCardColor(ScoreCardColorizer.ScoreCardColor.Gold);
+                    ShowTag("Online FC");
+                }
+                else
+                {
+                    _colorizer.SetCardColor(ScoreCardColorizer.ScoreCardColor.Blue);
+                    ShowTag("Online");
+                }
+            }
             else if (IsReplay)
             {
                 if (Stats.IsFullCombo)

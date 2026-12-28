@@ -53,6 +53,7 @@ namespace YARG.Online
         private static string _guestWagerEscrowGigId = string.Empty;
         private static string _guestWagerEscrowGigName = string.Empty;
         private static long _guestWagerEscrowAmount;
+        private static Guid _lastSettledRunId;
 
         // CLI self-test state (dormant unless -online-auto-host or -online-auto-join passed)
         private static bool _selfTestActive;
@@ -268,6 +269,9 @@ namespace YARG.Online
             Role = OnlineSessionRole.Offline;
             _localSeatIdToAccountId.Clear();
             ClearGuestWagerEscrowState();
+            LastSongOutcome = null;
+            LastTourGigResult = null;
+            _lastSettledRunId = Guid.Empty;
             LastStatusMessage = "Offline";
             if (!silent)
             {
@@ -448,6 +452,24 @@ namespace YARG.Online
             _host!.UpdateSongSettings(songSpeed, (sbyte) Math.Clamp(transposeSemitones, -6, 6), noFailMode);
         }
 
+        public static bool TryGetOutcomeForActiveRun(out SongOutcomePacket? outcome)
+        {
+            outcome = LastSongOutcome;
+            if (outcome == null)
+            {
+                return false;
+            }
+
+            var runCmd = ActiveRunCommand;
+            if (runCmd != null && outcome.RunId != runCmd.RunId)
+            {
+                outcome = null;
+                return false;
+            }
+
+            return true;
+        }
+
         public static bool TryHostLaunchGameplay(SongEntry song, float songSpeed, int transposeSemitones, out string error)
         {
             error = string.Empty;
@@ -476,6 +498,8 @@ namespace YARG.Online
                 vocalMode = (byte) firstVox.Profile.PartyVocalsChartPreference;
             }
 
+            LastSongOutcome = null;
+            _lastSettledRunId = Guid.Empty;
             RefreshLocalSeatAccountMapping();
             _host.BeginLoadingSong(forceFail, rowdy, vocalMode, gigId, setlistCompleted);
             return true;
@@ -570,6 +594,12 @@ namespace YARG.Online
         public static void SettleSongOutcomeLocally(SongOutcomePacket outcome, float songSpeed)
         {
             LastSongOutcome = outcome;
+            if (outcome.RunId != Guid.Empty && outcome.RunId == _lastSettledRunId)
+            {
+                return;
+            }
+            _lastSettledRunId = outcome.RunId;
+
             var db = AccountContainer.Database;
             if (db == null || !AccountContainer.IsInitialized || songSpeed < 1.0f)
             {
@@ -577,6 +607,10 @@ namespace YARG.Online
             }
 
             RefreshLocalSeatAccountMapping();
+            var currentSong = GlobalVariables.State.CurrentSong;
+            string songTitle = currentSong?.Name.Original ?? outcome.SongName;
+            string songArtist = currentSong?.Artist.Original ?? string.Empty;
+
             if (IsHost)
             {
                 Guid bandId = AccountContainer.GetActiveBand()?.Id ?? Guid.Empty;
@@ -589,18 +623,24 @@ namespace YARG.Online
                     songSpeed,
                     out var bandResult);
 
-                if (TourSessionManager.HasActiveGig && GlobalVariables.State.CurrentSong != null)
+                string? tourSummary = null;
+                bool tourFailed = false;
+                string? activeGigName = TourSessionManager.ActiveSession?.Gig?.Name;
+                int gigSongIdx = TourSessionManager.ActiveSession != null ? TourSessionManager.ActiveSession.Outcomes.Count + 1 : 0;
+                int gigSongTot = TourSessionManager.ActiveSession?.Songs?.Count ?? 0;
+
+                if (TourSessionManager.HasActiveGig && currentSong != null)
                 {
                     float avgPct = outcome.AllSeatResults.Count > 0
                         ? (float) outcome.AllSeatResults.Average(s => Math.Clamp(s.Percent, 0f, 1f))
                         : 0f;
                     var hostAccounts = _localSeatIdToAccountId.Values.Where(id => id != Guid.Empty).Distinct();
-                    TourSessionManager.OnGameplaySongCompleted(
-                        GlobalVariables.State.CurrentSong,
+                    tourSummary = TourSessionManager.OnGameplaySongCompleted(
+                        currentSong,
                         outcome.BandStars,
                         avgPct,
                         hostAccounts,
-                        out _,
+                        out tourFailed,
                         suppressToasts: true);
 
                     if (!TourSessionManager.HasActiveGig && TourSessionManager.LastCompletedResult != null)
@@ -620,6 +660,32 @@ namespace YARG.Online
                     }
                 }
 
+                float gigAvgStars = 0f;
+                if (TourSessionManager.ActiveSession != null && TourSessionManager.ActiveSession.Outcomes.Count > 0)
+                {
+                    gigAvgStars = (float) TourSessionManager.ActiveSession.Outcomes.Average(o => o.BandStars);
+                }
+                else if (TourSessionManager.LastCompletedResult != null &&
+                         string.Equals(TourSessionManager.LastCompletedResult.GigName, activeGigName, StringComparison.OrdinalIgnoreCase))
+                {
+                    gigAvgStars = TourSessionManager.LastCompletedResult.AverageStars;
+                }
+
+                YARG.Menu.ScoreScreen.ScoreProgressionBanner.LastSnapshot = new YARG.Menu.ScoreScreen.SongProgressionSnapshot
+                {
+                    SongTitle = songTitle,
+                    SongArtist = songArtist,
+                    BandResult = bandResult,
+                    PlayerRewards = rewards ?? new List<AccountRunRewards>(),
+                    ActiveGigName = activeGigName,
+                    GigSongIndex = gigSongIdx,
+                    GigSongTotal = gigSongTot,
+                    GigAvgStars = gigAvgStars,
+                    TourCompletionSummary = tourSummary,
+                    TourFailed = tourFailed,
+                    RecordedAtUtc = DateTime.UtcNow,
+                };
+
                 RefreshHostBandSnapshot();
                 AccountContainer.NotifyAccountsChanged();
 
@@ -636,6 +702,26 @@ namespace YARG.Online
                     _localSeatIdToAccountId,
                     songSpeed);
                 AccountContainer.NotifyAccountsChanged();
+
+                var hostSnap = ActiveBandSnapshot;
+                YARG.Menu.ScoreScreen.ScoreProgressionBanner.LastSnapshot = new YARG.Menu.ScoreScreen.SongProgressionSnapshot
+                {
+                    SongTitle = songTitle,
+                    SongArtist = songArtist,
+                    BandResult = null,
+                    PlayerRewards = rewards ?? new List<AccountRunRewards>(),
+                    ActiveGigName = hostSnap != null && !string.IsNullOrEmpty(hostSnap.ActiveGigName)
+                        ? hostSnap.ActiveGigName
+                        : null,
+                    GigSongIndex = hostSnap != null && !string.IsNullOrEmpty(hostSnap.ActiveGigId)
+                        ? hostSnap.ActiveGigSongIndex + 1
+                        : 0,
+                    GigSongTotal = hostSnap?.ActiveGigTotalSongs ?? 0,
+                    TourCompletionSummary = hostSnap != null
+                        ? $"{hostSnap.BandName}: +{outcome.HostFansEarned:N0} Fans (Era {outcome.HostNewEra})"
+                        : null,
+                    RecordedAtUtc = DateTime.UtcNow,
+                };
 
                 long totalCash = rewards.Sum(r => r.TotalCurrencyEarned);
                 ToastManager.ToastSuccess($"Online Song Settled! Earned +${totalCash:N0} (Host Band +{outcome.HostFansEarned} Fans)");
@@ -670,6 +756,11 @@ namespace YARG.Online
                 _selfTestTelemetryPacketsReceived++;
                 if (pkt.AuthoritativeBandScore > _selfTestPeakBandScore)
                     _selfTestPeakBandScore = pkt.AuthoritativeBandScore;
+            };
+            host.OnAllPeersSongCompleted += outcome =>
+            {
+                float speed = ActiveRunCommand?.SongSpeed ?? GlobalVariables.State.SongSpeed;
+                SettleSongOutcomeLocally(outcome, speed);
             };
         }
 
@@ -764,6 +855,8 @@ namespace YARG.Online
             }
 
             var song = entries[0];
+            LastSongOutcome = null;
+            _lastSettledRunId = Guid.Empty;
             GlobalVariables.State.SetPlaybackSong(song);
             GlobalVariables.State.SongSpeed = cmd.SongSpeed;
             GlobalVariables.State.IsPractice = false;

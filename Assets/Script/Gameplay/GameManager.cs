@@ -96,6 +96,9 @@ namespace YARG.Gameplay
         private bool _censorshipEnabled;
         private SongRunner _songRunner;
         private float _appliedSongSpeed = float.NaN;
+        private bool _onlineEndSongWaiting;
+        private float _onlineEndSongDeadlineRealtime;
+        private ReplayInfo _pendingOnlineReplayInfo;
 
         /// <remarks>
         /// This is not initialized on awake, but rather, in
@@ -142,7 +145,7 @@ namespace YARG.Gameplay
         /// <inheritdoc cref="SongRunner.Paused"/>
         public bool Paused => _songRunner?.Paused ?? true;
 
-        public bool CanPause => !Paused && !PlayerHasFailed && !IsHudEditing &&
+        public bool CanPause => !Paused && !PlayerHasFailed && !IsHudEditing && !_onlineEndSongWaiting &&
             !DialogManager.Instance.IsDialogShowing &&
             (!IsPractice || PracticeManager.HasSelectedSection);
 
@@ -343,6 +346,12 @@ namespace YARG.Gameplay
 
         private void Update()
         {
+            if (_onlineEndSongWaiting)
+            {
+                TickOnlineEndSongWait();
+                return;
+            }
+
             var keyboard = Keyboard.current;
             if (keyboard != null)
             {
@@ -769,6 +778,47 @@ namespace YARG.Gameplay
 
             _onlineCoordinator?.OnLocalSongEnded();
 
+            if (YARG.Online.OnlineSessionManager.IsOnline && _onlineCoordinator != null)
+            {
+                if (YARG.Online.OnlineSessionManager.TryGetOutcomeForActiveRun(out var immediateOutcome) && immediateOutcome != null)
+                {
+                    CompleteEndSongTransition(replayInfo, immediateOutcome);
+                    return true;
+                }
+
+                // Wait non-blockingly for all connected peers' completion reports & Host SongOutcomePacket
+                // (4.8s > Host's 4.0s stalled-peer fallback deadline + WAN RTT).
+                _onlineEndSongWaiting = true;
+                _pendingOnlineReplayInfo = replayInfo;
+                _onlineEndSongDeadlineRealtime = Time.realtimeSinceStartup + 4.8f;
+                _onlineCoordinator.BeginWaitingForOutcome();
+                OverridePause();
+                return true;
+            }
+
+            CompleteEndSongTransition(replayInfo, null);
+            return true;
+        }
+
+        private void TickOnlineEndSongWait()
+        {
+            if (YARG.Online.OnlineSessionManager.TryGetOutcomeForActiveRun(out var outcome) && outcome != null)
+            {
+                _onlineEndSongWaiting = false;
+                CompleteEndSongTransition(_pendingOnlineReplayInfo, outcome);
+                return;
+            }
+
+            if (!YARG.Online.OnlineSessionManager.IsOnline || Time.realtimeSinceStartup >= _onlineEndSongDeadlineRealtime)
+            {
+                _onlineEndSongWaiting = false;
+                YargLogger.LogWarning("[Online] Proceeding to ScoreScreen without authoritative SongOutcomePacket (timeout or disconnect).");
+                CompleteEndSongTransition(_pendingOnlineReplayInfo, null);
+            }
+        }
+
+        private void CompleteEndSongTransition(ReplayInfo replayInfo, YARG.Core.Networking.Protocol.SongOutcomePacket outcome)
+        {
             var localScoreCards = _players.Select(player => new PlayerScoreCard
             {
                 IsHighScore = !player.Player.IsReplay && !player.Player.IsRemote && player.IsActive && player.Score > player.LastHighScore,
@@ -777,17 +827,17 @@ namespace YARG.Gameplay
                 IsReplay = player.Player.IsReplay
             }).ToList();
 
-            if (_onlineCoordinator != null)
+            if (_onlineCoordinator != null && outcome != null)
             {
-                localScoreCards.AddRange(_onlineCoordinator.BuildRemoteScoreCards());
+                localScoreCards.AddRange(_onlineCoordinator.BuildRemoteScoreCards(outcome));
             }
 
-            // Pass the score info to the stats screen
+            // Pass the score info to the stats screen (preferring authoritative online Band totals when available)
             GlobalVariables.State.ScoreScreenStats = new ScoreScreenStats
             {
                 PlayerScores = localScoreCards.ToArray(),
-                BandScore = BandScore,
-                BandStars = (int) BandStars,
+                BandScore = outcome != null ? outcome.BandScore : BandScore,
+                BandStars = outcome != null ? outcome.BandStars : (int) BandStars,
 
                 MeanAverageOffset = ActivePlayers
                     .Where(player => !(player.Player.Profile.IsBot || player.Player.IsRemote))
@@ -806,7 +856,6 @@ namespace YARG.Gameplay
 
             // Go to the score screen
             GlobalVariables.Instance.LoadScene(SceneIndex.Score);
-            return true;
         }
 
         private void RecordScores(ReplayInfo replayInfo)
