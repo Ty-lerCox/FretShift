@@ -164,7 +164,7 @@ namespace YARG.Gameplay.Player
 
             // Resolve the linked Real Guitar arrangement and Smart Capo Subtraction plan BEFORE
             // base.Initialize() calls GetNotes(chart), so highway fret numbers and detection agree.
-            ResolveArrangementAndTranspose(chart);
+            ResolveArrangementAndTranspose(player, chart);
 
             // Must happen before base.Initialize, which themes the pool's note prefab
             PrepareNotePrefab();
@@ -207,10 +207,10 @@ namespace YARG.Gameplay.Player
         private RealGuitarTransposePlan _transposePlan;
         private readonly List<ExpectedChord> _expected = new();
 
-        private void ResolveArrangementAndTranspose(SongChart chart)
+        private void ResolveArrangementAndTranspose(YargPlayer player, SongChart chart)
         {
             var linked = chart.RealGuitar;
-            _arrangement = Player.Profile.CurrentInstrument switch
+            _arrangement = player.Profile.CurrentInstrument switch
             {
                 Instrument.ProGuitar_22Fret => linked?.Guitar,
                 Instrument.ProGuitar_17Fret => linked?.Rhythm,
