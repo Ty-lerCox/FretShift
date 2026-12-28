@@ -11,6 +11,7 @@ using YARG.Core.Replays;
 using YARG.Input;
 using YARG.Settings.Customization;
 using YARG.Themes;
+using YARG.Tour;
 
 namespace YARG.Player
 {
@@ -143,6 +144,10 @@ namespace YARG.Player
             RockMeterPreset = CustomContentManager.RockMeterPresets.GetPresetById(Profile.RockMeterPreset) ??
                 RockMeterPreset.Normal;
             Profile.RockMeterPreset = RockMeterPreset.Id;
+            if (!IsReplay)
+            {
+                RockMeterPreset = TourSessionManager.GetEffectiveRockMeterPreset(RockMeterPreset);
+            }
 
         }
 

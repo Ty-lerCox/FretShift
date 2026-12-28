@@ -1,0 +1,434 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using YARG.Accounts;
+using YARG.Core;
+using YARG.Core.Game;
+using YARG.Core.Logging;
+using YARG.Core.Song;
+using YARG.Helpers;
+using YARG.Menu;
+using YARG.Menu.Persistent;
+using YARG.Player;
+using YARG.Playlists;
+using YARG.Song;
+
+namespace YARG.Tour
+{
+    public sealed class ActiveTourGigSession
+    {
+        public Guid BandId { get; set; }
+        public TourGigDefinition Gig { get; set; } = new();
+        public List<SongEntry> Songs { get; set; } = new();
+        public List<TourGigSongOutcome> Outcomes { get; set; } = new();
+        public HashSet<Guid> ParticipatingAccounts { get; set; } = new();
+        public Guid WagerPayerAccountId { get; set; }
+    }
+
+    /// <summary>
+    /// Runtime manager for Milestone 4 Tour Mode (Era gigs, dynamic song rolling, live Setlist execution,
+    /// Gig Modifiers) and Milestone 5 Gear Shop + Promoter Wager Gigs.
+    /// </summary>
+    public static class TourSessionManager
+    {
+        private const string TOUR_CATALOG_RELATIVE = "tours/core_tour.json";
+        private const string SHOP_CATALOG_RELATIVE = "shop_catalog.json";
+
+        private static readonly System.Random _rng = new();
+
+        public static TourCatalog TourCatalog { get; private set; } = TourCatalog.LoadFromFileOrDefault(null);
+        public static ShopCatalog ShopCatalog { get; private set; } = ShopCatalog.LoadFromFileOrDefault(null);
+
+        public static ActiveTourGigSession? ActiveSession { get; private set; }
+        public static TourGigCompletionResult? LastCompletedResult { get; private set; }
+
+        public static bool HasActiveGig => ActiveSession != null;
+
+        public static bool IsActiveGigForcingFail =>
+            ActiveSession != null && ActiveSession.Gig.Modifiers.Contains(GigModifierKind.NoSafetyNet);
+
+        public static bool HasRowdyCrowdModifier =>
+            ActiveSession != null && ActiveSession.Gig.Modifiers.Contains(GigModifierKind.RowdyCrowd);
+
+        public static void Init()
+        {
+            try
+            {
+                string tourPath = Path.Combine(PathHelper.StreamingAssetsPath, TOUR_CATALOG_RELATIVE);
+                string shopPath = Path.Combine(PathHelper.StreamingAssetsPath, SHOP_CATALOG_RELATIVE);
+
+                TourCatalog = TourCatalog.LoadFromFileOrDefault(tourPath);
+                ShopCatalog = ShopCatalog.LoadFromFileOrDefault(shopPath);
+
+                Setlist.Changed -= OnSetlistChanged;
+                Setlist.Changed += OnSetlistChanged;
+
+                YargLogger.LogInfo(
+                    $"TourSessionManager initialized ({TourCatalog.Gigs.Count} gigs, {ShopCatalog.Items.Count} shop items)");
+            }
+            catch (Exception ex)
+            {
+                YargLogger.LogException(ex, "Failed to initialize TourSessionManager");
+            }
+        }
+
+        public static void Destroy()
+        {
+            Setlist.Changed -= OnSetlistChanged;
+            ActiveSession = null;
+            LastCompletedResult = null;
+        }
+
+        private static void OnSetlistChanged()
+        {
+            if (Setlist.IsPlaying || ActiveSession == null)
+            {
+                return;
+            }
+
+            var session = ActiveSession;
+            if (session.Outcomes.Count == 0)
+            {
+                // Player backed out of Difficulty Select before starting song #1 — cancel cleanly & refund wager buy-in
+                ActiveSession = null;
+                if (session.Gig.IsWager && session.Gig.WagerBuyIn > 0 && session.WagerPayerAccountId != Guid.Empty)
+                {
+                    AccountContainer.RefundWagerBuyIn(session.WagerPayerAccountId, session.Gig);
+                    ToastManager.ToastInformation(
+                        $"Cancelled '{session.Gig.Name}' — refunded ${session.Gig.WagerBuyIn:N0} buy-in.");
+                }
+                else
+                {
+                    ToastManager.ToastInformation($"Cancelled Tour Gig '{session.Gig.Name}'.");
+                }
+            }
+            else
+            {
+                AbortActiveGig("Setlist ended before finishing all gig songs.");
+            }
+        }
+
+        public static RockMeterPreset GetEffectiveRockMeterPreset(RockMeterPreset basePreset)
+        {
+            if (basePreset == null)
+            {
+                basePreset = RockMeterPreset.Normal;
+            }
+
+            if (!HasRowdyCrowdModifier)
+            {
+                return basePreset;
+            }
+
+            var modified = (RockMeterPreset) basePreset.CopyWithNewName($"{basePreset.Name} (Rowdy Crowd)");
+            modified.MissDamageMultiplier = basePreset.MissDamageMultiplier * 1.5f;
+            modified.OverhitDamageMultiplier = basePreset.OverhitDamageMultiplier * 1.5f;
+            modified.VocalsMissDamageMultiplier = basePreset.VocalsMissDamageMultiplier * 1.5f;
+            return modified;
+        }
+
+        public static List<SongEntry> GetPlayableSongsForActiveBand()
+        {
+            var playableCategories = SongContainer.GetSortedCategory(SortAttribute.Playable);
+            var list = new List<SongEntry>();
+            var seen = new HashSet<HashWrapper>();
+            foreach (var cat in playableCategories)
+            {
+                foreach (var song in cat.Songs)
+                {
+                    if (seen.Add(song.Hash))
+                    {
+                        list.Add(song);
+                    }
+                }
+            }
+
+            if (list.Count == 0)
+            {
+                foreach (var song in SongContainer.Songs)
+                {
+                    if (seen.Add(song.Hash))
+                    {
+                        list.Add(song);
+                    }
+                }
+            }
+
+            return list;
+        }
+
+        public static List<TourSongCandidate> BuildSongCandidates(out Dictionary<string, SongEntry> byHash)
+        {
+            byHash = new Dictionary<string, SongEntry>(StringComparer.OrdinalIgnoreCase);
+            var playableSongs = GetPlayableSongsForActiveBand();
+
+            var activeAccountIds = new List<Guid>();
+            foreach (var player in PlayerContainer.Players)
+            {
+                if (player.Profile.IsBot) continue;
+                var accId = AccountContainer.GetActiveAccountId(player.Profile.Id);
+                if (accId.HasValue) activeAccountIds.Add(accId.Value);
+            }
+
+            if (activeAccountIds.Count == 0)
+            {
+                var firstAcc = AccountContainer.GetAllAccounts().FirstOrDefault();
+                if (firstAcc != null) activeAccountIds.Add(firstAcc.Id);
+            }
+
+            var playCounts = AccountContainer.GetSongPlayCounts(activeAccountIds);
+            var candidates = new List<TourSongCandidate>(playableSongs.Count);
+
+            foreach (var song in playableSongs)
+            {
+                string hashStr = song.Hash.ToString();
+                if (byHash.ContainsKey(hashStr))
+                {
+                    continue;
+                }
+
+                byHash[hashStr] = song;
+
+                string sourceStr = song.Source.Original ?? string.Empty;
+                bool isOfficial = sourceStr.IndexOf("yarg", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    sourceStr.IndexOf("official", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                bool hasRealGuitar = song.HasInstrument(Instrument.ProGuitar_22Fret) ||
+                    song.HasInstrument(Instrument.ProGuitar_17Fret) ||
+                    song.HasInstrument(Instrument.ProBass_22Fret);
+
+                int bandDiff = song[Instrument.Band].Intensity;
+                if (bandDiff < 0)
+                {
+                    bandDiff = song[Instrument.FiveFretGuitar].Intensity;
+                }
+
+                playCounts.TryGetValue(hashStr, out int plays);
+
+                candidates.Add(new TourSongCandidate
+                {
+                    SongHash = hashStr,
+                    Name = song.Name.Original ?? "Unknown Song",
+                    Artist = song.Artist.Original ?? "Unknown Artist",
+                    Genre = song.Genre.Original ?? string.Empty,
+                    Year = song.YearAsNumber,
+                    Source = sourceStr,
+                    BandDifficulty = bandDiff,
+                    HasRealGuitar = hasRealGuitar,
+                    PlayCount = plays,
+                    IsOfficialSetlist = isOfficial,
+                });
+            }
+
+            return candidates;
+        }
+
+        public static List<RolledGigSlot> RollSlotsForGig(
+            TourGigDefinition gig,
+            out Dictionary<string, SongEntry> byHash,
+            IReadOnlyCollection<string>? avoidPrevious = null)
+        {
+            var candidates = BuildSongCandidates(out byHash);
+            return TourSlotMatcher.RollSetlist(gig, candidates, _rng, avoidPrevious);
+        }
+
+        public static bool TryLaunchGig(
+            BandRecord band,
+            TourGigDefinition gig,
+            List<SongEntry> songs,
+            Guid? wagerPayerAccountId,
+            out string error)
+        {
+            error = string.Empty;
+            if (band == null || gig == null || songs == null || songs.Count == 0)
+            {
+                error = "No playable songs are available for this gig.";
+                return false;
+            }
+
+            if (MenuManager.Instance == null)
+            {
+                error = "Tour gigs can only be started from the menu.";
+                return false;
+            }
+
+            if (gig.IsWager && gig.WagerBuyIn > 0)
+            {
+                Guid payer = wagerPayerAccountId ?? ResolvePrimarySeatedAccountId();
+                if (!AccountContainer.TryEscrowWagerBuyIn(payer, gig, out error))
+                {
+                    return false;
+                }
+
+                ToastManager.ToastInformation($"Escrowed ${gig.WagerBuyIn:N0} buy-in for '{gig.Name}'!");
+                wagerPayerAccountId = payer;
+            }
+
+            // Configure YARG's native Setlist with the rolled gig tracks
+            Setlist.Reset();
+            foreach (var song in songs)
+            {
+                Setlist.Playlist.AddSong(song);
+            }
+
+            if (!Setlist.TryStart(out var firstSong))
+            {
+                error = "Failed to start setlist for this gig.";
+                return false;
+            }
+
+            var initialParticipants = new HashSet<Guid>();
+            foreach (var p in PlayerContainer.Players)
+            {
+                if (p.Profile.IsBot) continue;
+                var accId = AccountContainer.GetActiveAccountId(p.Profile.Id);
+                if (accId.HasValue) initialParticipants.Add(accId.Value);
+            }
+
+            if (wagerPayerAccountId.HasValue && wagerPayerAccountId.Value != Guid.Empty)
+            {
+                initialParticipants.Add(wagerPayerAccountId.Value);
+            }
+
+            ActiveSession = new ActiveTourGigSession
+            {
+                BandId = band.Id,
+                Gig = gig,
+                Songs = new List<SongEntry>(songs),
+                ParticipatingAccounts = initialParticipants,
+                WagerPayerAccountId = wagerPayerAccountId ?? Guid.Empty,
+            };
+            LastCompletedResult = null;
+
+            GlobalVariables.State.IsPractice = false;
+            GlobalVariables.State.SetPlaybackSong(firstSong);
+            MenuManager.Instance.PushMenu(MenuManager.Menu.DifficultySelect);
+
+            ToastManager.ToastSuccess($"Tour Gig Started: {gig.Name} ({songs.Count} songs at {gig.VenueName})");
+            return true;
+        }
+
+        public static void OnGameplaySongCompleted(
+            SongEntry song,
+            int bandStars,
+            float avgHumanPercent,
+            IEnumerable<Guid> participatingAccounts)
+        {
+            var session = ActiveSession;
+            if (session == null)
+            {
+                return;
+            }
+
+            foreach (var id in participatingAccounts)
+            {
+                if (id != Guid.Empty)
+                {
+                    session.ParticipatingAccounts.Add(id);
+                }
+            }
+
+            session.Outcomes.Add(new TourGigSongOutcome
+            {
+                SongHash = song.Hash.ToString(),
+                SongName = song.Name,
+                BandStars = bandStars,
+                AverageHumanPercent = avgHumanPercent,
+                Failed = false,
+            });
+
+            int done = session.Outcomes.Count;
+            int total = session.Songs.Count;
+
+            if (done < total)
+            {
+                string starText = bandStars >= 6 ? "GOLD*" : $"{bandStars}*";
+                ToastManager.ToastInformation(
+                    $"Tour Gig [{done}/{total}]: {song.Name} ({starText}, {avgHumanPercent * 100f:0}%) — {total - done} song(s) left!");
+                return;
+            }
+
+            // Final song of the Tour Gig finished — settle bonuses, Forge Tokens, and Era progression!
+            var result = AccountContainer.CompleteTourGig(
+                session.BandId,
+                session.Gig,
+                session.Outcomes,
+                session.ParticipatingAccounts,
+                aborted: false);
+
+            LastCompletedResult = result;
+            ActiveSession = null;
+
+            if (result != null)
+            {
+                EmitGigCompletionToasts(result);
+            }
+        }
+
+        public static void AbortActiveGig(string reason)
+        {
+            var session = ActiveSession;
+            if (session == null)
+            {
+                return;
+            }
+
+            var result = AccountContainer.CompleteTourGig(
+                session.BandId,
+                session.Gig,
+                session.Outcomes,
+                session.ParticipatingAccounts,
+                aborted: true,
+                abortReason: reason);
+
+            LastCompletedResult = result;
+            ActiveSession = null;
+
+            if (result != null)
+            {
+                EmitGigCompletionToasts(result);
+            }
+        }
+
+        private static void EmitGigCompletionToasts(TourGigCompletionResult result)
+        {
+            if (result.Passed)
+            {
+                string tokenText = result.ForgeTokensAwarded > 0
+                    ? $" | +{result.ForgeTokensAwarded} AI Forge Token(s)!"
+                    : string.Empty;
+                ToastManager.ToastSuccess(
+                    $"GIG CLEARED! {result.GigName} ({result.AverageStars:0.0}* avg) — +${result.BonusCashAwardedPerAccount:N0} Cash | +{result.BonusFansAwarded:N0} Fans{tokenText}");
+
+                if (result.EraUpgraded)
+                {
+                    ToastManager.ToastSuccess(
+                        $"NEW ERA UNLOCKED! {result.BandName} reached Era {result.NewEra}: {result.NewEraName} ({result.NewTransportName})!");
+                }
+            }
+            else
+            {
+                string wagerNote = result.IsWager && result.WagerBuyIn > 0
+                    ? $" (Forfeited ${result.WagerBuyIn:N0} Wager Buy-In)"
+                    : string.Empty;
+                ToastManager.ToastWarning(
+                    $"Gig Failed: {result.GigName} — {result.FailureReason}{wagerNote}");
+            }
+        }
+
+        public static Guid ResolvePrimarySeatedAccountId()
+        {
+            foreach (var player in PlayerContainer.Players)
+            {
+                if (player.Profile.IsBot) continue;
+                var accId = AccountContainer.GetActiveAccountId(player.Profile.Id);
+                if (accId.HasValue) return accId.Value;
+            }
+
+            var first = AccountContainer.GetAllAccounts().FirstOrDefault();
+            return first?.Id ?? Guid.Empty;
+        }
+    }
+}

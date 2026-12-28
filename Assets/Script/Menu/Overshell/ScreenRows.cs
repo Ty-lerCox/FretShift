@@ -407,6 +407,11 @@ namespace YARG.Menu.Overshell
 
         private void AddBandRows(Card card, List<ShownRow> rows, ReadyBlocker? blocker)
         {
+            if (_band.IsEverywhere)
+            {
+                AddAccountRow(card, rows, enabled: !card.IsReady);
+            }
+
             AddMicrophonesRow(card, rows, blocker);
             rows.Add(ScreenLinkRow(
                 body: _game.Text("Menu.DifficultySelect.Band.Settings"),
@@ -721,6 +726,27 @@ namespace YARG.Menu.Overshell
             }
 
             var activeBand = AccountContainer.GetActiveBand();
+            string tourLabel = activeBand != null
+                ? $"{_game.Text("Menu.DifficultySelect.AccountTour")} (Era {activeBand.CurrentEra})"
+                : _game.Text("Menu.DifficultySelect.AccountTour");
+            rows.Add(ShownRow.Button(
+                key: new RowKey(RowId.Option, AccountActionKind.OpenTourHub),
+                body: tourLabel,
+                pick: RowPick.RunAccountAction(AccountActionKind.OpenTourHub),
+                wrapIfLong: true,
+                allowTinyText: true));
+
+            if (activeAccount != null)
+            {
+                string shopLabel = $"{_game.Text("Menu.DifficultySelect.AccountShop")} (${activeAccount.CurrencyBalance:N0})";
+                rows.Add(ShownRow.Button(
+                    key: new RowKey(RowId.Option, AccountActionKind.OpenGearShop),
+                    body: shopLabel,
+                    pick: RowPick.RunAccountAction(AccountActionKind.OpenGearShop),
+                    wrapIfLong: true,
+                    allowTinyText: true));
+            }
+
             string bandLabel = activeBand != null
                 ? $"{_game.Text("Menu.DifficultySelect.AccountBand")}: {activeBand.BandName} (Era {activeBand.CurrentEra} | {activeBand.TotalFans:N0} Fans)"
                 : _game.Text("Menu.DifficultySelect.AccountBand");

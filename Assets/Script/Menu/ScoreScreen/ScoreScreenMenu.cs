@@ -487,6 +487,10 @@ namespace YARG.Menu.ScoreScreen
 
             _endEarlyButtonEntry = new NavigationScheme.Entry(MenuAction.Red, "Menu.ScoreScreen.EndSetlistEarly", () =>
             {
+                if (YARG.Tour.TourSessionManager.HasActiveGig)
+                {
+                    YARG.Tour.TourSessionManager.AbortActiveGig("Ended setlist early before finishing the gig.");
+                }
                 Setlist.EndShow();
                 GlobalVariables.Instance.LoadScene(SceneIndex.Menu);
             });

@@ -4,6 +4,7 @@ using System.Linq;
 using UnityEngine;
 using YARG.Menu.Data;
 using YARG.Menu.Persistent;
+using YARG.Tour;
 
 namespace YARG.Accounts
 {
@@ -432,6 +433,30 @@ namespace YARG.Accounts
                 },
                 closeOnClick: false);
             switchBtn.SetBackgroundAndTextColor(ACTION_ROW_COLOR);
+
+            var tourBtn = dialog.AddListButton(
+                $"Open Era Tour Mode & Wager Gigs ({band.TotalGigsCompleted} Gigs Cleared) ->",
+                () =>
+                {
+                    DialogManager.Instance.ClearDialog();
+                    TourDialogs.ShowTourHubDialog(onChanged);
+                },
+                closeOnClick: false);
+            tourBtn.SetBackgroundAndTextColor(MenuData.Colors.ConfirmButton);
+
+            var shopAccount = AccountContainer.GetAccount(founderAccountId ?? TourSessionManager.ResolvePrimarySeatedAccountId());
+            if (shopAccount != null)
+            {
+                var shopBtn = dialog.AddListButton(
+                    $"Open Gear Shop ({shopAccount.DisplayName}: ${shopAccount.CurrencyBalance:N0}) ->",
+                    () =>
+                    {
+                        DialogManager.Instance.ClearDialog();
+                        TourDialogs.ShowGearShopDialog(shopAccount, categoryFilter: null, onChanged: onChanged);
+                    },
+                    closeOnClick: false);
+                shopBtn.SetBackgroundAndTextColor(ACTION_ROW_COLOR);
+            }
 
             var runsBtn = dialog.AddListButton(
                 $"Recent Band Runs ({band.TotalSongsPlayed:N0} songs played) ->",

@@ -18,6 +18,7 @@ using YARG.Player;
 using YARG.Playlists;
 using YARG.Settings;
 using YARG.Song;
+using YARG.Tour;
 
 namespace YARG.Menu.MusicLibrary
 {
@@ -27,7 +28,7 @@ namespace YARG.Menu.MusicLibrary
         private static readonly string[] POPUP_ITEM_ORDER =
         {
             "RandomSong", "BackToTop", "ScanSongs", "SortBy", "GoToSection", "StartTheSet", "Filters",
-            "ActiveBandFilter", "BandHub", "PlayShow",
+            "ActiveBandFilter", "TourMode", "GearShop", "BandHub", "PlayShow",
             "AddToFavorites", "AddToSetlist", "AddToPlaylist", "AddPlaylistToSetlist",
             "SaveSetlistToPlaylist", "RemoveFromFavorites", "RemoveFromSetlist", "RemoveFromPlaylist",
             "CreateNewPlaylist", "RenamePlaylist", "DeleteSetlist", "DeletePlaylist", "CollapseAll", "ExpandAll",
@@ -431,6 +432,25 @@ namespace YARG.Menu.MusicLibrary
                 if (AccountContainer.IsInitialized)
                 {
                     var band = AccountContainer.GetActiveBand();
+                    string tourLabel = band != null
+                        ? $"Tour Mode (Era {band.CurrentEra} | {band.TotalGigsCompleted} Gigs)"
+                        : "Tour Mode";
+                    AddItem("TourMode", tourLabel, () =>
+                    {
+                        Close();
+                        TourDialogs.ShowTourHubDialog();
+                    });
+
+                    var primaryAcc = AccountContainer.GetAccount(TourSessionManager.ResolvePrimarySeatedAccountId());
+                    if (primaryAcc != null)
+                    {
+                        AddItem("GearShop", $"Gear Shop (${primaryAcc.CurrencyBalance:N0})", () =>
+                        {
+                            Close();
+                            TourDialogs.ShowGearShopDialog(primaryAcc);
+                        });
+                    }
+
                     string bandLabel = band != null
                         ? $"Band Hub: {band.BandName} (Era {band.CurrentEra} | {band.TotalFans:N0} Fans)"
                         : "Band Hub & Career";

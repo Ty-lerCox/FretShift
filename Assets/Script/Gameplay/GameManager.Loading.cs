@@ -275,7 +275,8 @@ namespace YARG.Gameplay
 
             _failMeter.Initialize(EngineManager, this);
 
-            if (SettingsManager.Settings.NoFail.Value == NoFailMode.NoMeter || IsPractice)
+            bool tourForceFail = YARG.Tour.TourSessionManager.IsActiveGigForcingFail;
+            if ((!tourForceFail && SettingsManager.Settings.NoFail.Value == NoFailMode.NoMeter) || IsPractice)
             {
                 _failMeter.SetActive(false);
             }
@@ -296,7 +297,7 @@ namespace YARG.Gameplay
                 SettingsManager.Settings.NoFail.OnChange += OnNoFailModeChanged;
             }
 
-            var noFail = ReplayData?.NoFail ?? SettingsManager.Settings.NoFail.Value != NoFailMode.Off;
+            var noFail = ReplayData?.NoFail ?? (!tourForceFail && SettingsManager.Settings.NoFail.Value != NoFailMode.Off);
             EngineManager.InitializeHappiness(noFail);
             CrowdEventHandler?.UpdateCrowdMuteState(force: true);
 

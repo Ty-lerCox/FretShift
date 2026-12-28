@@ -33,6 +33,7 @@ using YARG.Scores;
 using YARG.Settings;
 using YARG.Settings.Types;
 using YARG.Song;
+using YARG.Tour;
 using YARG.Venue.Characters;
 using YARG.Venue.VenueCamera;
 
@@ -1061,6 +1062,13 @@ namespace YARG.Gameplay
                             $"Session Pro Rank Up ({bandResult.BandName}): Rank {bandResult.NewSessionProRank} — {bandResult.SessionProRankTitle}!");
                     }
                 }
+
+                if (TourSessionManager.HasActiveGig)
+                {
+                    float avgHumanPercent = (float) humanPlayers.Average(p => Mathf.Clamp01(p.BaseStats.Percent));
+                    var participantIds = ctx.Seats.Select(s => s.AccountId).Where(id => id != Guid.Empty).Distinct();
+                    TourSessionManager.OnGameplaySongCompleted(Song, humanBandStars, avgHumanPercent, participantIds);
+                }
             }
             catch (Exception ex)
             {
@@ -1070,6 +1078,11 @@ namespace YARG.Gameplay
 
         public void ForceQuitSong()
         {
+            if (TourSessionManager.HasActiveGig)
+            {
+                TourSessionManager.AbortActiveGig("Quit song during active Tour Gig.");
+            }
+
             GlobalVariables.State = PersistentState.Default;
             GlobalVariables.Instance.LoadScene(SceneIndex.Menu);
         }
@@ -1249,7 +1262,7 @@ namespace YARG.Gameplay
 
         private async void OnSongFailed()
         {
-            if (SettingsManager.Settings.NoFail.Value != NoFailMode.Off || IsPractice)
+            if ((!TourSessionManager.IsActiveGigForcingFail && SettingsManager.Settings.NoFail.Value != NoFailMode.Off) || IsPractice)
             {
                 return;
             }
@@ -1276,6 +1289,10 @@ namespace YARG.Gameplay
         public void UnfailSong()
         {
             YargLogger.LogFormatDebug("Unfailing song at SongTime {0}", SongTime);
+            if (TourSessionManager.IsActiveGigForcingFail)
+            {
+                TourSessionManager.AbortActiveGig("Failed out during a No Safety Net Tour Gig.");
+            }
             PlayerHasFailed = false;
             EngineManager.RevivePlayer();
             EngineManager.NoFailChanged(true);

@@ -9,6 +9,7 @@ using YARG.Core.Game;
 using YARG.Menu.ProfileList;
 using YARG.Player;
 using YARG.Song;
+using YARG.Tour;
 
 namespace YARG.Menu.Overshell
 {
@@ -773,6 +774,28 @@ namespace YARG.Menu.Overshell
                             Band.RefreshAccount(this);
                         },
                         founderAccountId: activeId);
+                    break;
+                }
+                case AccountActionKind.OpenTourHub:
+                {
+                    TourDialogs.ShowTourHubDialog(onChanged: () =>
+                    {
+                        Refresh();
+                        Band.RefreshAccount(this);
+                    });
+                    break;
+                }
+                case AccountActionKind.OpenGearShop:
+                {
+                    var active = AccountContainer.GetActiveAccount(profile.Id);
+                    if (active != null)
+                    {
+                        TourDialogs.ShowGearShopDialog(active, onChanged: () =>
+                        {
+                            Refresh();
+                            Band.RefreshAccount(this);
+                        });
+                    }
                     break;
                 }
             }

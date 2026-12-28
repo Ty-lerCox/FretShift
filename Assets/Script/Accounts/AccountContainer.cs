@@ -7,6 +7,7 @@ using YARG.Core.Game;
 using YARG.Core.Logging;
 using YARG.Helpers;
 using YARG.Player;
+using YARG.Tour;
 
 namespace YARG.Accounts
 {
@@ -56,6 +57,8 @@ namespace YARG.Accounts
                     AccountProgressionService.BackfillAchievementUnlocks(_db, _achievements, acc.Id);
                 }
 
+                TourSessionManager.Init();
+
                 string catalogSource = File.Exists(catalogPath) ? catalogPath : "built-in defaults";
                 YargLogger.LogInfo(
                     $"AccountContainer initialized ({_db.GetAllAccounts().Count} accounts, {_db.GetAllBands().Count} bands, {_achievements.Definitions.Count} achievements loaded from {catalogSource})");
@@ -70,6 +73,7 @@ namespace YARG.Accounts
 
         public static void Destroy()
         {
+            TourSessionManager.Destroy();
             _sessionOverrides.Clear();
             _db?.Dispose();
             _db = null;
@@ -306,18 +310,32 @@ namespace YARG.Accounts
 
         public static AccountBadgeInfo? GetBadgeInfo(string? badgeId)
         {
-            return _achievements.GetBadgeInfo(badgeId);
+            return _achievements.GetBadgeInfo(badgeId)
+                ?? TourSessionManager.ShopCatalog.GetShopBadgeInfo(badgeId);
         }
 
         public static IReadOnlyList<AccountBadgeInfo> GetAllBadges()
         {
-            return _achievements.GetAllBadges();
+            var combined = new Dictionary<string, AccountBadgeInfo>(StringComparer.OrdinalIgnoreCase);
+            foreach (var b in _achievements.GetAllBadges())
+            {
+                combined[b.Id] = b;
+            }
+
+            foreach (var b in TourSessionManager.ShopCatalog.GetAllShopBadges())
+            {
+                combined[b.Id] = b;
+            }
+
+            return combined.Values
+                .OrderBy(b => b.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
         }
 
         public static AccountBadgeInfo? GetEquippedBadge(Guid accountId)
         {
             var account = GetAccount(accountId);
-            return account != null ? _achievements.GetBadgeInfo(account.EquippedBadgeId) : null;
+            return account != null ? GetBadgeInfo(account.EquippedBadgeId) : null;
         }
 
         public static List<AccountBadgeInfo> GetOwnedBadges(Guid accountId)
@@ -331,7 +349,7 @@ namespace YARG.Accounts
             var badges = new List<AccountBadgeInfo>(ownedRecords.Count);
             foreach (var rec in ownedRecords)
             {
-                var info = _achievements.GetBadgeInfo(rec.ItemId);
+                var info = GetBadgeInfo(rec.ItemId);
                 if (info != null)
                 {
                     badges.Add(info);
@@ -383,13 +401,122 @@ namespace YARG.Accounts
                 return profile.Name;
             }
 
-            var badge = _achievements.GetBadgeInfo(account.EquippedBadgeId);
+            var badge = GetBadgeInfo(account.EquippedBadgeId);
             if (badge == null)
             {
                 return account.DisplayName;
             }
 
             return $"{account.DisplayName} <size=65%><color={badge.ColorHex}>[{badge.Tag}]</color></size>";
+        }
+
+        // ---- Tour & Gear Shop Facade APIs (Milestones 4 & 5) ----
+
+        public static bool OwnsUnlock(Guid accountId, string category, string itemId)
+        {
+            return _db?.OwnsUnlock(accountId, category, itemId) ?? false;
+        }
+
+        public static Dictionary<string, int> GetSongPlayCounts(IEnumerable<Guid> accountIds)
+        {
+            return _db?.GetSongPlayCountsForAccounts(accountIds)
+                ?? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        public static HashSet<string> GetPassedGigIds(Guid bandId)
+        {
+            return _db?.GetPassedGigIds(bandId)
+                ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        public static bool TryEscrowWagerBuyIn(Guid payerAccountId, TourGigDefinition gig, out string error)
+        {
+            if (_db == null)
+            {
+                error = "Account database is not initialized.";
+                return false;
+            }
+
+            bool ok = TourProgressionService.TryEscrowWagerBuyIn(_db, payerAccountId, gig, out error);
+            if (ok)
+            {
+                NotifyChanged();
+            }
+            return ok;
+        }
+
+        public static void RefundWagerBuyIn(Guid payerAccountId, TourGigDefinition gig)
+        {
+            if (_db == null || payerAccountId == Guid.Empty || gig == null || !gig.IsWager || gig.WagerBuyIn <= 0)
+            {
+                return;
+            }
+
+            if (_db.TryApplyCurrencyDelta(
+                payerAccountId,
+                gig.WagerBuyIn,
+                "WagerRefund",
+                gig.Id,
+                $"Refunded Buy-In: {gig.Name}",
+                out _))
+            {
+                NotifyChanged();
+            }
+        }
+
+        public static TourGigCompletionResult? CompleteTourGig(
+            Guid bandId,
+            TourGigDefinition gig,
+            IReadOnlyList<TourGigSongOutcome> outcomes,
+            IReadOnlyCollection<Guid> participatingAccountIds,
+            bool aborted = false,
+            string? abortReason = null)
+        {
+            if (_db == null)
+            {
+                return null;
+            }
+
+            var result = TourProgressionService.CompleteGig(
+                _db,
+                _achievements,
+                bandId,
+                gig,
+                outcomes,
+                participatingAccountIds,
+                aborted,
+                abortReason);
+            NotifyChanged();
+            return result;
+        }
+
+        public static bool PurchaseShopItem(
+            Guid accountId,
+            int bandEra,
+            ShopItemDefinition item,
+            out string error,
+            out List<AchievementDefinition> newlyUnlocked)
+        {
+            newlyUnlocked = new List<AchievementDefinition>();
+            if (_db == null)
+            {
+                error = "Account database is not initialized.";
+                return false;
+            }
+
+            bool ok = TourProgressionService.PurchaseShopItem(
+                _db,
+                _achievements,
+                accountId,
+                bandEra,
+                item,
+                out error,
+                out newlyUnlocked);
+            if (ok)
+            {
+                NotifyChanged();
+            }
+            return ok;
         }
 
         // ---- Band Hub APIs ----

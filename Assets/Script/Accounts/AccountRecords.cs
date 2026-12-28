@@ -24,6 +24,8 @@ namespace YARG.Accounts
 
         public string EquippedBadgeId { get; set; } = string.Empty;
 
+        public int ForgeTokens { get; set; }
+
         public DateTime CreatedAt { get; set; }
 
         public DateTime LastPlayedAt { get; set; }

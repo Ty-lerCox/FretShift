@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using SQLite;
 using YARG.Core;
+using YARG.Tour;
 
 namespace YARG.Accounts
 {
@@ -30,6 +31,7 @@ namespace YARG.Accounts
             _db.CreateTable<BandRecord>();
             _db.CreateTable<BandMemberRecord>();
             _db.CreateTable<BandSongRunRecord>();
+            _db.CreateTable<BandGigCompletionRecord>();
             _db.CreateTable<AccountMetaRecord>();
 
             EnsureAdditiveMigrations();
@@ -49,6 +51,9 @@ namespace YARG.Accounts
             _db.Execute(
                 @"CREATE INDEX IF NOT EXISTS IX_BandSongRuns_Band
                   ON BandSongRuns(BandId, CompletedAt)");
+            _db.Execute(
+                @"CREATE INDEX IF NOT EXISTS IX_BandGigCompletions_Band
+                  ON BandGigCompletions(BandId, CompletedAt)");
         }
 
         public List<PlayerAccountRecord> GetAllAccounts()
@@ -519,6 +524,169 @@ namespace YARG.Accounts
                 // sqlite-net's CreateTable ADD COLUMN leaves pre-existing rows NULL; normalize cleanly
                 _db.Execute("UPDATE PlayerAccounts SET EquippedBadgeId = '' WHERE EquippedBadgeId IS NULL");
             }
+
+            bool hasForgeCol = columns.Any(c => string.Equals(c.Name, "ForgeTokens", StringComparison.OrdinalIgnoreCase));
+            if (!hasForgeCol)
+            {
+                _db.Execute("ALTER TABLE PlayerAccounts ADD COLUMN ForgeTokens INTEGER NOT NULL DEFAULT 0");
+            }
+            else
+            {
+                _db.Execute("UPDATE PlayerAccounts SET ForgeTokens = 0 WHERE ForgeTokens IS NULL");
+            }
+        }
+
+        public bool AddForgeTokens(Guid accountId, int delta, out int newTokenBalance)
+        {
+            newTokenBalance = 0;
+            if (accountId == Guid.Empty)
+            {
+                return false;
+            }
+
+            lock (_lock)
+            {
+                bool ok = false;
+                int updated = 0;
+                _db.RunInTransaction(() =>
+                {
+                    var account = _db.Find<PlayerAccountRecord>(accountId);
+                    if (account == null)
+                    {
+                        return;
+                    }
+
+                    int candidate = account.ForgeTokens + delta;
+                    if (candidate < 0)
+                    {
+                        updated = account.ForgeTokens;
+                        return;
+                    }
+
+                    account.ForgeTokens = candidate;
+                    _db.Update(account);
+                    updated = candidate;
+                    ok = true;
+                });
+                newTokenBalance = updated;
+                return ok;
+            }
+        }
+
+        public Dictionary<string, int> GetSongPlayCountsForAccounts(IEnumerable<Guid> accountIds)
+        {
+            var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var idSet = new HashSet<Guid>(accountIds.Where(id => id != Guid.Empty));
+            if (idSet.Count == 0)
+            {
+                return counts;
+            }
+
+            lock (_lock)
+            {
+                var rows = _db.Table<AccountSongCompletionRecord>().ToList();
+                var seenRunsBySong = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var row in rows)
+                {
+                    if (!idSet.Contains(row.AccountId) || string.IsNullOrEmpty(row.SongHash))
+                    {
+                        continue;
+                    }
+
+                    if (!seenRunsBySong.TryGetValue(row.SongHash, out var runs))
+                    {
+                        runs = new HashSet<Guid>();
+                        seenRunsBySong[row.SongHash] = runs;
+                    }
+
+                    runs.Add(row.RunId != Guid.Empty ? row.RunId : Guid.NewGuid());
+                }
+
+                foreach (var kv in seenRunsBySong)
+                {
+                    counts[kv.Key] = kv.Value.Count;
+                }
+            }
+
+            return counts;
+        }
+
+        public BandRecord? RecordBandGigCompletion(
+            Guid bandId,
+            BandGigCompletionRecord gigRecord,
+            int newEra,
+            int newTransportTier)
+        {
+            if (bandId == Guid.Empty)
+            {
+                return null;
+            }
+
+            lock (_lock)
+            {
+                BandRecord? updated = null;
+                _db.RunInTransaction(() =>
+                {
+                    var band = _db.Find<BandRecord>(bandId);
+                    if (band == null)
+                    {
+                        return;
+                    }
+
+                    if (gigRecord.Passed)
+                    {
+                        band.TotalFans += Math.Max(0, gigRecord.BonusFansPaid);
+                        band.TotalGigsCompleted += 1;
+                        band.CurrentEra = Math.Max(band.CurrentEra, newEra);
+                        band.TransportTier = Math.Max(band.TransportTier, newTransportTier);
+                    }
+
+                    band.LastPlayedAt = gigRecord.CompletedAt;
+                    _db.Update(band);
+                    _db.Insert(gigRecord);
+                    updated = band;
+                });
+                return updated;
+            }
+        }
+
+        public List<BandGigCompletionRecord> GetBandGigCompletions(Guid bandId, int limit = 50)
+        {
+            if (bandId == Guid.Empty)
+            {
+                return new List<BandGigCompletionRecord>();
+            }
+
+            lock (_lock)
+            {
+                return _db.Table<BandGigCompletionRecord>()
+                    .Where(g => g.BandId == bandId)
+                    .OrderByDescending(g => g.Id)
+                    .Take(limit)
+                    .ToList();
+            }
+        }
+
+        public HashSet<string> GetPassedGigIds(Guid bandId)
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (bandId == Guid.Empty)
+            {
+                return set;
+            }
+
+            lock (_lock)
+            {
+                var passed = _db.Table<BandGigCompletionRecord>()
+                    .Where(g => g.BandId == bandId && g.Passed)
+                    .ToList();
+                foreach (var item in passed)
+                {
+                    set.Add(item.GigId);
+                }
+            }
+
+            return set;
         }
 
         public List<CurrencyLedgerRecord> GetRecentLedger(Guid accountId, int limit = 20)

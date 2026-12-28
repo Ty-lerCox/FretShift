@@ -143,6 +143,8 @@ namespace YARG.Menu.Overshell
         ViewAchievements,
         EquipBadge,
         OpenBandHub,
+        OpenTourHub,
+        OpenGearShop,
     }
 
     /// <summary>

@@ -1,0 +1,364 @@
+{
+  "Version": 1,
+  "Gigs": [
+    {
+      "Id": "era1_open_mic",
+      "VenueId": "basement_dive",
+      "VenueName": "The Basement Dive",
+      "RequiredEra": 1,
+      "Name": "Open Mic Night",
+      "Description": "One warm-up song in a cramped basement to put your band on the local map.",
+      "IsHeadliner": false,
+      "BonusCash": 150,
+      "BonusFans": 60,
+      "ForgeTokenReward": 0,
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "Warm-Up Opener", "MaxDifficulty": 3, "PreferOfficialSetlist": true }
+      ]
+    },
+    {
+      "Id": "era1_local_support",
+      "VenueId": "basement_dive",
+      "VenueName": "The Basement Dive",
+      "RequiredEra": 1,
+      "Name": "Local Support Slot",
+      "Description": "Two songs opening for a local act: one dynamic pick plus one Player's Choice.",
+      "IsHeadliner": false,
+      "BonusCash": 250,
+      "BonusFans": 110,
+      "ForgeTokenReward": 0,
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "Opening Track", "MaxDifficulty": 4 },
+        { "Kind": "PlayerChoice", "Label": "Player's Choice Closer" }
+      ]
+    },
+    {
+      "Id": "era1_friday_headliner",
+      "VenueId": "basement_dive",
+      "VenueName": "The Basement Dive",
+      "RequiredEra": 1,
+      "Name": "Friday Night Headliner",
+      "Description": "Three-song dive-bar headline set. Hold a 4-star average to earn your first AI Forge Token.",
+      "IsHeadliner": true,
+      "BonusCash": 450,
+      "BonusFans": 220,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": ["LabelScout"],
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "Crowd Opener", "MaxDifficulty": 4 },
+        { "Kind": "DynamicRule", "Label": "Mid-Set Groove" },
+        { "Kind": "PlayerChoice", "Label": "Player's Choice Encore" }
+      ]
+    },
+    {
+      "Id": "era1_blind_audition",
+      "VenueId": "velvet_garage",
+      "VenueName": "Velvet Garage",
+      "RequiredEra": 1,
+      "Name": "Blind Audition Night",
+      "Description": "Sight-read 2 unplayed songs from your library for a +50% Blind Audition bonus.",
+      "IsHeadliner": false,
+      "BonusCash": 375,
+      "BonusFans": 180,
+      "ForgeTokenReward": 0,
+      "Modifiers": ["BlindBonus"],
+      "Slots": [
+        { "Kind": "BlindAudition", "Label": "Sight-Read #1" },
+        { "Kind": "BlindAudition", "Label": "Sight-Read #2" }
+      ]
+    },
+    {
+      "Id": "era1_acoustic_electric",
+      "VenueId": "velvet_garage",
+      "VenueName": "Velvet Garage",
+      "RequiredEra": 1,
+      "Name": "Velvet Garage Showcase",
+      "Description": "Three-song showcase highlighting Real Guitar & custom library favorites.",
+      "IsHeadliner": true,
+      "BonusCash": 550,
+      "BonusFans": 260,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": ["LabelScout"],
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "Real Guitar / Acoustic Spotlight", "PreferRealGuitar": true },
+        { "Kind": "DynamicRule", "Label": "Garage Rocker", "PreferredGenres": ["Rock", "Alternative", "Indie", "Folk", "Pop"] },
+        { "Kind": "PlayerChoice", "Label": "Player's Choice Finale" }
+      ]
+    },
+    {
+      "Id": "era2_throwback_night",
+      "VenueId": "neon_alley",
+      "VenueName": "Neon Alley Club",
+      "RequiredEra": 2,
+      "Name": "Classic & 90s Throwback",
+      "Description": "Three-song throwback set pulling 1960s-1990s Rock/Alternative plus your encore.",
+      "IsHeadliner": false,
+      "BonusCash": 600,
+      "BonusFans": 320,
+      "ForgeTokenReward": 0,
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "Classic Era Track", "YearMin": 1960, "YearMax": 1989 },
+        { "Kind": "DynamicRule", "Label": "90s Alt / Rock Track", "YearMin": 1990, "YearMax": 1999 },
+        { "Kind": "PlayerChoice", "Label": "Player's Choice Encore" }
+      ]
+    },
+    {
+      "Id": "era2_rowdy_crowd",
+      "VenueId": "neon_alley",
+      "VenueName": "Neon Alley Club",
+      "RequiredEra": 2,
+      "Name": "Rowdy Crowd Showcase",
+      "Description": "Survive a restless club crowd (1.5x fail drain) for big cash and fan buzz.",
+      "IsHeadliner": false,
+      "BonusCash": 850,
+      "BonusFans": 420,
+      "ForgeTokenReward": 0,
+      "Modifiers": ["RowdyCrowd"],
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "High-Energy Opener", "MinDifficulty": 2 },
+        { "Kind": "DynamicRule", "Label": "Mosh Pit Jam", "MinDifficulty": 3 },
+        { "Kind": "PlayerChoice", "Label": "Player's Choice Closer" }
+      ]
+    },
+    {
+      "Id": "era2_club_headliner",
+      "VenueId": "neon_alley",
+      "VenueName": "Neon Alley Club",
+      "RequiredEra": 2,
+      "Name": "Club Circuit Headliner",
+      "Description": "A Label Scout is watching — average 4.5 stars across 3 songs for a Forge Token.",
+      "IsHeadliner": true,
+      "BonusCash": 1000,
+      "BonusFans": 560,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.5,
+      "Modifiers": ["LabelScout"],
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "Scout Opener", "MinDifficulty": 2 },
+        { "Kind": "DynamicRule", "Label": "Showstopper", "MinDifficulty": 3 },
+        { "Kind": "PlayerChoice", "Label": "Player's Choice Encore" }
+      ]
+    },
+    {
+      "Id": "era2_session_studio",
+      "VenueId": "session_house",
+      "VenueName": "Session House Studio",
+      "RequiredEra": 2,
+      "Name": "Studio Cut (Session Pro)",
+      "Description": "Clean studio tracking: hit at least 90% average accuracy across 2 tracks.",
+      "IsHeadliner": false,
+      "BonusCash": 750,
+      "BonusFans": 400,
+      "ForgeTokenReward": 0,
+      "MinAveragePercent": 0.90,
+      "Modifiers": ["AccuracyGate"],
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "Studio Take #1", "PreferRealGuitar": true },
+        { "Kind": "PlayerChoice", "Label": "Studio Take #2 (Your Pick)" }
+      ]
+    },
+    {
+      "Id": "era2_late_night_jam",
+      "VenueId": "session_house",
+      "VenueName": "Session House Studio",
+      "RequiredEra": 2,
+      "Name": "Late-Night 4-Song Jam",
+      "Description": "Four songs back-to-back blending a Blind Audition, dynamic picks, and your finale.",
+      "IsHeadliner": true,
+      "BonusCash": 1150,
+      "BonusFans": 650,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": ["BlindBonus"],
+      "Slots": [
+        { "Kind": "BlindAudition", "Label": "Blind Opener" },
+        { "Kind": "DynamicRule", "Label": "Mid-Set Jam" },
+        { "Kind": "DynamicRule", "Label": "Deep Cut" },
+        { "Kind": "PlayerChoice", "Label": "Player's Choice Finale" }
+      ]
+    },
+    {
+      "Id": "era3_festival_warmup",
+      "VenueId": "sunset_arena",
+      "VenueName": "Sunset Amphitheater",
+      "RequiredEra": 3,
+      "Name": "Festival Warmup",
+      "Description": "Three-song outdoor arena set for rising headliners.",
+      "IsHeadliner": false,
+      "BonusCash": 1250,
+      "BonusFans": 700,
+      "ForgeTokenReward": 0,
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "Festival Anthem #1", "MinDifficulty": 3 },
+        { "Kind": "DynamicRule", "Label": "Festival Anthem #2", "MinDifficulty": 3 },
+        { "Kind": "PlayerChoice", "Label": "Player's Choice Encore" }
+      ]
+    },
+    {
+      "Id": "era3_no_safety_net",
+      "VenueId": "sunset_arena",
+      "VenueName": "Sunset Amphitheater",
+      "RequiredEra": 3,
+      "Name": "No Safety Net",
+      "Description": "No Fail is disabled and the crowd is rowdy. Survive all 3 tracks for huge rewards.",
+      "IsHeadliner": false,
+      "BonusCash": 1650,
+      "BonusFans": 950,
+      "ForgeTokenReward": 0,
+      "Modifiers": ["NoSafetyNet", "RowdyCrowd"],
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "Gauntlet #1", "MinDifficulty": 3 },
+        { "Kind": "DynamicRule", "Label": "Gauntlet #2", "MinDifficulty": 4 },
+        { "Kind": "PlayerChoice", "Label": "Survival Encore" }
+      ]
+    },
+    {
+      "Id": "era3_arena_headliner",
+      "VenueId": "sunset_arena",
+      "VenueName": "Sunset Amphitheater",
+      "RequiredEra": 3,
+      "Name": "Arena Headliner",
+      "Description": "Four-song arena triumph. Hold a 4.5-star average to unlock Stadium buzz & a Forge Token.",
+      "IsHeadliner": true,
+      "BonusCash": 2100,
+      "BonusFans": 1300,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.5,
+      "Modifiers": ["LabelScout"],
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "Arena Opener", "MinDifficulty": 3 },
+        { "Kind": "DynamicRule", "Label": "Crowd Favorite" },
+        { "Kind": "BlindAudition", "Label": "Surprise Encore" },
+        { "Kind": "PlayerChoice", "Label": "Grand Finale (Your Pick)" }
+      ]
+    },
+    {
+      "Id": "era4_world_marathon",
+      "VenueId": "starlight_dome",
+      "VenueName": "Starlight Mega-Dome",
+      "RequiredEra": 4,
+      "Name": "World Tour Marathon",
+      "Description": "Five-song stadium marathon before a roaring, unforgiving crowd.",
+      "IsHeadliner": false,
+      "BonusCash": 3000,
+      "BonusFans": 1800,
+      "ForgeTokenReward": 1,
+      "Modifiers": ["RowdyCrowd"],
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "Stadium Opener", "MinDifficulty": 3 },
+        { "Kind": "DynamicRule", "Label": "Set Highlight", "MinDifficulty": 4 },
+        { "Kind": "BlindAudition", "Label": "Wildcard Track" },
+        { "Kind": "PlayerChoice", "Label": "Player's Choice #1" },
+        { "Kind": "PlayerChoice", "Label": "Player's Choice Finale" }
+      ]
+    },
+    {
+      "Id": "era4_virtuoso_masterclass",
+      "VenueId": "starlight_dome",
+      "VenueName": "Starlight Mega-Dome",
+      "RequiredEra": 4,
+      "Name": "Virtuoso Masterclass",
+      "Description": "95% accuracy gate with No Fail disabled across 3 songs.",
+      "IsHeadliner": false,
+      "BonusCash": 3200,
+      "BonusFans": 2100,
+      "ForgeTokenReward": 1,
+      "MinAveragePercent": 0.95,
+      "Modifiers": ["AccuracyGate", "NoSafetyNet"],
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "Precision Track #1", "PreferRealGuitar": true },
+        { "Kind": "DynamicRule", "Label": "Precision Track #2", "MinDifficulty": 4 },
+        { "Kind": "PlayerChoice", "Label": "Virtuoso Showcase" }
+      ]
+    },
+    {
+      "Id": "era4_legends_encore",
+      "VenueId": "starlight_dome",
+      "VenueName": "Starlight Mega-Dome",
+      "RequiredEra": 4,
+      "Name": "Legend's Encore (Era Boss)",
+      "Description": "The ultimate 5-song stadium prestige set: 5-star average, No Safety Net, 2 AI Forge Tokens.",
+      "IsHeadliner": true,
+      "BonusCash": 5000,
+      "BonusFans": 3500,
+      "ForgeTokenReward": 2,
+      "MinAverageStars": 5.0,
+      "Modifiers": ["LabelScout", "NoSafetyNet"],
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "Legendary Opener", "MinDifficulty": 4 },
+        { "Kind": "DynamicRule", "Label": "Mid-Set Fire", "MinDifficulty": 4 },
+        { "Kind": "BlindAudition", "Label": "Blind Challenge" },
+        { "Kind": "PlayerChoice", "Label": "Signature Track" },
+        { "Kind": "PlayerChoice", "Label": "Immortal Encore" }
+      ]
+    },
+    {
+      "Id": "wager_underground",
+      "VenueId": "promoter_vault",
+      "VenueName": "Promoter Wager Circuit",
+      "RequiredEra": 1,
+      "Name": "Underground Double-or-Nothing",
+      "Description": "Risk $1,000 on a 3-song Rowdy Crowd / No Safety Net set (4.0* avg). Pass to win $2,500 + 800 Fans + 1 Forge Token.",
+      "IsHeadliner": false,
+      "IsWager": true,
+      "WagerBuyIn": 1000,
+      "BonusCash": 2500,
+      "BonusFans": 800,
+      "ForgeTokenReward": 1,
+      "MinAverageStars": 4.0,
+      "Modifiers": ["RowdyCrowd", "NoSafetyNet", "LabelScout"],
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "Wager Track #1", "MinDifficulty": 2 },
+        { "Kind": "DynamicRule", "Label": "Wager Track #2", "MinDifficulty": 3 },
+        { "Kind": "PlayerChoice", "Label": "Closer (Your Pick)" }
+      ]
+    },
+    {
+      "Id": "wager_label_showcase",
+      "VenueId": "promoter_vault",
+      "VenueName": "Promoter Wager Circuit",
+      "RequiredEra": 2,
+      "Name": "High-Stakes Label Showcase",
+      "Description": "Risk $2,500 on a 4-song brutal showcase (4.5* avg, Rowdy Crowd, No Fail OFF). Win $6,000 + 2,000 Fans + 2 Forge Tokens.",
+      "IsHeadliner": true,
+      "IsWager": true,
+      "WagerBuyIn": 2500,
+      "BonusCash": 6000,
+      "BonusFans": 2000,
+      "ForgeTokenReward": 2,
+      "MinAverageStars": 4.5,
+      "Modifiers": ["RowdyCrowd", "NoSafetyNet", "LabelScout"],
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "Wager Opener", "MinDifficulty": 3 },
+        { "Kind": "BlindAudition", "Label": "Blind Wager Track" },
+        { "Kind": "DynamicRule", "Label": "Pressure Track", "MinDifficulty": 4 },
+        { "Kind": "PlayerChoice", "Label": "Closer (Your Pick)" }
+      ]
+    },
+    {
+      "Id": "wager_legends_gauntlet",
+      "VenueId": "promoter_vault",
+      "VenueName": "Promoter Wager Circuit",
+      "RequiredEra": 3,
+      "Name": "Legend's Gauntlet Wager",
+      "Description": "Risk $5,000 on a 5-song 95% Accuracy + No Safety Net + Rowdy Crowd gauntlet. Win $12,500 + 5,000 Fans + 3 Forge Tokens.",
+      "IsHeadliner": true,
+      "IsWager": true,
+      "WagerBuyIn": 5000,
+      "BonusCash": 12500,
+      "BonusFans": 5000,
+      "ForgeTokenReward": 3,
+      "MinAveragePercent": 0.95,
+      "Modifiers": ["AccuracyGate", "RowdyCrowd", "NoSafetyNet"],
+      "Slots": [
+        { "Kind": "DynamicRule", "Label": "Gauntlet #1", "MinDifficulty": 3 },
+        { "Kind": "DynamicRule", "Label": "Gauntlet #2", "MinDifficulty": 4 },
+        { "Kind": "BlindAudition", "Label": "Blind Gauntlet" },
+        { "Kind": "DynamicRule", "Label": "Gauntlet #4", "MinDifficulty": 4 },
+        { "Kind": "PlayerChoice", "Label": "Final Gamble" }
+      ]
+    }
+  ]
+}

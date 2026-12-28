@@ -1,0 +1,324 @@
+{
+  "Version": 1,
+  "Items": [
+    {
+      "Id": "shop_badge_garage_punk",
+      "Name": "Garage Punk Pin",
+      "Description": "Gritty analog dive-bar nameplate badge.",
+      "Category": "Badge",
+      "Price": 250,
+      "RequiredEra": 1,
+      "BadgeTag": "GARAGE PUNK",
+      "BadgeColor": "#FB923C"
+    },
+    {
+      "Id": "shop_hw_garage_wood",
+      "Name": "Garage Woodgrain Highway",
+      "Description": "Warm analog amber highway inspired by basement dive bars.",
+      "Category": "Highway",
+      "Price": 300,
+      "RequiredEra": 1,
+      "Highway": {
+        "StarPower": "#F59E0B",
+        "Base1": "#1C130D",
+        "Base2": "#4A3122",
+        "Pattern": "#70492B",
+        "Groove1": "#2E1A0E",
+        "Groove2": "#9A5B25",
+        "GroovePattern": "#D9822B",
+        "BaseWaviness": 0.006,
+        "SideWaviness": 0.01
+      }
+    },
+    {
+      "Id": "shop_gems_vintage_sunburst",
+      "Name": "Vintage Sunburst Gems",
+      "Description": "Warm classic studio tones with golden Star Power glow.",
+      "Category": "ColorProfile",
+      "Price": 400,
+      "RequiredEra": 1,
+      "Gems": {
+        "Green": "#65A30D",
+        "Red": "#DC2626",
+        "Yellow": "#EAB308",
+        "Blue": "#0284C7",
+        "Orange": "#EA580C",
+        "Open": "#A16207",
+        "StarPower": "#FDE047"
+      }
+    },
+    {
+      "Id": "shop_hw_dive_crimson",
+      "Name": "Dive Bar Velvet Crimson",
+      "Description": "Deep crimson stage highway with electric magenta overdrive.",
+      "Category": "Highway",
+      "Price": 450,
+      "RequiredEra": 1,
+      "Highway": {
+        "StarPower": "#F43F5E",
+        "Base1": "#1E080F",
+        "Base2": "#5A1328",
+        "Pattern": "#881D3D",
+        "Groove1": "#31091D",
+        "Groove2": "#B91C5C",
+        "GroovePattern": "#F43F5E",
+        "BaseWaviness": 0.01,
+        "SideWaviness": 0.014
+      }
+    },
+    {
+      "Id": "shop_badge_van_life",
+      "Name": "Tour Van Crew Badge",
+      "Description": "Earned your wheels on the indie club circuit.",
+      "Category": "Badge",
+      "Price": 600,
+      "RequiredEra": 2,
+      "BadgeTag": "VAN LIFE",
+      "BadgeColor": "#38BDF8"
+    },
+    {
+      "Id": "shop_hw_neon_club",
+      "Name": "Neon Club Pulse Highway",
+      "Description": "Electric cyan & ultraviolet club-circuit highway.",
+      "Category": "Highway",
+      "Price": 850,
+      "RequiredEra": 2,
+      "Highway": {
+        "StarPower": "#22D3EE",
+        "Base1": "#090B24",
+        "Base2": "#1D286B",
+        "Pattern": "#2563EB",
+        "Groove1": "#1B0938",
+        "Groove2": "#7C3AED",
+        "GroovePattern": "#06B6D4",
+        "BaseWaviness": 0.015,
+        "SideWaviness": 0.02
+      }
+    },
+    {
+      "Id": "shop_gems_cyber_neon",
+      "Name": "Cyber Neon Gems",
+      "Description": "High-contrast synthwave neon frets and luminous Star Power.",
+      "Category": "ColorProfile",
+      "Price": 900,
+      "RequiredEra": 2,
+      "Gems": {
+        "Green": "#00FF9D",
+        "Red": "#FF2A85",
+        "Yellow": "#FFF01F",
+        "Blue": "#00D2FF",
+        "Orange": "#FF7A00",
+        "Open": "#C084FC",
+        "StarPower": "#FFFFFF"
+      }
+    },
+    {
+      "Id": "shop_badge_custom_shop",
+      "Name": "Custom Shop Virtuoso Badge",
+      "Description": "Signature session-player nameplate badge.",
+      "Category": "Badge",
+      "Price": 950,
+      "RequiredEra": 2,
+      "BadgeTag": "CUSTOM SHOP",
+      "BadgeColor": "#34D399"
+    },
+    {
+      "Id": "shop_gems_studio_pastel",
+      "Name": "Studio Custom Shop Palette",
+      "Description": "Crisp mint, coral, butterscotch, and sky-blue boutique finish.",
+      "Category": "ColorProfile",
+      "Price": 1000,
+      "RequiredEra": 2,
+      "Gems": {
+        "Green": "#34D399",
+        "Red": "#FB7185",
+        "Yellow": "#FDE68A",
+        "Blue": "#60A5FA",
+        "Orange": "#FDBA74",
+        "Open": "#C4B5FD",
+        "StarPower": "#A5F3FC"
+      }
+    },
+    {
+      "Id": "shop_hw_midnight_synth",
+      "Name": "Midnight Synthwave Highway",
+      "Description": "Retro sunset magenta grid with animated wave shimmer.",
+      "Category": "Highway",
+      "Price": 1100,
+      "RequiredEra": 2,
+      "Highway": {
+        "StarPower": "#EC4899",
+        "Base1": "#120624",
+        "Base2": "#4C1D95",
+        "Pattern": "#DB2777",
+        "Groove1": "#26083B",
+        "Groove2": "#9333EA",
+        "GroovePattern": "#F472B6",
+        "BaseWaviness": 0.022,
+        "SideWaviness": 0.025
+      }
+    },
+    {
+      "Id": "shop_gems_molten_metal",
+      "Name": "Molten Pyro Gems",
+      "Description": "Blazing magma & white-hot festival pyro note palette.",
+      "Category": "ColorProfile",
+      "Price": 2000,
+      "RequiredEra": 3,
+      "Gems": {
+        "Green": "#84CC16",
+        "Red": "#FF1E1E",
+        "Yellow": "#FFD700",
+        "Blue": "#38BDF8",
+        "Orange": "#FF5500",
+        "Open": "#F43F5E",
+        "StarPower": "#FEF08A"
+      }
+    },
+    {
+      "Id": "shop_hw_arena_pyro",
+      "Name": "Arena Pyro Inferno Highway",
+      "Description": "Fiery gold & ember arena highway built for festival headliners.",
+      "Category": "Highway",
+      "Price": 2200,
+      "RequiredEra": 3,
+      "Highway": {
+        "StarPower": "#FACC15",
+        "Base1": "#1C0B05",
+        "Base2": "#7C2D12",
+        "Pattern": "#EA580C",
+        "Groove1": "#2E1005",
+        "Groove2": "#C2410C",
+        "GroovePattern": "#FBBF24",
+        "BaseWaviness": 0.018,
+        "SideWaviness": 0.022
+      }
+    },
+    {
+      "Id": "shop_badge_arena_vip",
+      "Name": "Arena VIP All-Access",
+      "Description": "Backstage VIP badge reserved for Arena Era headliners.",
+      "Category": "Badge",
+      "Price": 2500,
+      "RequiredEra": 3,
+      "BadgeTag": "ARENA VIP",
+      "BadgeColor": "#C084FC"
+    },
+    {
+      "Id": "shop_gems_ice_diamond",
+      "Name": "Ice Diamond Gems",
+      "Description": "Crystalline frosted frets with glacial star-power flash.",
+      "Category": "ColorProfile",
+      "Price": 2500,
+      "RequiredEra": 3,
+      "Gems": {
+        "Green": "#2DD4BF",
+        "Red": "#F43F5E",
+        "Yellow": "#FEF08A",
+        "Blue": "#38BDF8",
+        "Orange": "#FB923C",
+        "Open": "#E0E7FF",
+        "StarPower": "#E0F2FE"
+      }
+    },
+    {
+      "Id": "shop_hw_cobalt_storm",
+      "Name": "Electric Cobalt Storm Highway",
+      "Description": "High-voltage cobalt lightning runway with intense overdrive groove.",
+      "Category": "Highway",
+      "Price": 2800,
+      "RequiredEra": 3,
+      "Highway": {
+        "StarPower": "#67E8F9",
+        "Base1": "#041124",
+        "Base2": "#1E3A8A",
+        "Pattern": "#3B82F6",
+        "Groove1": "#082F49",
+        "Groove2": "#0284C7",
+        "GroovePattern": "#7DD3FC",
+        "BaseWaviness": 0.025,
+        "SideWaviness": 0.03
+      }
+    },
+    {
+      "Id": "shop_badge_solid_gold_vip",
+      "Name": "24K Solid Gold Badge",
+      "Description": "Prestige status emblem for wealthy stadium legends.",
+      "Category": "Badge",
+      "Price": 8000,
+      "RequiredEra": 4,
+      "IsPrestige": true,
+      "BadgeTag": "24K GOLD",
+      "BadgeColor": "#FDE047"
+    },
+    {
+      "Id": "shop_hw_solid_gold",
+      "Name": "Solid Gold Prestige Highway",
+      "Description": "Endgame luxury: shimmering 24K solid gold highway & radiant overdrive.",
+      "Category": "Highway",
+      "Price": 10000,
+      "RequiredEra": 4,
+      "IsPrestige": true,
+      "Highway": {
+        "StarPower": "#FEF08A",
+        "Base1": "#1F1704",
+        "Base2": "#78550A",
+        "Pattern": "#CA8A04",
+        "Groove1": "#362604",
+        "Groove2": "#B45309",
+        "GroovePattern": "#FDE047",
+        "BaseWaviness": 0.02,
+        "SideWaviness": 0.026
+      }
+    },
+    {
+      "Id": "shop_gems_solid_gold",
+      "Name": "24K Gold & Obsidian Gems",
+      "Description": "Prestige gold-accented frets & blazing gold-platinum Star Power.",
+      "Category": "ColorProfile",
+      "Price": 12000,
+      "RequiredEra": 4,
+      "IsPrestige": true,
+      "Gems": {
+        "Green": "#A3E635",
+        "Red": "#F97316",
+        "Yellow": "#FDE047",
+        "Blue": "#FACC15",
+        "Orange": "#F59E0B",
+        "Open": "#FEF9C3",
+        "StarPower": "#FFFBEB"
+      }
+    },
+    {
+      "Id": "shop_hw_platinum_starlight",
+      "Name": "Platinum Starlight Highway",
+      "Description": "Ultra-prestige shimmering silver-platinum highway for living legends.",
+      "Category": "Highway",
+      "Price": 15000,
+      "RequiredEra": 4,
+      "IsPrestige": true,
+      "Highway": {
+        "StarPower": "#FFFFFF",
+        "Base1": "#0F172A",
+        "Base2": "#475569",
+        "Pattern": "#CBD5E1",
+        "Groove1": "#1E293B",
+        "Groove2": "#94A3B8",
+        "GroovePattern": "#F8FAFC",
+        "BaseWaviness": 0.024,
+        "SideWaviness": 0.03
+      }
+    },
+    {
+      "Id": "shop_badge_rock_royalty",
+      "Name": "Rock Royalty Crown",
+      "Description": "The ultimate endgame flex badge in the Gear Shop.",
+      "Category": "Badge",
+      "Price": 20000,
+      "RequiredEra": 4,
+      "IsPrestige": true,
+      "BadgeTag": "ROYALTY",
+      "BadgeColor": "#F59E0B"
+    }
+  ]
+}
