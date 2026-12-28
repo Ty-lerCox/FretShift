@@ -464,7 +464,7 @@ namespace YARG.Online
                 else if (OnlineSessionManager.IsClientConnected)
                 {
                     rttMs = OnlineSessionManager.HostRttMs;
-                    var lobby = OnlineSessionManager.LatestLobbyState;
+                    var lobby = OnlineSessionManager.Client?.LatestLobbyState;
                     if (lobby != null && desc.OwnerPeerId != lobby.HostPeerId)
                     {
                         for (int p = 0; p < lobby.Peers.Count; p++)
@@ -507,6 +507,31 @@ namespace YARG.Online
             foreach (var seatId in _remoteSeatsById.Keys)
             {
                 _liveAudioBridge.SetRemoteSeatListenMode(seatId, mode);
+            }
+        }
+
+        /// <summary>
+        /// Used strictly by the automated dual-instance CLI loopback self-test to emit a harmless
+        /// synthetic local GameInput (fret release / pitch pulse) so end-to-end Phase B InputFrameBatch
+        /// streaming &amp; remote BaseEngine consumption are verified over real 127.0.0.1 UDP.
+        /// </summary>
+        public void InjectSelfTestLocalInputPulse()
+        {
+            if (_gameManager == null || _holdingStartBarrier || _gameManager.Paused) return;
+            double t = _gameManager.InputTime;
+            foreach (var (seatId, bp) in _localSeatBindings)
+            {
+                if (!_outboundInputWindows.TryGetValue(seatId, out var win)) continue;
+                if (bp is VocalsPlayer)
+                {
+                    // Synthetic MIDI pitch 60.0f vocal frame
+                    win.RecordInput(t, 0, BitConverter.SingleToInt32Bits(60.0f));
+                }
+                else
+                {
+                    // Harmless green fret release (0)
+                    win.RecordInput(t, 0, 0);
+                }
             }
         }
 

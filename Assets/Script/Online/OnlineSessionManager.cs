@@ -1474,9 +1474,15 @@ namespace YARG.Online
             // Host waits for Guest connection + library intersection, then launches shared song with -2 st Runtime Transpose
             if (IsHost && !_selfTestSongLaunched && _host != null && _host.RemotePeerCount >= 1)
             {
+                // Prefer a shared song with BOTH FiveFretGuitar and Vocals so Host renders remote VocalsPlayer
+                // AND Guest renders remote FiveFretGuitarPlayer in the exact same 2-instance loopback run!
                 var sharedSong = SongContainer.Songs.FirstOrDefault(s =>
                     _host.LibraryIntersection.EvaluateHostSong(s.Hash).AllPeersHaveSong &&
-                    s.HasInstrument(Instrument.FiveFretGuitar));
+                    s.HasInstrument(Instrument.FiveFretGuitar) &&
+                    s.HasInstrument(Instrument.Vocals))
+                    ?? SongContainer.Songs.FirstOrDefault(s =>
+                        _host.LibraryIntersection.EvaluateHostSong(s.Hash).AllPeersHaveSong &&
+                        s.HasInstrument(Instrument.FiveFretGuitar));
 
                 if (sharedSong != null)
                 {
@@ -1500,9 +1506,21 @@ namespace YARG.Online
                 }
             }
 
+            // Emit synthetic Phase B input pulses while unpaused so real GameInputs stream both ways over UDP
+            var activeGm = GlobalVariables.Instance.CurrentScene == SceneIndex.Gameplay
+                ? UnityEngine.Object.FindFirstObjectByType<YARG.Gameplay.GameManager>()
+                : null;
+            if (activeGm != null && activeGm.OnlineCoordinator != null && !activeGm.Paused && !activeGm.OnlineCoordinator.IsHoldingStartBarrier)
+            {
+                if (Time.frameCount % 6 == 0)
+                {
+                    activeGm.OnlineCoordinator.InjectSelfTestLocalInputPulse();
+                }
+            }
+
             // Once live telemetry + non-zero combined BandScore flow, exercise synchronized Host Pause -> ResumeAtServerMonoMs!
             if (IsHost &&
-                GlobalVariables.Instance.CurrentScene == SceneIndex.Gameplay &&
+                activeGm != null &&
                 _selfTestTelemetryPacketsReceived >= 30 &&
                 _selfTestPeakBandScore > 0)
             {
@@ -1514,32 +1532,38 @@ namespace YARG.Online
                         DialogManager.Instance.ClearDialog();
                     }
 
-                    var gm = UnityEngine.Object.FindFirstObjectByType<YARG.Gameplay.GameManager>();
-                    if (gm != null && !gm.Paused)
+                    if (!activeGm.Paused)
                     {
                         _selfTestPauseTested = true;
                         _selfTestPausedAtRealtime = Time.realtimeSinceStartup;
-                        YargLogger.LogInfo($"[Online/SelfTest] Host triggering synchronized Band Pause (CanPause={gm.CanPause}, Failed={gm.PlayerHasFailed}, HudEdit={gm.IsHudEditing})...");
-                        gm.Pause(showMenu: true);
+                        YargLogger.LogInfo($"[Online/SelfTest] Host triggering synchronized Band Pause (CanPause={activeGm.CanPause}, Failed={activeGm.PlayerHasFailed}, HudEdit={activeGm.IsHudEditing})...");
+                        activeGm.Pause(showMenu: true);
                     }
                 }
                 else if (!_selfTestResumeTested && Time.realtimeSinceStartup - _selfTestPausedAtRealtime >= 0.7f)
                 {
-                    var gm = UnityEngine.Object.FindFirstObjectByType<YARG.Gameplay.GameManager>();
-                    if (gm != null && gm.Paused)
+                    if (activeGm.Paused)
                     {
                         _selfTestResumeTested = true;
                         YargLogger.LogInfo("[Online/SelfTest] Host triggering synchronized ResumeAtServerMonoMs...");
-                        gm.Resume();
+                        activeGm.Resume();
                     }
                 }
             }
 
-            // Pass once live telemetry, combined BandScore > 0, synchronized Pause + ResumeAtServerMonoMs,
-            // AND at least 15 fresh post-resume telemetry packets have completed cleanly!
-            // Host waits 5 extra packets beyond Guest so Guest always finishes cleanly before Host closes socket.
+            // Pass once live telemetry, Phase B live remote highway/vocals, InputFrameBatch exchange,
+            // non-double-counted BandScore > 0, synchronized Pause + ResumeAtServerMonoMs,
+            // AND at least 12-20 fresh post-resume telemetry packets have completed cleanly!
             int requiredPostResumePackets = IsHost ? 20 : 12;
-            if (GlobalVariables.Instance.CurrentScene == SceneIndex.Gameplay &&
+            var coord = activeGm?.OnlineCoordinator;
+            bool phaseBReady = coord != null &&
+                (coord.LiveRemoteHighwaysCount + coord.LiveRemoteVocalsCount) >= 1 &&
+                coord.LocalInputBatchesSent >= 15 &&
+                coord.RemoteInputBatchesReceived >= 10 &&
+                coord.RemoteUniqueInputsReceived >= 1;
+
+            if (activeGm != null &&
+                phaseBReady &&
                 _selfTestPauseEventsReceived >= 1 &&
                 _selfTestResumeEventsReceived >= 1 &&
                 _selfTestTelemetryPacketsReceived >= _selfTestTelemetryAtResume + requiredPostResumePackets &&
@@ -1547,23 +1571,53 @@ namespace YARG.Online
                 ((IsHost && _host?.Phase == OnlineLobbyPhase.InGameplay) ||
                  (IsClientConnected && _client?.ActiveSongStart != null)))
             {
-                WriteSelfTestReportAndQuit(true, "Dual-instance 127.0.0.1 loopback passed handshake, Band snapshot, library intersection, -2 st transpose sync, AllPeersReady start barrier, synchronized Pause/ResumeAtServerMonoMs, live 20 Hz telemetry, and combined BandScore > 0!");
+                // Prove BandScore is NOT double-counting remote visual BasePlayer scores!
+                int expectedBandScore = coord!.RemoteBandScoreContribution;
+                foreach (var p in activeGm.Players)
+                {
+                    if (!p.Player.IsRemote) expectedBandScore += p.Score + p.BandBonusScore;
+                }
+                bool noDoubleCount = activeGm.BandScore == expectedBandScore;
+
+                WriteSelfTestReportAndQuit(noDoubleCount, noDoubleCount
+                    ? "Dual-instance 127.0.0.1 loopback passed Phase A+B: handshake, Band snapshot, library intersection, -2 st transpose, live remote highway & vocal rendering, 30 Hz InputFrameBatch streaming, synchronized Pause/Resume, and exact non-double-counted BandScore!"
+                    : $"BandScore double-count mismatch: actual={activeGm.BandScore}, expected={expectedBandScore}");
             }
         }
 
         private static void EnsureSelfTestBotSeated()
         {
-            if (PlayerContainer.Players.Any(p => !p.SittingOut)) return;
+            // Ensure ShowRemoteHighways is ON for the Phase B live loopback test
+            if (YARG.Settings.SettingsManager.Settings != null)
+            {
+                YARG.Settings.SettingsManager.Settings.ShowRemoteHighways.Value = true;
+            }
 
-            var botProfile = PlayerContainer.Profiles.FirstOrDefault(p => p.IsBot && p.GameMode == GameMode.FiveFretGuitar);
+            bool isHostRole = CommandLineArgs.OnlineAutoHostPort > 0;
+            GameMode desiredMode = isHostRole ? GameMode.FiveFretGuitar : GameMode.Vocals;
+            Instrument desiredInstrument = isHostRole ? Instrument.FiveFretGuitar : Instrument.Vocals;
+            string desiredName = isHostRole ? "SelfTestHostGuitar" : "SelfTestGuestVocals";
+
+            if (PlayerContainer.Players.Any(p => !p.SittingOut && p.Profile.GameMode == desiredMode))
+            {
+                return;
+            }
+
+            // Clear any mismatched residual players in isolated test profile
+            foreach (var existing in PlayerContainer.Players.ToList())
+            {
+                PlayerContainer.DisposePlayer(existing);
+            }
+
+            var botProfile = PlayerContainer.Profiles.FirstOrDefault(p => p.IsBot && p.GameMode == desiredMode && p.Name == desiredName);
             if (botProfile == null)
             {
                 botProfile = new YargProfile
                 {
-                    Name = CommandLineArgs.OnlineAutoHostPort > 0 ? "SelfTestHostBot" : "SelfTestGuestBot",
+                    Name = desiredName,
                     IsBot = true,
-                    GameMode = GameMode.FiveFretGuitar,
-                    CurrentInstrument = Instrument.FiveFretGuitar,
+                    GameMode = desiredMode,
+                    CurrentInstrument = desiredInstrument,
                     CurrentDifficulty = Difficulty.Medium,
                 };
                 PlayerContainer.AddProfile(botProfile);
@@ -1578,6 +1632,8 @@ namespace YARG.Online
             _selfTestError = passed ? string.Empty : note;
 
             var db = AccountContainer.Database;
+            var gm = UnityEngine.Object.FindFirstObjectByType<YARG.Gameplay.GameManager>();
+            var coord = gm?.OnlineCoordinator;
             var report = new
             {
                 passed,
@@ -1592,6 +1648,13 @@ namespace YARG.Online
                 transposeSemitones = ActiveRunCommand?.TransposeSemitones ?? 0,
                 telemetryPacketsReceived = _selfTestTelemetryPacketsReceived,
                 peakBandScore = _selfTestPeakBandScore,
+                gameManagerBandScore = gm?.BandScore ?? -1,
+                remoteBandScoreContribution = coord?.RemoteBandScoreContribution ?? -1,
+                liveRemoteHighwaysCount = coord?.LiveRemoteHighwaysCount ?? -1,
+                liveRemoteVocalsCount = coord?.LiveRemoteVocalsCount ?? -1,
+                localInputBatchesSent = coord?.LocalInputBatchesSent ?? -1,
+                remoteInputBatchesReceived = coord?.RemoteInputBatchesReceived ?? -1,
+                remoteUniqueInputsReceived = coord?.RemoteUniqueInputsReceived ?? -1,
                 pauseEventsReceived = _selfTestPauseEventsReceived,
                 resumeEventsReceived = _selfTestResumeEventsReceived,
                 clockOffsetMs = _client?.ClockSync.OffsetMs ?? 0.0,
