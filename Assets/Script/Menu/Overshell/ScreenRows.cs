@@ -633,9 +633,17 @@ namespace YARG.Menu.Overshell
             }
 
             var activeAccount = AccountContainer.GetActiveAccount(profile.Id);
-            string body = activeAccount != null
-                ? $"{activeAccount.DisplayName} (${activeAccount.CurrencyBalance:N0})"
-                : _game.Text("Menu.DifficultySelect.AccountGuest");
+            string body;
+            if (activeAccount != null)
+            {
+                var badge = AccountContainer.GetEquippedBadge(activeAccount.Id);
+                string badgePart = badge != null ? $" [{badge.Tag}]" : string.Empty;
+                body = $"{activeAccount.DisplayName}{badgePart} (${activeAccount.CurrencyBalance:N0})";
+            }
+            else
+            {
+                body = _game.Text("Menu.DifficultySelect.AccountGuest");
+            }
             if (AccountContainer.HasSessionOverride(profile.Id))
             {
                 body += " *";
@@ -694,6 +702,17 @@ namespace YARG.Menu.Overshell
                     key: new RowKey(RowId.Option, AccountActionKind.ViewAchievements),
                     body: _game.Text("Menu.DifficultySelect.AccountAchievements"),
                     pick: RowPick.RunAccountAction(AccountActionKind.ViewAchievements)));
+
+                var equipped = AccountContainer.GetEquippedBadge(activeAccount.Id);
+                string badgeLabel = equipped != null
+                    ? $"{_game.Text("Menu.DifficultySelect.AccountBadges")}: [{equipped.Tag}]"
+                    : _game.Text("Menu.DifficultySelect.AccountBadges");
+                rows.Add(ShownRow.Button(
+                    key: new RowKey(RowId.Option, AccountActionKind.EquipBadge),
+                    body: badgeLabel,
+                    pick: RowPick.RunAccountAction(AccountActionKind.EquipBadge),
+                    wrapIfLong: true,
+                    allowTinyText: true));
 
                 rows.Add(ShownRow.Button(
                     key: new RowKey(RowId.Option, AccountActionKind.RenameCurrent),

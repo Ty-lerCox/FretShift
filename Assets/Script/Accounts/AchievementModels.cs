@@ -50,6 +50,35 @@ namespace YARG.Accounts
         public int MinStars { get; set; }
         public float MinPercent { get; set; }
         public bool RequireFc { get; set; }
+
+        // Optional item/badge drop automatically granted into AccountUnlocks on unlock
+        public string? RewardUnlockCategory { get; set; }
+        public string? RewardUnlockItemId { get; set; }
+        public string? RewardUnlockName { get; set; }
+        public string? RewardBadgeTag { get; set; }
+        public string? RewardBadgeColor { get; set; }
+
+        // Optional mastery track override (Guitar, Bass, Drums, Vocals, Keys, RealGuitar, Band, MultiInstrument, etc.)
+        public string? MasteryTrack { get; set; }
+    }
+
+    public sealed class AccountBadgeInfo
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Tag { get; set; } = string.Empty;
+        public string ColorHex { get; set; } = "#FACC15";
+        public string SourceAchievementId { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+    }
+
+    public sealed class AchievementTrackSummary
+    {
+        public string TrackId { get; set; } = string.Empty;
+        public string DisplayName { get; set; } = string.Empty;
+        public int UnlockedCount { get; set; }
+        public int TotalCount { get; set; }
+        public int Percent => TotalCount <= 0 ? 0 : (int) Math.Round(100.0 * UnlockedCount / TotalCount);
     }
 
     public sealed class AchievementCatalogFile
@@ -118,5 +147,7 @@ namespace YARG.Accounts
         public long TotalCurrencyEarned => SongCurrencyEarned + AchievementCurrencyEarned;
         public long NewBalance { get; set; }
         public List<AchievementDefinition> NewlyUnlocked { get; set; } = new();
+        public List<string> NewlyGrantedUnlockIds { get; set; } = new();
+        public string? AutoEquippedBadgeId { get; set; }
     }
 }

@@ -1,5 +1,5 @@
 {
-  "Version": 1,
+  "Version": 2,
   "Achievements": [
     {
       "Id": "first_gig",
@@ -8,7 +8,12 @@
       "Category": "Milestones",
       "RewardCurrency": 150,
       "RuleType": "SongsCompleted",
-      "TargetValue": 1
+      "TargetValue": 1,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_first_gig",
+      "RewardUnlockName": "Open Mic Rookie",
+      "RewardBadgeTag": "ROOKIE",
+      "RewardBadgeColor": "#94A3B8"
     },
     {
       "Id": "warming_up",
@@ -35,7 +40,12 @@
       "Category": "Milestones",
       "RewardCurrency": 3000,
       "RuleType": "SongsCompleted",
-      "TargetValue": 100
+      "TargetValue": 100,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_century",
+      "RewardUnlockName": "Century Club",
+      "RewardBadgeTag": "CENTURY",
+      "RewardBadgeColor": "#38BDF8"
     },
     {
       "Id": "diverse_setlist",
@@ -89,7 +99,12 @@
       "Category": "Milestones",
       "RewardCurrency": 1200,
       "RuleType": "SetlistLength",
-      "TargetValue": 5
+      "TargetValue": 5,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_marathon",
+      "RewardUnlockName": "Marathon Headliner",
+      "RewardBadgeTag": "MARATHON",
+      "RewardBadgeColor": "#FB923C"
     },
     {
       "Id": "flawless_fretwork",
@@ -100,7 +115,12 @@
       "RuleType": "SingleRunPerformance",
       "InstrumentFilter": "Guitar",
       "MinDifficulty": "Expert",
-      "RequireFc": true
+      "RequireFc": true,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_guitar_fc",
+      "RewardUnlockName": "Flawless Fretwork",
+      "RewardBadgeTag": "GUITAR FC",
+      "RewardBadgeColor": "#FACC15"
     },
     {
       "Id": "flawless_groove",
@@ -111,7 +131,12 @@
       "RuleType": "SingleRunPerformance",
       "InstrumentFilter": "Bass",
       "MinDifficulty": "Expert",
-      "RequireFc": true
+      "RequireFc": true,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_bass_fc",
+      "RewardUnlockName": "Flawless Groove",
+      "RewardBadgeTag": "BASS FC",
+      "RewardBadgeColor": "#A855F7"
     },
     {
       "Id": "flawless_drumming",
@@ -122,7 +147,12 @@
       "RuleType": "SingleRunPerformance",
       "InstrumentFilter": "Drums",
       "MinDifficulty": "Expert",
-      "RequireFc": true
+      "RequireFc": true,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_drums_fc",
+      "RewardUnlockName": "Flawless Drumming",
+      "RewardBadgeTag": "DRUMS FC",
+      "RewardBadgeColor": "#EF4444"
     },
     {
       "Id": "flawless_singing",
@@ -133,7 +163,12 @@
       "RuleType": "SingleRunPerformance",
       "InstrumentFilter": "Vocals",
       "MinDifficulty": "Expert",
-      "RequireFc": true
+      "RequireFc": true,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_vocals_fc",
+      "RewardUnlockName": "Flawless Singing",
+      "RewardBadgeTag": "VOCALS FC",
+      "RewardBadgeColor": "#38BDF8"
     },
     {
       "Id": "flawless_keys",
@@ -144,7 +179,12 @@
       "RuleType": "SingleRunPerformance",
       "InstrumentFilter": "Keys",
       "MinDifficulty": "Expert",
-      "RequireFc": true
+      "RequireFc": true,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_keys_fc",
+      "RewardUnlockName": "Ivory Virtuoso",
+      "RewardBadgeTag": "KEYS FC",
+      "RewardBadgeColor": "#2DD4BF"
     },
     {
       "Id": "real_deal",
@@ -154,7 +194,12 @@
       "RewardCurrency": 600,
       "RuleType": "SingleRunPerformance",
       "InstrumentFilter": "RealGuitar",
-      "MinStars": 5
+      "MinStars": 5,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_real_deal",
+      "RewardUnlockName": "The Real Deal",
+      "RewardBadgeTag": "REAL AXE",
+      "RewardBadgeColor": "#34D399"
     },
     {
       "Id": "real_guitar_expert",
@@ -165,7 +210,12 @@
       "RuleType": "SingleRunPerformance",
       "InstrumentFilter": "RealGuitar",
       "MinDifficulty": "Hard",
-      "MinStars": 5
+      "MinStars": 5,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_axe_master",
+      "RewardUnlockName": "Axe Master",
+      "RewardBadgeTag": "AXE MASTER",
+      "RewardBadgeColor": "#10B981"
     },
     {
       "Id": "real_guitar_fc",
@@ -175,7 +225,12 @@
       "RewardCurrency": 2000,
       "RuleType": "SingleRunPerformance",
       "InstrumentFilter": "RealGuitar",
-      "RequireFc": true
+      "RequireFc": true,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_real_virtuoso",
+      "RewardUnlockName": "Real Guitar Virtuoso",
+      "RewardBadgeTag": "REAL VIRTUOSO",
+      "RewardBadgeColor": "#FDE047"
     },
     {
       "Id": "perfectionist",
@@ -184,7 +239,12 @@
       "Category": "Performance",
       "RewardCurrency": 400,
       "RuleType": "FcSongs",
-      "TargetValue": 1
+      "TargetValue": 1,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_fc",
+      "RewardUnlockName": "Perfectionist",
+      "RewardBadgeTag": "100% FC",
+      "RewardBadgeColor": "#FBBF24"
     },
     {
       "Id": "ten_fcs",
@@ -193,7 +253,12 @@
       "Category": "Performance",
       "RewardCurrency": 2000,
       "RuleType": "FcSongs",
-      "TargetValue": 10
+      "TargetValue": 10,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_untouchable",
+      "RewardUnlockName": "Untouchable",
+      "RewardBadgeTag": "UNTOUCHABLE",
+      "RewardBadgeColor": "#F59E0B"
     },
     {
       "Id": "solid_gold_baby",
@@ -202,7 +267,12 @@
       "Category": "Performance",
       "RewardCurrency": 500,
       "RuleType": "GoldStarSongs",
-      "TargetValue": 1
+      "TargetValue": 1,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_solid_gold",
+      "RewardUnlockName": "Solid Gold, Baby!",
+      "RewardBadgeTag": "SOLID GOLD",
+      "RewardBadgeColor": "#FDE047"
     },
     {
       "Id": "golden_era",
@@ -211,7 +281,12 @@
       "Category": "Performance",
       "RewardCurrency": 2500,
       "RuleType": "GoldStarSongs",
-      "TargetValue": 15
+      "TargetValue": 15,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_golden_era",
+      "RewardUnlockName": "Golden Era",
+      "RewardBadgeTag": "GOLD ERA",
+      "RewardBadgeColor": "#F59E0B"
     },
     {
       "Id": "sharp_shooter",
@@ -248,7 +323,12 @@
       "Category": "Performance",
       "RewardCurrency": 1500,
       "RuleType": "NoteStreak",
-      "TargetValue": 1000
+      "TargetValue": 1000,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_1k_streak",
+      "RewardUnlockName": "Thousand-Note Legend",
+      "RewardBadgeTag": "1K STREAK",
+      "RewardBadgeColor": "#F472B6"
     },
     {
       "Id": "overdrive_overdose",
@@ -284,7 +364,12 @@
       "Category": "Band & Co-op",
       "RewardCurrency": 1500,
       "RuleType": "BandScore",
-      "TargetValue": 1000000
+      "TargetValue": 1000000,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_million_club",
+      "RewardUnlockName": "Million Point Club",
+      "RewardBadgeTag": "1M CLUB",
+      "RewardBadgeColor": "#60A5FA"
     },
     {
       "Id": "full_band_gold",
@@ -303,7 +388,12 @@
       "Category": "Band & Co-op",
       "RewardCurrency": 2500,
       "RuleType": "FullBandFc",
-      "MinBandSize": 2
+      "MinBandSize": 2,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_band_fc",
+      "RewardUnlockName": "Band of Perfection",
+      "RewardBadgeTag": "BAND FC",
+      "RewardBadgeColor": "#FDE047"
     },
     {
       "Id": "unison_master",
@@ -321,7 +411,12 @@
       "Category": "Band & Co-op",
       "RewardCurrency": 500,
       "RuleType": "BandRevive",
-      "TargetValue": 1
+      "TargetValue": 1,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_band_savior",
+      "RewardUnlockName": "Band Savior",
+      "RewardBadgeTag": "SAVIOR",
+      "RewardBadgeColor": "#34D399"
     },
     {
       "Id": "double_threat",
@@ -339,7 +434,12 @@
       "Category": "Multi-Instrument",
       "RewardCurrency": 1500,
       "RuleType": "CoreFourInstruments",
-      "TargetValue": 4
+      "TargetValue": 4,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_core_four",
+      "RewardUnlockName": "Renaissance Rocker",
+      "RewardBadgeTag": "CORE-4",
+      "RewardBadgeColor": "#C084FC"
     },
     {
       "Id": "one_person_band",
@@ -348,7 +448,12 @@
       "Category": "Multi-Instrument",
       "RewardCurrency": 1000,
       "RuleType": "DualWield",
-      "TargetValue": 2
+      "TargetValue": 2,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_dual_wield",
+      "RewardUnlockName": "One-Person Band",
+      "RewardBadgeTag": "DUAL-WIELD",
+      "RewardBadgeColor": "#22D3EE"
     },
     {
       "Id": "moving_on_up",
@@ -375,7 +480,12 @@
       "Category": "Economy",
       "RewardCurrency": 2500,
       "RuleType": "LifetimeCurrency",
-      "TargetValue": 25000
+      "TargetValue": 25000,
+      "RewardUnlockCategory": "Badge",
+      "RewardUnlockItemId": "badge_high_roller",
+      "RewardUnlockName": "High Roller",
+      "RewardBadgeTag": "HIGH ROLLER",
+      "RewardBadgeColor": "#4ADE80"
     },
     {
       "Id": "big_spender",

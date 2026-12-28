@@ -141,6 +141,7 @@ namespace YARG.Menu.Overshell
         RenameCurrent,
         SaveAsDefault,
         ViewAchievements,
+        EquipBadge,
     }
 
     /// <summary>

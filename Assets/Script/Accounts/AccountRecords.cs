@@ -22,6 +22,8 @@ namespace YARG.Accounts
 
         public long TotalFans { get; set; }
 
+        public string EquippedBadgeId { get; set; } = string.Empty;
+
         public DateTime CreatedAt { get; set; }
 
         public DateTime LastPlayedAt { get; set; }

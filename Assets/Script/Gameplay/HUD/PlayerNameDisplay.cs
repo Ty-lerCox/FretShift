@@ -8,6 +8,7 @@ using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
 using UnityEngine.UI;
+using YARG.Accounts;
 using YARG.Core;
 using YARG.Core.Logging;
 using YARG.Gameplay.Player;
@@ -56,7 +57,8 @@ namespace YARG.Gameplay.HUD
             }
 
             var profile = player.Profile;
-            _playerName.text = profile.Name;
+            _playerName.richText = true;
+            _playerName.text = AccountContainer.FormatPlayerDisplayName(profile, player.IsReplay);
 
             if (profile.Avatar != null)
             {

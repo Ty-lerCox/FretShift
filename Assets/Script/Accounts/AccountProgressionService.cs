@@ -159,6 +159,8 @@ namespace YARG.Accounts
                             balance = postAchBalance;
                             rewards.AchievementCurrencyEarned += def.RewardCurrency;
                             rewards.NewlyUnlocked.Add(def);
+
+                            GrantAchievementItemDrop(db, accountId, def, rewards);
                         }
                     }
 
@@ -173,6 +175,89 @@ namespace YARG.Accounts
             }
 
             return results;
+        }
+
+        /// <summary>
+        /// Ensures any account that unlocked achievements before Milestone 2 receives newly attached
+        /// item/badge drops without charging currency or double-paying achievement rewards.
+        /// </summary>
+        public static int BackfillAchievementUnlocks(AccountDatabase db, AchievementEngine engine, Guid accountId)
+        {
+            if (db == null || engine == null || accountId == Guid.Empty)
+            {
+                return 0;
+            }
+
+            var unlocked = db.GetUnlockedAchievements(accountId);
+            if (unlocked.Count == 0)
+            {
+                return 0;
+            }
+
+            int granted = 0;
+            foreach (var def in engine.Definitions)
+            {
+                if (!unlocked.ContainsKey(def.Id))
+                {
+                    continue;
+                }
+
+                if (def.RewardUnlockCategory == null || string.IsNullOrWhiteSpace(def.RewardUnlockCategory) ||
+                    def.RewardUnlockItemId == null || string.IsNullOrWhiteSpace(def.RewardUnlockItemId))
+                {
+                    continue;
+                }
+
+                if (db.TryGrantUnlock(accountId, def.RewardUnlockCategory.Trim(), def.RewardUnlockItemId.Trim(), cost: 0))
+                {
+                    granted++;
+                    if (string.Equals(def.RewardUnlockCategory, "Badge", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var latest = db.GetAccount(accountId);
+                        if (latest != null && string.IsNullOrWhiteSpace(latest.EquippedBadgeId))
+                        {
+                            db.SetEquippedBadge(accountId, def.RewardUnlockItemId.Trim());
+                        }
+                    }
+                }
+            }
+
+            return granted;
+        }
+
+        private static void GrantAchievementItemDrop(
+            AccountDatabase db,
+            Guid accountId,
+            AchievementDefinition def,
+            AccountRunRewards rewards)
+        {
+            if (def.RewardUnlockCategory == null || string.IsNullOrWhiteSpace(def.RewardUnlockCategory) ||
+                def.RewardUnlockItemId == null || string.IsNullOrWhiteSpace(def.RewardUnlockItemId))
+            {
+                return;
+            }
+
+            string category = def.RewardUnlockCategory.Trim();
+            string itemId = def.RewardUnlockItemId.Trim();
+
+            if (!db.TryGrantUnlock(accountId, category, itemId, cost: 0))
+            {
+                return;
+            }
+
+            rewards.NewlyGrantedUnlockIds.Add(itemId);
+
+            if (string.Equals(category, "Badge", StringComparison.OrdinalIgnoreCase))
+            {
+                var latest = db.GetAccount(accountId);
+                if (latest != null && string.IsNullOrWhiteSpace(latest.EquippedBadgeId))
+                {
+                    if (db.SetEquippedBadge(accountId, itemId))
+                    {
+                        rewards.AutoEquippedBadgeId = itemId;
+                    }
+                }
+            }
         }
     }
 }

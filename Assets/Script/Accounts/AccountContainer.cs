@@ -2,6 +2,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using YARG.Core.Game;
 using YARG.Core.Logging;
 using YARG.Helpers;
 using YARG.Player;
@@ -47,6 +49,11 @@ namespace YARG.Accounts
                 _achievements = AchievementEngine.LoadFromFileOrDefault(catalogPath);
 
                 SeedInitialAccountIfEmpty();
+
+                foreach (var acc in _db.GetAllAccounts())
+                {
+                    AccountProgressionService.BackfillAchievementUnlocks(_db, _achievements, acc.Id);
+                }
 
                 string catalogSource = File.Exists(catalogPath) ? catalogPath : "built-in defaults";
                 YargLogger.LogInfo(
@@ -268,6 +275,94 @@ namespace YARG.Accounts
             }
 
             return _db.GetRecentLedger(accountId, limit);
+        }
+
+        public static AccountBadgeInfo? GetBadgeInfo(string? badgeId)
+        {
+            return _achievements.GetBadgeInfo(badgeId);
+        }
+
+        public static IReadOnlyList<AccountBadgeInfo> GetAllBadges()
+        {
+            return _achievements.GetAllBadges();
+        }
+
+        public static AccountBadgeInfo? GetEquippedBadge(Guid accountId)
+        {
+            var account = GetAccount(accountId);
+            return account != null ? _achievements.GetBadgeInfo(account.EquippedBadgeId) : null;
+        }
+
+        public static List<AccountBadgeInfo> GetOwnedBadges(Guid accountId)
+        {
+            if (_db == null || accountId == Guid.Empty)
+            {
+                return new List<AccountBadgeInfo>();
+            }
+
+            var ownedRecords = _db.GetOwnedBadges(accountId);
+            var badges = new List<AccountBadgeInfo>(ownedRecords.Count);
+            foreach (var rec in ownedRecords)
+            {
+                var info = _achievements.GetBadgeInfo(rec.ItemId);
+                if (info != null)
+                {
+                    badges.Add(info);
+                }
+            }
+            return badges;
+        }
+
+        public static bool SetEquippedBadge(Guid accountId, string? badgeId)
+        {
+            if (_db == null)
+            {
+                return false;
+            }
+
+            bool ok = _db.SetEquippedBadge(accountId, badgeId);
+            if (ok)
+            {
+                NotifyChanged();
+            }
+            return ok;
+        }
+
+        public static List<AchievementTrackSummary> GetTrackSummaries(Guid accountId)
+        {
+            var progress = GetAchievementProgress(accountId);
+            return _achievements.BuildTrackSummaries(progress);
+        }
+
+        /// <summary>
+        /// Formats a player's display name for Score Screen cards and Gameplay highway nameplates,
+        /// showing their active Player Account name and colored equipped flex badge when present.
+        /// </summary>
+        public static string FormatPlayerDisplayName(YargProfile profile, bool isReplay)
+        {
+            if (profile == null)
+            {
+                return string.Empty;
+            }
+
+            if (profile.IsBot || isReplay || _db == null)
+            {
+                return profile.Name;
+            }
+
+            var account = GetActiveAccount(profile.Id);
+            if (account == null)
+            {
+                return profile.Name;
+            }
+
+            var badge = _achievements.GetBadgeInfo(account.EquippedBadgeId);
+            if (badge == null)
+            {
+                return account.DisplayName;
+            }
+
+            return $"{account.DisplayName} <size=65%><color={badge.ColorHex}>[{badge.Tag}]</color></size>";
         }
 
         public static List<AccountRunRewards> RecordSongCompletion(AccountSongRunContext run)

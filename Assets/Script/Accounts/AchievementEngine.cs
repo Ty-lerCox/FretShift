@@ -15,12 +15,166 @@ namespace YARG.Accounts
     public sealed class AchievementEngine
     {
         private readonly List<AchievementDefinition> _definitions;
+        private readonly Dictionary<string, AccountBadgeInfo> _badgesById;
 
         public IReadOnlyList<AchievementDefinition> Definitions => _definitions;
 
         public AchievementEngine(IEnumerable<AchievementDefinition> definitions)
         {
             _definitions = definitions.Where(d => !string.IsNullOrWhiteSpace(d.Id)).ToList();
+            _badgesById = BuildBadgeLookup(_definitions);
+        }
+
+        public AccountBadgeInfo? GetBadgeInfo(string? badgeId)
+        {
+            if (badgeId == null || string.IsNullOrWhiteSpace(badgeId))
+            {
+                return null;
+            }
+
+            return _badgesById.TryGetValue(badgeId.Trim(), out var info) ? info : null;
+        }
+
+        public IReadOnlyList<AccountBadgeInfo> GetAllBadges()
+        {
+            return _badgesById.Values
+                .OrderBy(b => b.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ToList();
+        }
+
+        public static string ResolveMasteryTrack(AchievementDefinition def)
+        {
+            if (def.MasteryTrack != null && !string.IsNullOrWhiteSpace(def.MasteryTrack))
+            {
+                return def.MasteryTrack.Trim();
+            }
+
+            if (def.InstrumentFilter != null && !string.IsNullOrWhiteSpace(def.InstrumentFilter))
+            {
+                return def.InstrumentFilter.ToLowerInvariant() switch
+                {
+                    "guitar"     => "Guitar",
+                    "bass"       => "Bass",
+                    "drums"      => "Drums",
+                    "vocals"     => "Vocals",
+                    "keys"       => "Keys",
+                    "realguitar" => "RealGuitar",
+                    _            => def.Category,
+                };
+            }
+
+            return (def.Category ?? "General").ToLowerInvariant() switch
+            {
+                "real guitar"      => "RealGuitar",
+                "band & co-op"     => "Band",
+                "multi-instrument" => "MultiInstrument",
+                "performance"      => "Performance",
+                "milestones"       => "Milestones",
+                "economy"          => "Economy",
+                _                  => "General",
+            };
+        }
+
+        public static string FormatTrackDisplayName(string trackId) => trackId switch
+        {
+            "Guitar"          => "Guitar Mastery",
+            "Bass"            => "Bass Mastery",
+            "Drums"           => "Drums Mastery",
+            "Vocals"          => "Vocals Mastery",
+            "Keys"            => "Keys Mastery",
+            "RealGuitar"      => "Real Guitar Mastery",
+            "Band"            => "Band & Co-op",
+            "MultiInstrument" => "Multi-Instrument Meta",
+            "Performance"     => "Performance & Streaks",
+            "Milestones"      => "Career Milestones",
+            "Economy"         => "Economy & Unlocks",
+            _                 => trackId,
+        };
+
+        public List<AchievementTrackSummary> BuildTrackSummaries(IReadOnlyList<AchievementProgress> progress)
+        {
+            var trackOrder = new[]
+            {
+                "RealGuitar", "Guitar", "Bass", "Drums", "Vocals", "Keys",
+                "Band", "MultiInstrument", "Performance", "Milestones", "Economy",
+            };
+
+            var grouped = progress
+                .GroupBy(p => ResolveMasteryTrack(p.Definition), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+            var summaries = new List<AchievementTrackSummary>();
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var trackId in trackOrder)
+            {
+                if (grouped.TryGetValue(trackId, out var items))
+                {
+                    visited.Add(trackId);
+                    summaries.Add(new AchievementTrackSummary
+                    {
+                        TrackId = trackId,
+                        DisplayName = FormatTrackDisplayName(trackId),
+                        UnlockedCount = items.Count(i => i.Unlocked),
+                        TotalCount = items.Count,
+                    });
+                }
+            }
+
+            foreach (var kv in grouped)
+            {
+                if (!visited.Contains(kv.Key))
+                {
+                    summaries.Add(new AchievementTrackSummary
+                    {
+                        TrackId = kv.Key,
+                        DisplayName = FormatTrackDisplayName(kv.Key),
+                        UnlockedCount = kv.Value.Count(i => i.Unlocked),
+                        TotalCount = kv.Value.Count,
+                    });
+                }
+            }
+
+            return summaries;
+        }
+
+        private static Dictionary<string, AccountBadgeInfo> BuildBadgeLookup(IEnumerable<AchievementDefinition> defs)
+        {
+            var map = new Dictionary<string, AccountBadgeInfo>(StringComparer.OrdinalIgnoreCase);
+            foreach (var def in defs)
+            {
+                if (!string.Equals(def.RewardUnlockCategory, "Badge", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (def.RewardUnlockItemId == null || string.IsNullOrWhiteSpace(def.RewardUnlockItemId))
+                {
+                    continue;
+                }
+
+                string id = def.RewardUnlockItemId.Trim();
+                string name = def.RewardUnlockName != null && !string.IsNullOrWhiteSpace(def.RewardUnlockName)
+                    ? def.RewardUnlockName.Trim()
+                    : def.Name;
+                string tag = def.RewardBadgeTag != null && !string.IsNullOrWhiteSpace(def.RewardBadgeTag)
+                    ? def.RewardBadgeTag.Trim()
+                    : def.Name.ToUpperInvariant();
+                string color = def.RewardBadgeColor != null && !string.IsNullOrWhiteSpace(def.RewardBadgeColor)
+                    ? def.RewardBadgeColor.Trim()
+                    : "#FACC15";
+
+                map[id] = new AccountBadgeInfo
+                {
+                    Id = id,
+                    Name = name,
+                    Tag = tag,
+                    ColorHex = color,
+                    SourceAchievementId = def.Id,
+                    Description = def.Description,
+                };
+            }
+            return map;
         }
 
         public static AchievementEngine LoadFromFileOrDefault(string? jsonPath)

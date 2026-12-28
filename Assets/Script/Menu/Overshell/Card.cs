@@ -742,7 +742,24 @@ namespace YARG.Menu.Overshell
                     var active = AccountContainer.GetActiveAccount(profile.Id);
                     if (active != null)
                     {
-                        AccountDialogs.ShowAchievementsDialog(active);
+                        AccountDialogs.ShowAchievementsDialog(active, onChanged: () =>
+                        {
+                            Refresh();
+                            Band.RefreshAccount(this);
+                        });
+                    }
+                    break;
+                }
+                case AccountActionKind.EquipBadge:
+                {
+                    var active = AccountContainer.GetActiveAccount(profile.Id);
+                    if (active != null)
+                    {
+                        AccountDialogs.ShowBadgePickerDialog(active, onChanged: () =>
+                        {
+                            Refresh();
+                            Band.RefreshAccount(this);
+                        });
                     }
                     break;
                 }

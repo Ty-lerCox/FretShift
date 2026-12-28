@@ -28,6 +28,8 @@ namespace YARG.Accounts
             _db.CreateTable<AccountAchievementRecord>();
             _db.CreateTable<AccountUnlockRecord>();
 
+            EnsureAdditiveMigrations();
+
             _db.Execute(
                 @"CREATE UNIQUE INDEX IF NOT EXISTS UX_AccountAchievements_Account_Ach
                   ON AccountAchievements(AccountId, AchievementId)");
@@ -437,6 +439,78 @@ namespace YARG.Accounts
             }
         }
 
+        public List<AccountUnlockRecord> GetOwnedBadges(Guid accountId)
+        {
+            lock (_lock)
+            {
+                return _db.Table<AccountUnlockRecord>()
+                    .Where(u => u.AccountId == accountId && u.Category == "Badge")
+                    .OrderByDescending(u => u.UnlockedAt)
+                    .ToList();
+            }
+        }
+
+        public bool OwnsUnlock(Guid accountId, string category, string itemId)
+        {
+            if (accountId == Guid.Empty || string.IsNullOrWhiteSpace(category) || string.IsNullOrWhiteSpace(itemId))
+            {
+                return false;
+            }
+
+            lock (_lock)
+            {
+                return _db.Table<AccountUnlockRecord>()
+                    .FirstOrDefault(u => u.AccountId == accountId && u.Category == category && u.ItemId == itemId) != null;
+            }
+        }
+
+        public bool SetEquippedBadge(Guid accountId, string? badgeId)
+        {
+            if (accountId == Guid.Empty)
+            {
+                return false;
+            }
+
+            string normalized = (badgeId ?? string.Empty).Trim();
+            lock (_lock)
+            {
+                var account = _db.Find<PlayerAccountRecord>(accountId);
+                if (account == null)
+                {
+                    return false;
+                }
+
+                if (normalized.Length > 0)
+                {
+                    var owned = _db.Table<AccountUnlockRecord>()
+                        .FirstOrDefault(u => u.AccountId == accountId && u.Category == "Badge" && u.ItemId == normalized);
+                    if (owned == null)
+                    {
+                        return false;
+                    }
+                }
+
+                account.EquippedBadgeId = normalized;
+                _db.Update(account);
+                return true;
+            }
+        }
+
+        private void EnsureAdditiveMigrations()
+        {
+            var columns = _db.GetTableInfo("PlayerAccounts");
+            bool hasBadgeCol = columns.Any(c => string.Equals(c.Name, "EquippedBadgeId", StringComparison.OrdinalIgnoreCase));
+            if (!hasBadgeCol)
+            {
+                _db.Execute("ALTER TABLE PlayerAccounts ADD COLUMN EquippedBadgeId TEXT NOT NULL DEFAULT ''");
+            }
+            else
+            {
+                // sqlite-net's CreateTable ADD COLUMN leaves pre-existing rows NULL; normalize cleanly
+                _db.Execute("UPDATE PlayerAccounts SET EquippedBadgeId = '' WHERE EquippedBadgeId IS NULL");
+            }
+        }
+
         public List<CurrencyLedgerRecord> GetRecentLedger(Guid accountId, int limit = 20)
         {
             lock (_lock)
@@ -457,7 +531,7 @@ namespace YARG.Accounts
                 var completions = _db.Table<AccountSongCompletionRecord>()
                     .Where(c => c.AccountId == accountId)
                     .ToList();
-                int unlocks = _db.Table<AccountUnlockRecord>().Count(u => u.AccountId == accountId);
+                int unlocks = _db.Table<AccountUnlockRecord>().Count(u => u.AccountId == accountId && u.CostPaid > 0);
                 int achievements = _db.Table<AccountAchievementRecord>().Count(a => a.AccountId == accountId);
 
                 var stats = new AccountAggregateStats

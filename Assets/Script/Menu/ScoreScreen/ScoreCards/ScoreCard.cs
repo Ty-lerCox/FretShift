@@ -4,6 +4,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.UI;
+using YARG.Accounts;
 using YARG.Helpers.Extensions;
 using YARG.Core.Engine;
 using YARG.Core.Extensions;
@@ -135,7 +136,8 @@ namespace YARG.Menu.ScoreScreen
 
         public virtual void SetCardContents()
         {
-            _playerName.text = Player.Profile.Name;
+            _playerName.richText = true;
+            _playerName.text = AccountContainer.FormatPlayerDisplayName(Player.Profile, IsReplay);
 
             _instrument.text = Player.VocalSession?.EffectiveSelection.ToLocalizedName()
                 ?? Player.Profile.CurrentInstrument.ToLocalizedName();

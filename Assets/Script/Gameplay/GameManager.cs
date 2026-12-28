@@ -1029,8 +1029,11 @@ namespace YARG.Gameplay
 
                     foreach (var ach in reward.NewlyUnlocked)
                     {
+                        string badgeSuffix = !string.IsNullOrWhiteSpace(ach.RewardBadgeTag)
+                            ? $", Badge: [{ach.RewardBadgeTag}]"
+                            : string.Empty;
                         ToastManager.ToastSuccess(
-                            $"Achievement Unlocked ({reward.AccountName}): {ach.Name} (+${ach.RewardCurrency:N0})");
+                            $"Achievement Unlocked ({reward.AccountName}): {ach.Name} (+${ach.RewardCurrency:N0}{badgeSuffix})");
                     }
                 }
             }
