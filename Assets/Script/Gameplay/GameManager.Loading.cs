@@ -275,9 +275,14 @@ namespace YARG.Gameplay
 
             _failMeter.Initialize(EngineManager, this);
 
-            bool onlineForceFail = YARG.Online.OnlineSessionManager.ActiveRunCommand?.ForceNoSafetyNet ?? false;
+            var onlineRun = YARG.Online.OnlineSessionManager.ActiveRunCommand;
+            bool onlineForceFail = onlineRun?.ForceNoSafetyNet ?? false;
             bool tourForceFail = YARG.Tour.TourSessionManager.IsActiveGigForcingFail || onlineForceFail;
-            if ((!tourForceFail && SettingsManager.Settings.NoFail.Value == NoFailMode.NoMeter) || IsPractice)
+            NoFailMode effectiveNoFailMode = onlineRun != null
+                ? (onlineRun.ForceNoSafetyNet ? NoFailMode.Off : (NoFailMode) onlineRun.NoFailMode)
+                : (tourForceFail ? NoFailMode.Off : SettingsManager.Settings.NoFail.Value);
+
+            if (effectiveNoFailMode == NoFailMode.NoMeter || IsPractice)
             {
                 _failMeter.SetActive(false);
             }
@@ -298,7 +303,7 @@ namespace YARG.Gameplay
                 SettingsManager.Settings.NoFail.OnChange += OnNoFailModeChanged;
             }
 
-            var noFail = ReplayData?.NoFail ?? (!tourForceFail && SettingsManager.Settings.NoFail.Value != NoFailMode.Off);
+            var noFail = ReplayData?.NoFail ?? (effectiveNoFailMode != NoFailMode.Off);
             EngineManager.InitializeHappiness(noFail);
             CrowdEventHandler?.UpdateCrowdMuteState(force: true);
 
@@ -525,10 +530,19 @@ namespace YARG.Gameplay
                         {
                             if (!liveVocalRequest.HasValue)
                             {
-                                liveVocalRequest = VocalChartSelector.ForPreference(player.Profile.PartyVocalsChartPreference);
+                                var onlineVocalRun = YARG.Online.OnlineSessionManager.ActiveRunCommand;
+                                var effectivePref = onlineVocalRun != null
+                                    ? (PartyVocalsChartPreference) onlineVocalRun.VocalChartSelection
+                                    : player.Profile.PartyVocalsChartPreference;
+                                liveVocalRequest = VocalChartSelector.ForPreference(effectivePref);
                                 if (!VocalChartSelector.TryResolve(Chart, liveVocalRequest.Value, out liveVocalSelection))
                                 {
-                                    throw new InvalidDataException("The selected vocal chart is unavailable.");
+                                    // Fallback to local preference if Host's requested vocal variant isn't present in chart
+                                    liveVocalRequest = VocalChartSelector.ForPreference(player.Profile.PartyVocalsChartPreference);
+                                    if (!VocalChartSelector.TryResolve(Chart, liveVocalRequest.Value, out liveVocalSelection))
+                                    {
+                                        throw new InvalidDataException("The selected vocal chart is unavailable.");
+                                    }
                                 }
                             }
                             int micCount = VocalsPlayer.GetLiveMicrophoneCount(player, Chart, liveVocalSelection);

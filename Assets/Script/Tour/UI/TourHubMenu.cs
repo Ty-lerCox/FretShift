@@ -112,6 +112,41 @@ namespace YARG.Tour.UI
             }
 
             RefreshLibraryPools();
+            YARG.Online.OnlineSessionManager.SessionStateChanged += OnOnlineSessionStateChanged;
+        }
+
+        protected override void OnScreenClosed()
+        {
+            YARG.Online.OnlineSessionManager.SessionStateChanged -= OnOnlineSessionStateChanged;
+        }
+
+        private void OnOnlineSessionStateChanged() => MarkDirty();
+
+        private static BandRecord? ResolveDisplayBand(out HashSet<string> passedIds, out bool isRemoteReadOnly)
+        {
+            if (YARG.Online.OnlineSessionManager.IsClient && YARG.Online.OnlineSessionManager.ActiveBandSnapshot != null)
+            {
+                var snap = YARG.Online.OnlineSessionManager.ActiveBandSnapshot;
+                isRemoteReadOnly = true;
+                passedIds = new HashSet<string>(snap.PassedGigIds, StringComparer.OrdinalIgnoreCase);
+                return new BandRecord
+                {
+                    Id = snap.BandId,
+                    BandName = $"{snap.BandName} (HOST BAND)",
+                    CurrentEra = snap.CurrentEra,
+                    TransportTier = snap.TransportTier,
+                    TotalFans = snap.TotalFans,
+                    ArenaXp = snap.ArenaXp,
+                    SessionProXp = snap.SessionProXp,
+                    TotalSongsPlayed = snap.TotalSongsPlayed,
+                    TotalGigsCompleted = snap.TotalGigsCompleted,
+                };
+            }
+
+            isRemoteReadOnly = false;
+            var localBand = CouchSessionService.GetActiveBand();
+            passedIds = localBand != null ? AccountContainer.GetPassedGigIds(localBand.Id) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return localBand;
         }
 
 #if UNITY_EDITOR || YARG_DEV_BUILD
@@ -318,7 +353,7 @@ namespace YARG.Tour.UI
         protected override void RefreshScreen()
         {
             RefreshLibraryPools();
-            var band = CouchSessionService.GetActiveBand();
+            var band = ResolveDisplayBand(out var passedIds, out _);
             if (band == null)
             {
                 OpenBandSelect();
@@ -326,7 +361,6 @@ namespace YARG.Tour.UI
             }
 
             var account = CouchSessionService.GetActiveAccount();
-            var passedIds = AccountContainer.GetPassedGigIds(band.Id);
             var era = SplitCareerCalculator.GetEraForFans(band.TotalFans);
             string dot = MaterialTokens.MidDot();
 
@@ -497,7 +531,7 @@ namespace YARG.Tour.UI
 
         private void BindRightStage()
         {
-            var band = CouchSessionService.GetActiveBand();
+            var band = ResolveDisplayBand(out _, out bool isRemoteReadOnly);
             var gig = CurrentGig;
             if (band == null || gig == null)
             {
@@ -506,7 +540,7 @@ namespace YARG.Tour.UI
                 return;
             }
 
-            if (_isSongPickerOpen)
+            if (_isSongPickerOpen && !isRemoteReadOnly)
             {
                 _gigDetailHost.gameObject.SetActive(false);
                 _pickerHost.gameObject.SetActive(true);
@@ -651,6 +685,22 @@ namespace YARG.Tour.UI
             });
 
             // Beat 4: Clean 2-Button Action Row
+            if (isRemoteReadOnly)
+            {
+                _swapBtn.Bind(new FretActionButtonProps(
+                    "ONLINE LOBBY",
+                    FretButtonVariant.SecondaryTonal,
+                    MaterialTokens.Cyan,
+                    () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby)));
+
+                _startBtn.Bind(new FretActionButtonProps(
+                    "FOLLOWING HOST'S BAND TOUR",
+                    FretButtonVariant.MutedLocked,
+                    null,
+                    TryStartCurrentGig));
+                return;
+            }
+
             string swapLabel = unresolved > 0
                 ? $"SWAP {unresolved} SONG{(unresolved == 1 ? "" : "S")}"
                 : "SWAP / EDIT SETLIST";
@@ -997,6 +1047,12 @@ namespace YARG.Tour.UI
 
         private void OpenSongPickerForSlot(int slotIndex)
         {
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                ToastManager.ToastInformation("Following Host's Band Tour — only the Host edits the setlist.");
+                return;
+            }
+
             var gig = CurrentGig;
             if (gig == null || gig.Slots.Count == 0) return;
 
@@ -1090,6 +1146,12 @@ namespace YARG.Tour.UI
 
         private void TryStartCurrentGig()
         {
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                ToastManager.ToastInformation("Following Host's Band Tour — waiting for Host to launch a gig.");
+                return;
+            }
+
             var band = CouchSessionService.GetActiveBand();
             var gig = CurrentGig;
             if (band == null)
@@ -1152,6 +1214,12 @@ namespace YARG.Tour.UI
             if (!TourSessionManager.TryLaunchGig(band, gig, resolvedSongs, payerId, out string err))
             {
                 ToastManager.ToastWarning(err);
+                return;
+            }
+
+            if (YARG.Online.OnlineSessionManager.IsHost)
+            {
+                YARG.Online.OnlineSessionManager.RefreshHostBandSnapshot();
             }
         }
 

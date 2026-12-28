@@ -54,6 +54,7 @@ namespace YARG.Online
         private static string _guestWagerEscrowGigName = string.Empty;
         private static long _guestWagerEscrowAmount;
         private static Guid _lastSettledRunId;
+        private static HashWrapper _lastAutoOpenedSongHash;
 
         // CLI self-test state (dormant unless -online-auto-host or -online-auto-join passed)
         private static bool _selfTestActive;
@@ -63,6 +64,11 @@ namespace YARG.Online
         private static float _selfTestStartRealtime;
         private static int _selfTestTelemetryPacketsReceived;
         private static int _selfTestPeakBandScore;
+        private static bool _selfTestPauseTested;
+        private static bool _selfTestResumeTested;
+        private static float _selfTestPausedAtRealtime;
+        private static int _selfTestPauseEventsReceived;
+        private static int _selfTestResumeEventsReceived;
         private static string _selfTestError = string.Empty;
 
         public static OnlineSessionRole Role { get; private set; } = OnlineSessionRole.Offline;
@@ -272,6 +278,7 @@ namespace YARG.Online
             LastSongOutcome = null;
             LastTourGigResult = null;
             _lastSettledRunId = Guid.Empty;
+            _lastAutoOpenedSongHash = default;
             LastStatusMessage = "Offline";
             if (!silent)
             {
@@ -757,6 +764,11 @@ namespace YARG.Online
                 if (pkt.AuthoritativeBandScore > _selfTestPeakBandScore)
                     _selfTestPeakBandScore = pkt.AuthoritativeBandScore;
             };
+            host.OnPauseStateChanged += pkt =>
+            {
+                if (pkt.Action == PauseActionKind.Pause) _selfTestPauseEventsReceived++;
+                else if (pkt.Action == PauseActionKind.ResumeCountdown) _selfTestResumeEventsReceived++;
+            };
             host.OnAllPeersSongCompleted += outcome =>
             {
                 float speed = ActiveRunCommand?.SongSpeed ?? GlobalVariables.State.SongSpeed;
@@ -784,6 +796,7 @@ namespace YARG.Online
                 }
 
                 Role = OnlineSessionRole.Offline;
+                _lastAutoOpenedSongHash = default;
                 LastStatusMessage = $"Disconnected ({reason})";
                 ToastManager.ToastWarning($"Online session ended: {detail}");
                 SessionStateChanged?.Invoke();
@@ -794,7 +807,7 @@ namespace YARG.Online
                 SessionStateChanged?.Invoke();
             };
             client.OnBandSnapshotReceived += _ => SessionStateChanged?.Invoke();
-            client.OnSongStateReceived += _ => SessionStateChanged?.Invoke();
+            client.OnSongStateReceived += HandleClientSongStateReceived;
             client.OnSharedLibraryUpdated += _ => SessionStateChanged?.Invoke();
             client.OnNoticeReceived += (msg, warn) =>
             {
@@ -821,17 +834,24 @@ namespace YARG.Online
                     }
 
                     bool matched = _guestWagerEscrowAmount > 0;
-                    long paid = OnlineProgressionSettlement.SettleClientTourGigResult(
-                        db, AccountContainer.Achievements, gigResult, localAccounts, matched);
-                    ClearGuestWagerEscrowState();
-                    AccountContainer.NotifyAccountsChanged();
-                    if (gigResult.Passed)
+                    if (gigResult.Aborted && matched)
                     {
-                        ToastManager.ToastSuccess($"Online Gig Cleared: {gigResult.GigName}! +${paid:N0}");
+                        RefundGuestWagerIfEscrowed("HostAbortedGig");
                     }
                     else
                     {
-                        ToastManager.ToastWarning($"Online Gig Failed: {gigResult.GigName}");
+                        long paid = OnlineProgressionSettlement.SettleClientTourGigResult(
+                            db, AccountContainer.Achievements, gigResult, localAccounts, matched);
+                        ClearGuestWagerEscrowState();
+                        AccountContainer.NotifyAccountsChanged();
+                        if (gigResult.Passed)
+                        {
+                            ToastManager.ToastSuccess($"Online Gig Cleared: {gigResult.GigName}! +${paid:N0}");
+                        }
+                        else
+                        {
+                            ToastManager.ToastWarning($"Online Gig Failed: {gigResult.GigName}");
+                        }
                     }
                 }
 
@@ -843,6 +863,38 @@ namespace YARG.Online
                 if (pkt.AuthoritativeBandScore > _selfTestPeakBandScore)
                     _selfTestPeakBandScore = pkt.AuthoritativeBandScore;
             };
+            client.OnPauseStateReceived += pkt =>
+            {
+                if (pkt.Action == PauseActionKind.Pause) _selfTestPauseEventsReceived++;
+                else if (pkt.Action == PauseActionKind.ResumeCountdown) _selfTestResumeEventsReceived++;
+            };
+        }
+
+        private static void HandleClientSongStateReceived(LobbySongStatePacket songState)
+        {
+            if (songState.HasSong && SongContainer.SongsByHash.TryGetValue(songState.SongHash, out var entries) && entries.Count > 0)
+            {
+                var song = entries[0];
+                GlobalVariables.State.SetPlaybackSong(song);
+                GlobalVariables.State.SongSpeed = songState.SongSpeed;
+                GlobalVariables.State.IsPractice = false;
+
+                bool isNewSong = !_lastAutoOpenedSongHash.Equals(songState.SongHash);
+                if (isNewSong &&
+                    !_selfTestActive &&
+                    GlobalVariables.Instance.CurrentScene == SceneIndex.Menu &&
+                    MenuManager.Instance != null)
+                {
+                    _lastAutoOpenedSongHash = songState.SongHash;
+                    MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.DifficultySelect);
+                }
+            }
+            else if (!songState.HasSong)
+            {
+                _lastAutoOpenedSongHash = default;
+            }
+
+            SessionStateChanged?.Invoke();
         }
 
         private static void HandleClientLoadSongCommand(LoadSongCommandPacket cmd)
@@ -855,8 +907,10 @@ namespace YARG.Online
             }
 
             var song = entries[0];
+            if (_selfTestActive) DialogManager.Instance?.ClearDialog();
             LastSongOutcome = null;
             _lastSettledRunId = Guid.Empty;
+            _lastAutoOpenedSongHash = default;
             GlobalVariables.State.SetPlaybackSong(song);
             GlobalVariables.State.SongSpeed = cmd.SongSpeed;
             GlobalVariables.State.IsPractice = false;
@@ -1034,6 +1088,7 @@ namespace YARG.Online
                 if (sharedSong != null)
                 {
                     _selfTestSongLaunched = true;
+                    DialogManager.Instance?.ClearDialog();
                     GlobalVariables.State.SetPlaybackSong(sharedSong);
                     GlobalVariables.State.SongSpeed = 1.0f;
                     GlobalVariables.State.IsPractice = false;
@@ -1052,14 +1107,51 @@ namespace YARG.Online
                 }
             }
 
-            // Once in Gameplay and live 20 Hz telemetry + live non-zero combined BandScore have flowed across both processes, record success!
+            // Once live telemetry + non-zero combined BandScore flow, exercise synchronized Host Pause -> ResumeAtServerMonoMs!
+            if (IsHost &&
+                GlobalVariables.Instance.CurrentScene == SceneIndex.Gameplay &&
+                _selfTestTelemetryPacketsReceived >= 30 &&
+                _selfTestPeakBandScore > 0)
+            {
+                if (!_selfTestPauseTested)
+                {
+                    if (DialogManager.Instance != null && DialogManager.Instance.IsDialogShowing)
+                    {
+                        YargLogger.LogInfo("[Online/SelfTest] Clearing active dialog before Pause test.");
+                        DialogManager.Instance.ClearDialog();
+                    }
+
+                    var gm = UnityEngine.Object.FindFirstObjectByType<YARG.Gameplay.GameManager>();
+                    if (gm != null && !gm.Paused)
+                    {
+                        _selfTestPauseTested = true;
+                        _selfTestPausedAtRealtime = Time.realtimeSinceStartup;
+                        YargLogger.LogInfo($"[Online/SelfTest] Host triggering synchronized Band Pause (CanPause={gm.CanPause}, Failed={gm.PlayerHasFailed}, HudEdit={gm.IsHudEditing})...");
+                        gm.Pause(showMenu: true);
+                    }
+                }
+                else if (!_selfTestResumeTested && Time.realtimeSinceStartup - _selfTestPausedAtRealtime >= 0.7f)
+                {
+                    var gm = UnityEngine.Object.FindFirstObjectByType<YARG.Gameplay.GameManager>();
+                    if (gm != null && gm.Paused)
+                    {
+                        _selfTestResumeTested = true;
+                        YargLogger.LogInfo("[Online/SelfTest] Host triggering synchronized ResumeAtServerMonoMs...");
+                        gm.Resume();
+                    }
+                }
+            }
+
+            // Pass once live telemetry, combined BandScore > 0, AND synchronized Pause + Resume have completed cleanly!
             if (GlobalVariables.Instance.CurrentScene == SceneIndex.Gameplay &&
-                _selfTestTelemetryPacketsReceived >= 40 &&
+                _selfTestPauseEventsReceived >= 1 &&
+                _selfTestResumeEventsReceived >= 1 &&
+                _selfTestTelemetryPacketsReceived >= 55 &&
                 _selfTestPeakBandScore > 0 &&
                 ((IsHost && _host?.Phase == OnlineLobbyPhase.InGameplay) ||
                  (IsClientConnected && _client?.ActiveSongStart != null)))
             {
-                WriteSelfTestReportAndQuit(true, "Dual-instance 127.0.0.1 loopback passed handshake, Band snapshot, library intersection, -2 st transpose sync, AllPeersReady start barrier, live 20 Hz telemetry, and combined BandScore > 0!");
+                WriteSelfTestReportAndQuit(true, "Dual-instance 127.0.0.1 loopback passed handshake, Band snapshot, library intersection, -2 st transpose sync, AllPeersReady start barrier, synchronized Pause/ResumeAtServerMonoMs, live 20 Hz telemetry, and combined BandScore > 0!");
             }
         }
 
@@ -1104,6 +1196,8 @@ namespace YARG.Online
                 transposeSemitones = ActiveRunCommand?.TransposeSemitones ?? 0,
                 telemetryPacketsReceived = _selfTestTelemetryPacketsReceived,
                 peakBandScore = _selfTestPeakBandScore,
+                pauseEventsReceived = _selfTestPauseEventsReceived,
+                resumeEventsReceived = _selfTestResumeEventsReceived,
                 clockOffsetMs = _client?.ClockSync.OffsetMs ?? 0.0,
                 rttMs = HostRttMs,
                 elapsedSeconds = Math.Round(Time.realtimeSinceStartup - _selfTestStartRealtime, 2),

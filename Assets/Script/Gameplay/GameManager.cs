@@ -99,6 +99,7 @@ namespace YARG.Gameplay
         private bool _onlineEndSongWaiting;
         private float _onlineEndSongDeadlineRealtime;
         private ReplayInfo _pendingOnlineReplayInfo;
+        private bool _applyingNetworkPauseState;
 
         /// <remarks>
         /// This is not initialized on awake, but rather, in
@@ -494,8 +495,89 @@ namespace YARG.Gameplay
 
         public void Pause(bool showMenu = true)
         {
+            if (!_applyingNetworkPauseState && YARG.Online.OnlineSessionManager.IsOnline && _onlineCoordinator != null)
+            {
+                if (_onlineCoordinator.IsHoldingStartBarrier || _onlineEndSongWaiting)
+                {
+                    return;
+                }
+
+                if (YARG.Online.OnlineSessionManager.IsClient)
+                {
+                    YARG.Online.OnlineSessionManager.Client?.RequestBandPause(SongTime);
+                    return;
+                }
+            }
+
             _songRunner.Pause();
             PauseCore(showMenu);
+
+            if (!_applyingNetworkPauseState && YARG.Online.OnlineSessionManager.IsHost && _onlineCoordinator != null &&
+                !_onlineCoordinator.IsHoldingStartBarrier && !_onlineEndSongWaiting)
+            {
+                YARG.Online.OnlineSessionManager.Host?.HostPauseSong(SongTime);
+            }
+        }
+
+        public void ExecuteNetworkPause(bool showMenu = true)
+        {
+            if (Paused)
+            {
+                if (showMenu && !_pauseMenu.IsOpen)
+                {
+                    PauseCore(showMenu: true);
+                }
+                return;
+            }
+
+            _applyingNetworkPauseState = true;
+            try
+            {
+                _songRunner.Pause();
+                PauseCore(showMenu);
+            }
+            finally
+            {
+                _applyingNetworkPauseState = false;
+            }
+        }
+
+        public void HidePauseMenusForNetworkResume()
+        {
+            _pauseMenu.PopAllMenus();
+            CloseAllPlayerMenus();
+        }
+
+        public void ExecuteNetworkResume()
+        {
+            if (!Paused)
+            {
+                return;
+            }
+
+            _applyingNetworkPauseState = true;
+            try
+            {
+                Resume();
+            }
+            finally
+            {
+                _applyingNetworkPauseState = false;
+            }
+        }
+
+        public void ExecuteNetworkAbortToMenu()
+        {
+            _applyingNetworkPauseState = true;
+            try
+            {
+                GlobalVariables.State = PersistentState.Default;
+                GlobalVariables.Instance.LoadScene(SceneIndex.Menu);
+            }
+            finally
+            {
+                _applyingNetworkPauseState = false;
+            }
         }
 
         private void PauseCore(bool showMenu, bool overridePause = false)
@@ -569,6 +651,26 @@ namespace YARG.Gameplay
 
         public async void Resume(double? rewindDuration = null)
         {
+            // In Online Co-Op, Host schedules a synchronized ResumeAtServerMonoMs countdown for everyone;
+            // Guests cannot resume independently without the Host.
+            if (!_applyingNetworkPauseState && YARG.Online.OnlineSessionManager.IsOnline && _onlineCoordinator != null)
+            {
+                if (YARG.Online.OnlineSessionManager.IsHost)
+                {
+                    if (!_resumeInProgress)
+                    {
+                        YARG.Online.OnlineSessionManager.Host?.HostResumeSong(SongTime);
+                    }
+                    return;
+                }
+
+                if (YARG.Online.OnlineSessionManager.IsClient)
+                {
+                    ToastManager.ToastInformation("Only the Online Host can resume the band.");
+                    return;
+                }
+            }
+
             // We don't rewind in practice mode or in replay, so we can skip all the BS
             if (IsPractice || IsReplay)
             {
@@ -1227,6 +1329,47 @@ namespace YARG.Gameplay
 
         public void ForceQuitSong()
         {
+            if (!_applyingNetworkPauseState && YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                if (YARG.Online.OnlineSessionManager.IsHost)
+                {
+                    if (TourSessionManager.HasActiveGig)
+                    {
+                        var abortedGig = TourSessionManager.ActiveSession?.Gig;
+                        TourSessionManager.AbortActiveGig("Host quit song during active Tour Gig.");
+                        if (abortedGig != null)
+                        {
+                            var band = YARG.Accounts.AccountContainer.GetActiveBand();
+                            var abortPkt = new YARG.Core.Networking.Protocol.TourGigResultPacket
+                            {
+                                GigId = abortedGig.Id,
+                                GigName = abortedGig.Name,
+                                Passed = false,
+                                Aborted = true,
+                                IsWager = abortedGig.IsWager,
+                                HostNewEra = band?.CurrentEra ?? 1,
+                                HostNewTransport = band?.TransportTier ?? 0,
+                            };
+                            YARG.Online.OnlineSessionManager.Host?.BroadcastTourGigResult(abortPkt);
+                            YARG.Online.OnlineSessionManager.RefreshHostBandSnapshot();
+                        }
+                    }
+
+                    YARG.Online.OnlineSessionManager.Host?.HostAbortToMenu("Host returned band to lobby.");
+                    GlobalVariables.State = PersistentState.Default;
+                    GlobalVariables.Instance.LoadScene(SceneIndex.Menu);
+                    return;
+                }
+
+                if (YARG.Online.OnlineSessionManager.IsClient)
+                {
+                    YARG.Online.OnlineSessionManager.LeaveSession(silent: false);
+                    GlobalVariables.State = PersistentState.Default;
+                    GlobalVariables.Instance.LoadScene(SceneIndex.Menu);
+                    return;
+                }
+            }
+
             if (TourSessionManager.HasActiveGig)
             {
                 TourSessionManager.AbortActiveGig("Quit song during active Tour Gig.");
@@ -1353,6 +1496,11 @@ namespace YARG.Gameplay
                 return;
             }
 
+            if (_onlineEndSongWaiting || (_onlineCoordinator != null && _onlineCoordinator.IsHoldingStartBarrier))
+            {
+                return;
+            }
+
             if (IsHudEditing && !DialogManager.Instance.IsDialogShowing)
             {
                 SetEditHUD(on: false);
@@ -1416,7 +1564,11 @@ namespace YARG.Gameplay
 
         private async void OnSongFailed()
         {
-            if ((!TourSessionManager.IsActiveGigForcingFail && SettingsManager.Settings.NoFail.Value != NoFailMode.Off) || IsPractice)
+            var onlineRun = YARG.Online.OnlineSessionManager.ActiveRunCommand;
+            bool effectiveNoFail = onlineRun != null
+                ? (!onlineRun.ForceNoSafetyNet && onlineRun.NoFailMode != 0)
+                : (!TourSessionManager.IsActiveGigForcingFail && SettingsManager.Settings.NoFail.Value != NoFailMode.Off);
+            if (effectiveNoFail || IsPractice)
             {
                 return;
             }
@@ -1436,7 +1588,14 @@ namespace YARG.Gameplay
                 _mixer.FadeOut(SONG_END_DELAY);
                 await UniTask.Delay(TimeSpan.FromSeconds(SONG_END_DELAY));
                 GlobalAudioHandler.PlayVoxSample(VoxSample.FailSound);
-                Pause();
+                if (YARG.Online.OnlineSessionManager.IsOnline)
+                {
+                    ExecuteNetworkPause(showMenu: true);
+                }
+                else
+                {
+                    Pause();
+                }
             }
         }
 
@@ -1459,6 +1618,11 @@ namespace YARG.Gameplay
         // the possibility of an instant fail. Yes, this is cheeseable since toggling no fail resets happiness.
         private void OnNoFailModeChanged(NoFailMode mode)
         {
+            if (YARG.Online.OnlineSessionManager.ActiveRunCommand != null)
+            {
+                return;
+            }
+
             // If we're going from no fail to fail and happiness would result in a player being in the red, reset happiness
             if (mode == NoFailMode.Off && EngineManager.GetLowestHappiness()?.Happiness <= 0.333f)
             {

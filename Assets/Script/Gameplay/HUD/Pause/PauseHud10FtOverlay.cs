@@ -213,23 +213,53 @@ namespace YARG.Gameplay.HUD
 #endif
             _tourAlertBox.gameObject.SetActive(showAlert);
 
-            _pausedMetaTxt.text = $"PAUSED {dot} {FretShiftBranding.DISPLAY_NAME.ToUpperInvariant()}";
+            bool isOnline = YARG.Online.OnlineSessionManager.IsOnline;
+            bool isOnlineClient = YARG.Online.OnlineSessionManager.IsClient;
+            _pausedMetaTxt.text = isOnline
+                ? $"ONLINE CO-OP PAUSED {dot} {(isOnlineClient ? "GUEST (FOLLOWING HOST)" : "HOST AUTHORITY")}"
+                : $"PAUSED {dot} {FretShiftBranding.DISPLAY_NAME.ToUpperInvariant()}";
 
-            string quitTitle = isWager && session != null
-                ? $"ABORT WAGER (-${session.Gig.WagerBuyIn:N0})"
-                : isWager
-                    ? "ABORT WAGER (-$500)"
-                    : "QUIT TO MENU";
+            string quitTitle = isOnlineClient
+                ? "LEAVE ONLINE BAND"
+                : isOnline
+                    ? (isWager && session != null ? $"ABORT ONLINE WAGER (-${session.Gig.WagerBuyIn:N0})" : "RETURN BAND TO LOBBY")
+                    : isWager && session != null
+                        ? $"ABORT WAGER (-${session.Gig.WagerBuyIn:N0})"
+                        : isWager
+                            ? "ABORT WAGER (-$500)"
+                            : "QUIT TO MENU";
 
             int prevIdx = _pauseSpine.FocusedIndex;
-            _pauseSpine.Bind(new[]
+            if (isOnlineClient)
             {
-                new SpineRowProps { Id = "resume", Title = "RESUME SONG", RightCueText = "[GREEN]", FocusedRightCueText = "[GREEN]", RightCueColor = MaterialTokens.Cyan },
-                new SpineRowProps { Id = "quick_settings", Title = "QUICK AUDIO & OFFSET", RightCueText = $"{audioCal:+#;-#;0} MS", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary },
-                new SpineRowProps { Id = "restart", Title = "RESTART SONG", RightCueText = "[YELLOW]", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary },
-                new SpineRowProps { Id = "practice", Title = isPractice ? "EXIT PRACTICE MODE" : "PRACTICE THIS SECTION", RightCueText = "->", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary },
-                new SpineRowProps { Id = "quit", Title = quitTitle, RightCueText = "EXIT", FocusedRightCueText = "CONFIRM", RightCueColor = MaterialTokens.CrimsonSoft },
-            });
+                _pauseSpine.Bind(new[]
+                {
+                    new SpineRowProps { Id = "resume", Title = "WAITING FOR HOST TO RESUME", Subtitle = "Only the Online Host can unpause the band", RightCueText = "HOST", FocusedRightCueText = "LOCKED", RightCueColor = MaterialTokens.TextMuted },
+                    new SpineRowProps { Id = "quick_settings", Title = "QUICK AUDIO & OFFSET", RightCueText = $"{audioCal:+#;-#;0} MS", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary },
+                    new SpineRowProps { Id = "quit", Title = quitTitle, RightCueText = "EXIT", FocusedRightCueText = "CONFIRM", RightCueColor = MaterialTokens.CrimsonSoft },
+                });
+            }
+            else if (isOnline)
+            {
+                _pauseSpine.Bind(new[]
+                {
+                    new SpineRowProps { Id = "resume", Title = "RESUME BAND", RightCueText = "[GREEN]", FocusedRightCueText = "[GREEN]", RightCueColor = MaterialTokens.Cyan },
+                    new SpineRowProps { Id = "quick_settings", Title = "QUICK AUDIO & OFFSET", RightCueText = $"{audioCal:+#;-#;0} MS", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary },
+                    new SpineRowProps { Id = "restart", Title = "RESTART BAND SONG", RightCueText = "[YELLOW]", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary },
+                    new SpineRowProps { Id = "quit", Title = quitTitle, RightCueText = "EXIT", FocusedRightCueText = "CONFIRM", RightCueColor = MaterialTokens.CrimsonSoft },
+                });
+            }
+            else
+            {
+                _pauseSpine.Bind(new[]
+                {
+                    new SpineRowProps { Id = "resume", Title = "RESUME SONG", RightCueText = "[GREEN]", FocusedRightCueText = "[GREEN]", RightCueColor = MaterialTokens.Cyan },
+                    new SpineRowProps { Id = "quick_settings", Title = "QUICK AUDIO & OFFSET", RightCueText = $"{audioCal:+#;-#;0} MS", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary },
+                    new SpineRowProps { Id = "restart", Title = "RESTART SONG", RightCueText = "[YELLOW]", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary },
+                    new SpineRowProps { Id = "practice", Title = isPractice ? "EXIT PRACTICE MODE" : "PRACTICE THIS SECTION", RightCueText = "->", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary },
+                    new SpineRowProps { Id = "quit", Title = quitTitle, RightCueText = "EXIT", FocusedRightCueText = "CONFIRM", RightCueColor = MaterialTokens.CrimsonSoft },
+                });
+            }
             _pauseSpine.SetFocusedIndex(prevIdx, notify: false, scrollToFocused: false);
 
             _shell.Footer.Bind(new FretFooterProps
@@ -253,6 +283,12 @@ namespace YARG.Gameplay.HUD
         protected override void OnFretBlue() => Manager?.PushMenu(PauseMenuManager.Menu.QuickSettings);
         protected override void OnFretOrange()
         {
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                YARG.Menu.Persistent.ToastManager.ToastWarning("Practice Mode is disabled during Online Co-Op.");
+                return;
+            }
+
             if (TourSessionManager.HasActiveGig)
             {
                 YARG.Menu.Persistent.ToastManager.ToastWarning("Practice Mode is disabled during an active Tour Gig.");

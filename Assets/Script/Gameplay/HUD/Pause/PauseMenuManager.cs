@@ -151,6 +151,12 @@ namespace YARG.Gameplay.HUD
 
         public void PopAllMenusWithResume()
         {
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                YARG.Menu.Persistent.ToastManager.ToastInformation("Only the Online Host can resume the band.");
+                return;
+            }
+
             PopAllMenus();
             GameManager.Resume();
         }
@@ -187,6 +193,27 @@ namespace YARG.Gameplay.HUD
 
         public void Restart()
         {
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                if (YARG.Online.OnlineSessionManager.IsHost && GlobalVariables.State.CurrentSong != null)
+                {
+                    int transpose = YARG.Online.OnlineSessionManager.GetActiveTransposeOrDefault(GlobalVariables.State.CurrentSong);
+                    if (YARG.Online.OnlineSessionManager.TryHostLaunchGameplay(
+                        GlobalVariables.State.CurrentSong,
+                        GlobalVariables.State.SongSpeed,
+                        transpose,
+                        out _))
+                    {
+                        GlobalVariables.Instance.LoadScene(SceneIndex.Gameplay);
+                    }
+                }
+                else
+                {
+                    YARG.Menu.Persistent.ToastManager.ToastInformation("Only the Online Host can restart the song.");
+                }
+                return;
+            }
+
             if (GameManager.IsPractice && GlobalVariables.State.IsPractice)
             {
                 PopMenu();
@@ -199,6 +226,12 @@ namespace YARG.Gameplay.HUD
 
         public void Skip()
         {
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                YARG.Menu.Persistent.ToastManager.ToastWarning("Skip Song is disabled during Online Co-Op.");
+                return;
+            }
+
             if (YARG.Tour.TourSessionManager.HasActiveGig)
             {
                 YARG.Menu.Persistent.ToastManager.ToastWarning("You must finish every song in an active Tour Gig.");

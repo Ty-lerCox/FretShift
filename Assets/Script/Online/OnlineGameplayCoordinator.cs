@@ -41,6 +41,8 @@ namespace YARG.Online
         private bool _reportedReadyToStart;
         private bool _waitingForScheduledStart;
         private long _scheduledStartLocalMonoMs;
+        private bool _waitingForScheduledResume;
+        private long _scheduledResumeLocalMonoMs;
         private float _nextTelemetrySendTime;
         private bool _completionSubmitted;
 
@@ -121,18 +123,53 @@ namespace YARG.Online
                 long nowMono = GetLocalMonoMs();
                 if (nowMono >= _scheduledStartLocalMonoMs)
                 {
+                    long lateMs = nowMono - _scheduledStartLocalMonoMs;
                     _waitingForScheduledStart = false;
                     _holdingStartBarrier = false;
                     _hud?.SetBarrierStatus(string.Empty);
                     _gameManager.OverrideResume();
-                    YargLogger.LogFormatInfo("[Online/Gameplay] Released synchronized SongRunner start (delta={0} ms)",
-                        nowMono - _scheduledStartLocalMonoMs);
+
+                    // Compensate for any main-thread stall (e.g. cold video/shader open) so this peer
+                    // catches right back up to the authoritative band timeline instead of drifting late!
+                    if (lateMs > 15 && lateMs < 15000)
+                    {
+                        double compensatedTime = -YARG.Playback.SongRunner.SONG_START_DELAY + (lateMs / 1000.0) * _gameManager.SongSpeed;
+                        double maxSafe = Math.Max(0.0, _gameManager.SongLength - 1.0);
+                        if (compensatedTime < maxSafe)
+                        {
+                            _gameManager.SetSongTime(compensatedTime, delayTime: 0);
+                            YargLogger.LogWarning($"[Online/Gameplay] Compensated late start barrier (+{lateMs} ms) -> SongTime={compensatedTime:0.000}s");
+                        }
+                    }
+                    else
+                    {
+                        YargLogger.LogFormatInfo("[Online/Gameplay] Released synchronized SongRunner start (delta={0} ms)", lateMs);
+                    }
                 }
                 else
                 {
                     long rem = Math.Max(0, _scheduledStartLocalMonoMs - nowMono);
                     _hud?.SetBarrierStatus($"All players ready! Starting in {rem} ms...");
                 }
+            }
+
+            // Synchronized ResumeAtServerMonoMs countdown (must run while _gameManager.Paused == true!)
+            if (_waitingForScheduledResume)
+            {
+                long nowMono = GetLocalMonoMs();
+                if (nowMono >= _scheduledResumeLocalMonoMs)
+                {
+                    _waitingForScheduledResume = false;
+                    _hud?.SetBarrierStatus(string.Empty);
+                    _gameManager.ExecuteNetworkResume();
+                    YargLogger.LogInfo($"[Online/Gameplay] Released synchronized Resume (delta={nowMono - _scheduledResumeLocalMonoMs} ms)");
+                }
+                else
+                {
+                    long rem = Math.Max(0, _scheduledResumeLocalMonoMs - nowMono);
+                    _hud?.SetBarrierStatus($"Resuming band in {rem} ms...");
+                }
+                return;
             }
 
             if (_holdingStartBarrier || _gameManager.Paused)
@@ -332,9 +369,20 @@ namespace YARG.Online
             }
         }
 
+        private static bool IsOnlineNoFailActive()
+        {
+            var run = OnlineSessionManager.ActiveRunCommand;
+            if (run != null)
+            {
+                return !run.ForceNoSafetyNet && run.NoFailMode != 0;
+            }
+            return YARG.Settings.SettingsManager.Settings.NoFail.Value != NoFailMode.Off;
+        }
+
         private void SendLocalTelemetryTick()
         {
             int songTimeMs = (int) Math.Round(_gameManager.InputTime * 1000.0);
+            bool noFailActive = IsOnlineNoFailActive();
             var snapshots = new List<SeatTelemetrySnapshot>(_localSeatBindings.Count);
 
             for (int i = 0; i < _localSeatBindings.Count; i++)
@@ -343,11 +391,12 @@ namespace YARG.Online
                 var stats = bp.BaseStats;
                 var flags = TelemetryFlags.None;
                 if (stats.IsStarPowerActive) flags |= TelemetryFlags.IsStarPowerActive;
-                bool isFailed = bp.EngineContainer.Happiness <= 0f;
+                bool isFailed = !noFailActive && bp.EngineContainer.Happiness <= 0f;
                 if (isFailed) flags |= TelemetryFlags.IsFailed;
                 if (bp.IsFc) flags |= TelemetryFlags.IsFcAlive;
                 if (bp.Player.IsScoreValid) flags |= TelemetryFlags.ScoreValid;
-                if (stats.Combo == 0 && stats.NotesMissed > 0) flags |= TelemetryFlags.IsStemMuted;
+                bool canMuteStem = bp.Player.Profile.GameMode is not (GameMode.Vocals or GameMode.PartyVocals);
+                if (canMuteStem && stats.Combo == 0 && stats.NotesMissed > 0) flags |= TelemetryFlags.IsStemMuted;
 
                 float spFill = bp.BaseEngine.TicksPerFullSpBar > 0
                     ? Mathf.Clamp01(stats.StarPowerTickAmount / (float) bp.BaseEngine.TicksPerFullSpBar)
@@ -382,6 +431,7 @@ namespace YARG.Online
         private void CheckAndSendLocalCriticalEvents()
         {
             double inputTime = _gameManager.InputTime;
+            bool noFailActive = IsOnlineNoFailActive();
             for (int i = 0; i < _localSeatBindings.Count; i++)
             {
                 var (seatId, bp) = _localSeatBindings[i];
@@ -398,7 +448,7 @@ namespace YARG.Online
                     });
                 }
 
-                bool failNow = bp.EngineContainer.Happiness <= 0f;
+                bool failNow = !noFailActive && bp.EngineContainer.Happiness <= 0f;
                 if (_localPrevFailed.TryGetValue(seatId, out bool failPrev) && failNow && !failPrev)
                 {
                     _localPrevFailed[seatId] = true;
@@ -540,7 +590,8 @@ namespace YARG.Online
                 if ((snap.Flags & TelemetryFlags.IsStarPowerActive) != 0) remoteActiveSp++;
                 if ((snap.Flags & TelemetryFlags.IsFailed) != 0) anyRemoteFailed = true;
 
-                bool mutedNow = (snap.Flags & TelemetryFlags.IsStemMuted) != 0;
+                bool remoteCanMuteStem = seatDesc.GameMode is not (GameMode.Vocals or GameMode.PartyVocals);
+                bool mutedNow = remoteCanMuteStem && (snap.Flags & TelemetryFlags.IsStemMuted) != 0;
                 if (_remoteStemMuted.TryGetValue(snap.SeatId, out bool mutedPrev) && mutedNow != mutedPrev)
                 {
                     _remoteStemMuted[snap.SeatId] = mutedNow;
@@ -581,13 +632,39 @@ namespace YARG.Online
             switch (pkt.Action)
             {
                 case PauseActionKind.Pause:
-                    if (!_gameManager.Paused) _gameManager.Pause(showMenu: true);
+                    _waitingForScheduledResume = false;
+                    _hud?.SetBarrierStatus(string.Empty);
+                    _gameManager.ExecuteNetworkPause(showMenu: true);
                     break;
                 case PauseActionKind.ResumeCountdown:
-                    if (_gameManager.Paused) _gameManager.Resume();
+                {
+                    long localTargetMs;
+                    if (OnlineSessionManager.IsHost)
+                    {
+                        localTargetMs = pkt.ResumeAtServerMonoMs > 0 ? pkt.ResumeAtServerMonoMs : GetLocalMonoMs();
+                    }
+                    else if (OnlineSessionManager.Client != null &&
+                             OnlineSessionManager.Client.ClockSync.HasSync &&
+                             pkt.ResumeAtServerMonoMs > 0)
+                    {
+                        localTargetMs = OnlineSessionManager.Client.ClockSync.HostTimeToLocalMonoMs(pkt.ResumeAtServerMonoMs);
+                    }
+                    else
+                    {
+                        localTargetMs = GetLocalMonoMs() + 150;
+                    }
+
+                    _scheduledResumeLocalMonoMs = localTargetMs;
+                    _waitingForScheduledResume = true;
+                    _gameManager.HidePauseMenusForNetworkResume();
                     break;
+                }
                 case PauseActionKind.AbortToMenu:
-                    GlobalVariables.Instance.LoadScene(SceneIndex.Menu);
+                    _waitingForScheduledResume = false;
+                    if (OnlineSessionManager.IsClient)
+                    {
+                        _gameManager.ExecuteNetworkAbortToMenu();
+                    }
                     break;
             }
         }
