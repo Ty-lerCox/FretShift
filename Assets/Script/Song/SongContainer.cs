@@ -151,6 +151,7 @@ namespace YARG.Song
 
         public static int Count => _songs.Length;
         public static int LibraryRevision { get; private set; }
+        public static event Action LibraryRefreshed;
         public static IReadOnlyDictionary<HashWrapper, List<SongEntry>> UnfilteredSongsByHash => _songCache.Entries;
         public static IReadOnlyDictionary<HashWrapper, List<SongEntry>> SongsByHash => _songsByHash;
         public static IReadOnlyDictionary<Guid, List<SongEntry>> SongsByGuid => _songsByGuid;
@@ -242,12 +243,62 @@ namespace YARG.Song
             Setlist.ReplaceUpdatedSongHashes(updatedSongHashes);
             stopwatch.Stop();
 
-            YargLogger.LogFormatInfo("Scan time: {0}s", stopwatch.Elapsed.TotalSeconds);
+            YargLogger.LogFormatInfo("Scan time: {0:0.000}s (quick={1}, songs={2})",
+                stopwatch.Elapsed.TotalSeconds, quick, _songs.Length);
 
             // TODO: These should really be event-driven, not called directly from here
             MusicLibraryMenu.SetReload(MusicLibraryReloadState.Full);
             SongSources.LoadSprites(context);
             CustomContentManager.Careers.RefreshSongEntries();
+            LibraryRefreshed?.Invoke();
+
+            // If this QuickScan booted from a legacy songcache.bin without a .rglinks sidecar,
+            // build the sidecar strictly in the background after startup so boot stays instant.
+            if (quick && CacheHandler.LastQuickScanNeededBackgroundRgLinks && _songCache != null)
+            {
+                RefreshRealGuitarLinksInBackgroundAsync(_songCache, PathHelper.SongCachePath).Forget();
+            }
+        }
+
+        private static async UniTaskVoid RefreshRealGuitarLinksInBackgroundAsync(SongCache cacheSnapshot, string cachePath)
+        {
+            try
+            {
+                int found = await UniTask.RunOnThreadPool(() =>
+                    CacheHandler.RefreshRealGuitarLinksAndSaveSidecar(cacheSnapshot, cachePath));
+
+                if (found > 0 && ReferenceEquals(_songCache, cacheSnapshot))
+                {
+                    LibraryRevision++;
+                    LibraryRefreshed?.Invoke();
+                    YargLogger.LogFormatInfo("Background Real Guitar link index ready ({0} linked songs)", found);
+                }
+            }
+            catch (Exception ex)
+            {
+                YargLogger.LogException(ex, "Background Real Guitar link indexing failed");
+            }
+        }
+
+        /// <summary>
+        /// Runs a song refresh with the full <see cref="LoadingContext"/> progress overlay and
+        /// displays a completion toast reporting total songs loaded and delta.
+        /// </summary>
+        public static async UniTask RunRefreshWithLoadingUiAsync(bool quick = false)
+        {
+            int beforeCount = Count;
+            using (var context = new LoadingContext())
+            {
+                context.SetLoadingText(quick ? "Loading song library..." : "Scanning song folders...");
+                await RunRefresh(quick, context);
+            }
+
+            int afterCount = Count;
+            int delta = afterCount - beforeCount;
+            string msg = delta > 0
+                ? $"Scan complete — {afterCount:N0} songs loaded (+{delta:N0} new)"
+                : $"Scan complete — {afterCount:N0} songs loaded";
+            YARG.Menu.Persistent.ToastManager.ToastSuccess(msg);
         }
 
         private static Dictionary<HashWrapper, HashWrapper> FindUpdatedSongHashes(

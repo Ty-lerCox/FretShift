@@ -738,6 +738,12 @@ namespace YARG.Tour.UI
         // ---- Locked 5-Fret Actions ----
 
         protected override void OnNavigateVertical(int delta) => _itemSpine.MoveFocus(delta);
+        protected override bool OnMouseWheelScroll(int direction, bool fastModifier)
+        {
+            MaterialLayout.ResetHoverGuardForNewScreen();
+            _itemSpine.MoveFocus(direction);
+            return true;
+        }
         protected override void OnNavigateHorizontal(int delta) => CycleCategory(delta);
         protected override void OnFretGreen() => HandlePrimaryAction();
         protected override void OnFretYellow()

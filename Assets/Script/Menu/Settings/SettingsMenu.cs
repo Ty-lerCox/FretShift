@@ -90,7 +90,9 @@ namespace YARG.Menu.Settings
         private readonly List<SettingsSectionView> _sectionViews = new();
         private CareerHeader _careerActionRow;
         private Settings10FtOverlay _overlay10Ft;
+        private GameObject _nativeBackdropGo;
         private GameObject _return10FtFloatBtnGo;
+        private bool _inNativeSettingsView;
 
         public string CurrentSection { get; private set; } = string.Empty;
         private bool IsSearching => SearchQuery.Length > 0;
@@ -240,7 +242,10 @@ namespace YARG.Menu.Settings
 
         private void Show10FtOverlay()
         {
+            _inNativeSettingsView = false;
             DestroyReturn10FtFloatButton();
+            DestroyNativeBackdrop();
+            EnsureNativeSettingsCanvasOrder();
 
             if (_overlay10Ft == null)
             {
@@ -256,20 +261,105 @@ namespace YARG.Menu.Settings
             _overlay10Ft.gameObject.SetActive(true);
         }
 
+        private void EnsureNativeSettingsCanvasOrder()
+        {
+            // Native SettingsMenu sits inside Persistent Canvas (sortingOrder 105), which is beneath
+            // Material10Ft screens (106-115). Elevate SettingsMenu to 120 so drilling into any native tab
+            // ALWAYS renders cleanly on top of MainMenu / Quickplay / Tour / Profiles.
+            if (!TryGetComponent<Canvas>(out var canvas))
+            {
+                canvas = gameObject.AddComponent<Canvas>();
+            }
+            canvas.overrideSorting = true;
+            canvas.sortingOrder = 120;
+
+            if (!TryGetComponent<GraphicRaycaster>(out _))
+            {
+                gameObject.AddComponent<GraphicRaycaster>();
+            }
+        }
+
         private void EnterNativeSettingsTab(string tabName)
         {
+            _inNativeSettingsView = true;
             if (_overlay10Ft != null && _overlay10Ft.gameObject.activeSelf)
             {
                 _overlay10Ft.gameObject.SetActive(false);
             }
 
-            if (!string.IsNullOrWhiteSpace(tabName))
+            EnsureNativeSettingsCanvasOrder();
+            ShowNativeBackdrop();
+
+            var resolvedTab = !string.IsNullOrWhiteSpace(tabName)
+                ? SettingsManager.GetTabByName(tabName)
+                : null;
+            resolvedTab ??= SettingsManager.DisplayedSettingsTabs[0];
+
+            SelectTabByName(resolvedTab.Name);
+            if (_sectionsPanel != null && _sectionsPanel.activeSelf)
             {
-                SelectTabByName(tabName);
+                FocusSections();
+            }
+            else
+            {
+                FocusCategories(animate: false);
             }
 
-            FocusCategories(animate: false);
             ShowReturn10FtFloatButton();
+        }
+
+        private void ShowNativeBackdrop()
+        {
+            DestroyNativeBackdrop();
+            // Full-screen opaque backdrop at sortingOrder 119 (above all 106-115 Material10Ft menus,
+            // directly behind native SettingsMenu at 120) so underlying footers never bleed through or catch stray clicks.
+            _nativeBackdropGo = new GameObject("SettingsNativeBackdrop", typeof(RectTransform));
+            _nativeBackdropGo.layer = 5;
+            DontDestroyOnLoad(_nativeBackdropGo);
+            MaterialLayout.ConfigureOverlayCanvas(_nativeBackdropGo, sortingOrder: 119);
+
+            var host = (RectTransform) _nativeBackdropGo.transform;
+            var bg = _nativeBackdropGo.AddComponent<Image>();
+            bg.color = MaterialTokens.BgCanvas;
+            bg.raycastTarget = true;
+
+            // Quiet bottom bar filling the 52px HelpBar margin beneath native SettingsMenu
+            var bar = MaterialLayout.CreatePanel(host, "NativeBottomHintBar", MaterialTokens.BgFooter, radius: 0);
+            bar.anchorMin = new Vector2(0f, 0f);
+            bar.anchorMax = new Vector2(1f, 0f);
+            bar.pivot = new Vector2(0.5f, 0f);
+            bar.sizeDelta = new Vector2(0f, 52f);
+            MaterialLayout.AddHLayout(bar, spacing: 20f, padding: new RectOffset(32, 32, 0, 0), align: TextAnchor.MiddleLeft);
+
+            var hint = MaterialLayout.CreateText(
+                bar,
+                "ADVANCED SETTINGS   ·   [ESC / RED] STEP BACK ONE LEVEL   ·   CLICK '10-FOOT SETTINGS' TOP-RIGHT TO RETURN",
+                13f,
+                MaterialTokens.TextSecondary,
+                FontWeight.Bold,
+                uppercase: true,
+                allowOverflow: true);
+            MaterialLayout.SetLayout(hint, height: 20f, flexW: 1f, flexH: 0f);
+
+            var brand = MaterialLayout.CreateText(
+                bar,
+                FretShiftBranding.FooterAttribution,
+                12.5f,
+                MaterialTokens.TextMuted,
+                FontWeight.Bold,
+                TextAlignmentOptions.MidlineRight,
+                uppercase: true,
+                allowOverflow: true);
+            MaterialLayout.SetLayout(brand, height: 20f, flexW: 0f, flexH: 0f);
+        }
+
+        private void DestroyNativeBackdrop()
+        {
+            if (_nativeBackdropGo != null)
+            {
+                Destroy(_nativeBackdropGo);
+                _nativeBackdropGo = null;
+            }
         }
 
         private void ShowReturn10FtFloatButton()
@@ -277,16 +367,17 @@ namespace YARG.Menu.Settings
             DestroyReturn10FtFloatButton();
             _return10FtFloatBtnGo = new GameObject("SettingsReturn10FtBtn", typeof(RectTransform));
             _return10FtFloatBtnGo.layer = 5;
-            _return10FtFloatBtnGo.transform.SetParent(transform, false);
-            MaterialLayout.ConfigureOverlayCanvas(_return10FtFloatBtnGo, sortingOrder: 112);
+            DontDestroyOnLoad(_return10FtFloatBtnGo);
+            MaterialLayout.ConfigureOverlayCanvas(_return10FtFloatBtnGo, sortingOrder: 128);
 
             var host = (RectTransform) _return10FtFloatBtnGo.transform;
-            var btn = new FretActionButton(height: 40f, fontSize: 15f, padX: 16);
+            var btn = new FretActionButton(height: 40f, fontSize: 15f, padX: 18);
             btn.Mount(host);
             btn.Root.anchorMin = new Vector2(1f, 1f);
             btn.Root.anchorMax = new Vector2(1f, 1f);
             btn.Root.pivot = new Vector2(1f, 1f);
-            btn.Root.anchoredPosition = new Vector2(-24f, -18f);
+            btn.Root.sizeDelta = new Vector2(236f, 40f);
+            btn.Root.anchoredPosition = new Vector2(-24f, -14f);
             btn.Bind(new FretActionButtonProps("10-FOOT SETTINGS", FretButtonVariant.PrimaryCyan, MaterialTokens.Crimson, Show10FtOverlay));
         }
 
@@ -301,12 +392,18 @@ namespace YARG.Menu.Settings
 
         private void Hide10FtOverlayAndReturnButton()
         {
+            _inNativeSettingsView = false;
             DestroyReturn10FtFloatButton();
+            DestroyNativeBackdrop();
             if (_overlay10Ft != null && _overlay10Ft.gameObject.activeSelf)
             {
                 _overlay10Ft.gameObject.SetActive(false);
             }
         }
+
+#if UNITY_EDITOR || YARG_DEV_BUILD
+        public void CaptureOpenNativeTab(string tabName) => EnterNativeSettingsTab(tabName);
+#endif
 
         private void OnTabChanged(string tab)
         {
@@ -510,6 +607,11 @@ namespace YARG.Menu.Settings
             {
                 FocusNavigation(_settingsNavGroup);
             }
+            else if (_inNativeSettingsView)
+            {
+                // Step back 1 level to the 10-Foot Settings hub instead of kicking straight out to Main Menu
+                Show10FtOverlay();
+            }
             else
             {
                 gameObject.SetActive(false);
@@ -584,11 +686,17 @@ namespace YARG.Menu.Settings
                 return;
             }
 
-            _categorySidebar.SelectCategory(name);
-
-            if (CurrentTab?.Name != name)
+            var tab = SettingsManager.GetTabByName(name) ?? SettingsManager.DisplayedSettingsTabs[0];
+            if (tab == null)
             {
-                SelectTab(SettingsManager.GetTabByName(name));
+                return;
+            }
+
+            _categorySidebar.SelectCategory(tab.Name);
+
+            if (CurrentTab?.Name != tab.Name)
+            {
+                SelectTab(tab);
             }
         }
 
@@ -1064,6 +1172,7 @@ namespace YARG.Menu.Settings
         {
             SceneManager.sceneLoaded -= HideAfterSceneTransition;
             DestroyReturn10FtFloatButton();
+            DestroyNativeBackdrop();
             if (_overlay10Ft != null)
             {
                 Destroy(_overlay10Ft.gameObject);

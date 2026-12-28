@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Cysharp.Threading.Tasks;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -40,7 +41,15 @@ namespace YARG.Menu.Settings
         protected override void OnScreenOpened()
         {
             _sectionSpine?.SetFocusedIndex(0, notify: false, scrollToFocused: false);
+            SongContainer.LibraryRefreshed += HandleLibraryRefreshed;
         }
+
+        protected override void OnScreenClosed()
+        {
+            SongContainer.LibraryRefreshed -= HandleLibraryRefreshed;
+        }
+
+        private void HandleLibraryRefreshed() => MarkDirty();
 
         protected override void OnBuildScreen(RectTransform host)
         {
@@ -180,12 +189,12 @@ namespace YARG.Menu.Settings
             int prevIdx = _sectionSpine.FocusedIndex;
             _sectionSpine.Bind(new[]
             {
-                new SpineRowProps { Id = "SongManager", Title = "CALIBRATION & SONGS", FocusedRightCueText = arrow },
+                new SpineRowProps { Id = "General", Title = "CALIBRATION & GENERAL", FocusedRightCueText = arrow },
+                new SpineRowProps { Id = "SongManager", Title = "SONG FOLDERS & SCANS", FocusedRightCueText = arrow },
                 new SpineRowProps { Id = "Sound", Title = "SOUND & PITCH DSP", FocusedRightCueText = arrow },
-                new SpineRowProps { Id = "Video", Title = "DISPLAY & GRAPHICS", FocusedRightCueText = arrow },
+                new SpineRowProps { Id = "Graphics", Title = "DISPLAY & GRAPHICS", FocusedRightCueText = arrow },
                 new SpineRowProps { Id = "Presets", Title = "PRESETS & THEMES", FocusedRightCueText = arrow },
-                new SpineRowProps { Id = "Gameplay", Title = "ENGINE & GAMEPLAY", FocusedRightCueText = arrow },
-                new SpineRowProps { Id = "General", Title = "ALL ADVANCED SETTINGS", FocusedRightCueText = arrow },
+                new SpineRowProps { Id = "FileManagement", Title = "FILES & ADVANCED", FocusedRightCueText = arrow },
             });
             _sectionSpine.SetFocusedIndex(prevIdx, notify: false, scrollToFocused: false);
 
@@ -293,6 +302,12 @@ namespace YARG.Menu.Settings
         // ---- Locked 5-Fret Actions ----
 
         protected override void OnNavigateVertical(int delta) => _sectionSpine.MoveFocus(delta);
+        protected override bool OnMouseWheelScroll(int direction, bool fastModifier)
+        {
+            MaterialLayout.ResetHoverGuardForNewScreen();
+            _sectionSpine.MoveFocus(direction);
+            return true;
+        }
         protected override void OnFretGreen() => _sectionSpine.ConfirmFocused();
 
         protected override void OnFretRed()
@@ -335,8 +350,13 @@ namespace YARG.Menu.Settings
 
         private void RescanSongs()
         {
-            ToastManager.ToastInformation("Rescanning song library...");
-            _ = SongContainer.RunRefresh(false);
+            RescanSongsAsync().Forget();
+        }
+
+        private async Cysharp.Threading.Tasks.UniTaskVoid RescanSongsAsync()
+        {
+            await SongContainer.RunRefreshWithLoadingUiAsync(quick: false);
+            MarkDirty();
         }
 
         private void LaunchCalibrator()

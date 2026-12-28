@@ -1402,9 +1402,25 @@ namespace YARG.Settings
                 }
             }
 
+            private static bool _effectsModeInitialized;
+            private static EffectsMode _lastAppliedEffectsMode;
+
             private static async UniTaskVoid EffectsModeCallback(EffectsMode mode)
             {
                 if (!IsInitialized)
+                {
+                    return;
+                }
+
+                // Skip redundant startup audio reinitialization fired by SettingsManager.LoadSettings() ForceInvokeCallback
+                if (!_effectsModeInitialized)
+                {
+                    _effectsModeInitialized = true;
+                    _lastAppliedEffectsMode = mode;
+                    return;
+                }
+
+                if (mode == _lastAppliedEffectsMode)
                 {
                     return;
                 }
@@ -1418,6 +1434,8 @@ namespace YARG.Settings
                 {
                     return;
                 }
+
+                _lastAppliedEffectsMode = mode;
 
                 BindingsContainer.ReleaseMicrophones();
                 try

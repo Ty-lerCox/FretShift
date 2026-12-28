@@ -106,13 +106,17 @@ namespace YARG.Menu.Main
             _navSpine?.SetFocusedIndex(0, notify: false, scrollToFocused: false);
             PlayerContainer.PlayerAdded += OnLineupChanged;
             PlayerContainer.PlayerRemoved += OnLineupChanged;
+            SongContainer.LibraryRefreshed += HandleLibraryRefreshed;
         }
 
         protected override void OnScreenClosed()
         {
             PlayerContainer.PlayerAdded -= OnLineupChanged;
             PlayerContainer.PlayerRemoved -= OnLineupChanged;
+            SongContainer.LibraryRefreshed -= HandleLibraryRefreshed;
         }
+
+        private void HandleLibraryRefreshed() => MarkDirty();
 
         private void OnLineupChanged(YargPlayer _)
         {

@@ -834,6 +834,13 @@ namespace YARG.Tour.UI
             }
         }
 
+        protected override bool OnMouseWheelScroll(int direction, bool fastModifier)
+        {
+            MaterialLayout.ResetHoverGuardForNewScreen();
+            OnNavigateVertical(direction);
+            return true;
+        }
+
         protected override void OnNavigateHorizontal(int delta) => CycleFilterOrPickerSlot(delta);
         protected override void OnFretSelect() => CycleFilterOrPickerSlot(1);
 

@@ -843,6 +843,13 @@ namespace YARG.Accounts.UI
             ApplyAchFocusVisuals(scrollIntoView: true);
         }
 
+        protected override bool OnMouseWheelScroll(int direction, bool fastModifier)
+        {
+            float px = fastModifier ? 280f : 112f;
+            MaterialLayout.StepScrollRect(_showingFullLedger ? _fullLedgerScroll : _achScroll, direction, px);
+            return true;
+        }
+
         protected override void OnNavigateHorizontal(int delta) => CycleTrack(delta);
         protected override void OnFretGreen()
         {

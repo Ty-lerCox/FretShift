@@ -54,6 +54,8 @@ namespace YARG.Menu.MusicLibrary
         private TextMeshProUGUI _windowHeaderLeft = null!;
         private TextMeshProUGUI _windowHeaderRight = null!;
         private StrumSpineList _songSpine = null!;
+        private Scrollbar _songScrollbar = null!;
+        private bool _suppressScrollbarEvent;
 
         // Right All-Instruments Song Stage
         private RectTransform _stageContent = null!;
@@ -85,6 +87,7 @@ namespace YARG.Menu.MusicLibrary
         protected override void OnScreenOpened()
         {
             _queuedSetlist.Clear();
+            SongContainer.LibraryRefreshed += HandleLibraryRefreshed;
             RebuildFilteredSongList(preserveSelection: true);
 
             if (MusicLibraryMenu.CurrentlyPlaying != null)
@@ -96,6 +99,13 @@ namespace YARG.Menu.MusicLibrary
                 }
             }
         }
+
+        protected override void OnScreenClosed()
+        {
+            SongContainer.LibraryRefreshed -= HandleLibraryRefreshed;
+        }
+
+        private void HandleLibraryRefreshed() => MarkDirty();
 
         protected override void OnBuildScreen(RectTransform host)
         {
@@ -141,6 +151,14 @@ namespace YARG.Menu.MusicLibrary
             _windowHeaderRight = MaterialLayout.CreateText(whRow, "0 SONGS", 13f, MaterialTokens.TextMuted, FontWeight.Bold, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
             MaterialLayout.SetLayout(_windowHeaderRight, height: 20f, flexW: 0f, flexH: 0f);
 
+            var spineAndBar = MaterialLayout.CreateChild(leftWrap, "SpineAndScrollbar");
+            MaterialLayout.SetLayout(spineAndBar, flexW: 1f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddHLayout(spineAndBar, spacing: 8f, align: TextAnchor.UpperLeft, expandWidth: false, expandHeight: true);
+
+            var spineSlot = MaterialLayout.CreateChild(spineAndBar, "SpineSlot");
+            MaterialLayout.SetLayout(spineSlot, flexW: 1f, flexH: 1f, minW: 0f, minH: 0f);
+            MaterialLayout.AddVLayout(spineSlot, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
             _songSpine = new StrumSpineList(new StrumSpineOptions
             {
                 FocusStyle = SpineFocusStyle.CyanLeftBarHalo,
@@ -153,9 +171,27 @@ namespace YARG.Menu.MusicLibrary
                 RowPadX = 18,
                 UnfocusedAlpha = 0.72f,
             });
-            _songSpine.Mount(leftWrap);
+            _songSpine.Mount(spineSlot);
             _songSpine.SelectionChanged += OnWindowRowFocused;
             _songSpine.ItemConfirmed += _ => PlaySelectedOrSetlist();
+
+            // Sleek vertical scrollbar beside the virtualized 7-song window (visual indicator + click/drag jump)
+            var track = MaterialLayout.CreatePanel(spineAndBar, "SongScrollbarTrack", MaterialTokens.WithAlpha(MaterialTokens.BgWell, 0.9f), radius: 5, raycastTarget: true);
+            MaterialLayout.SetLayout(track, width: 10f, height: 586f, flexW: 0f, flexH: 0f);
+
+            var slidingArea = MaterialLayout.CreateChild(track, "SlidingArea");
+            MaterialLayout.Stretch(slidingArea, 1f, 2f, 1f, 2f);
+
+            var handle = MaterialLayout.CreatePanel(slidingArea, "Handle", MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.78f), radius: 4, raycastTarget: true);
+            MaterialLayout.Stretch(handle);
+
+            _songScrollbar = track.gameObject.AddComponent<Scrollbar>();
+            _songScrollbar.direction = Scrollbar.Direction.TopToBottom;
+            _songScrollbar.handleRect = handle;
+            _songScrollbar.targetGraphic = handle.GetComponent<Image>();
+            _songScrollbar.transition = Selectable.Transition.None;
+            _songScrollbar.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.None };
+            _songScrollbar.onValueChanged.AddListener(OnScrollbarDragged);
 
             MountRightSongStage(_split.StageCard!.Root);
         }
@@ -442,6 +478,38 @@ namespace YARG.Menu.MusicLibrary
 
             _songSpine.Bind(rows);
             _songSpine.SetFocusedIndex(_selectedGlobalIndex - _windowStartIndex, notify: false, scrollToFocused: false);
+            SyncScrollbarVisual();
+        }
+
+        private void SyncScrollbarVisual()
+        {
+            if (_songScrollbar == null) return;
+            _suppressScrollbarEvent = true;
+            if (_filteredSongs.Count <= VISIBLE_WINDOW_SIZE)
+            {
+                _songScrollbar.size = 1f;
+                _songScrollbar.value = 0f;
+            }
+            else
+            {
+                _songScrollbar.size = Mathf.Clamp((float) VISIBLE_WINDOW_SIZE / _filteredSongs.Count, 0.06f, 0.9f);
+                int maxIdx = Math.Max(1, _filteredSongs.Count - 1);
+                _songScrollbar.value = Mathf.Clamp01((float) _selectedGlobalIndex / maxIdx);
+            }
+            _suppressScrollbarEvent = false;
+        }
+
+        private void OnScrollbarDragged(float value)
+        {
+            if (_suppressScrollbarEvent || _filteredSongs.Count <= 1) return;
+            int target = Mathf.Clamp(Mathf.RoundToInt(value * (_filteredSongs.Count - 1)), 0, _filteredSongs.Count - 1);
+            if (target == _selectedGlobalIndex) return;
+
+            _selectedGlobalIndex = target;
+            ClampWindowToSelection();
+            MaterialLayout.ResetHoverGuardForNewScreen();
+            BindWindowRows();
+            BindSongStage();
         }
 
         private void OnWindowRowFocused(int localIdx)
@@ -451,6 +519,7 @@ namespace YARG.Menu.MusicLibrary
             {
                 _selectedGlobalIndex = newGlobal;
                 _windowHeaderRight.text = $"{_selectedGlobalIndex + 1:N0} / {_filteredSongs.Count:N0} SONGS";
+                SyncScrollbarVisual();
                 BindSongStage();
             }
         }
@@ -629,6 +698,7 @@ namespace YARG.Menu.MusicLibrary
             if (_filteredSongs.Count == 0) return;
             _selectedGlobalIndex = ((_selectedGlobalIndex + delta) % _filteredSongs.Count + _filteredSongs.Count) % _filteredSongs.Count;
             ClampWindowToSelection();
+            MaterialLayout.ResetHoverGuardForNewScreen();
             BindWindowRows();
             BindSongStage();
         }
@@ -638,8 +708,24 @@ namespace YARG.Menu.MusicLibrary
             if (_filteredSongs.Count == 0) return;
             _selectedGlobalIndex = Mathf.Clamp(_selectedGlobalIndex + delta * VISIBLE_WINDOW_SIZE, 0, _filteredSongs.Count - 1);
             ClampWindowToSelection();
+            MaterialLayout.ResetHoverGuardForNewScreen();
             BindWindowRows();
             BindSongStage();
+        }
+
+        protected override bool OnMouseWheelScroll(int direction, bool fastModifier)
+        {
+            if (_filteredSongs.Count == 0) return false;
+            int step = fastModifier ? VISIBLE_WINDOW_SIZE : 1;
+            int target = Mathf.Clamp(_selectedGlobalIndex + direction * step, 0, _filteredSongs.Count - 1);
+            if (target == _selectedGlobalIndex) return true;
+
+            _selectedGlobalIndex = target;
+            ClampWindowToSelection();
+            MaterialLayout.ResetHoverGuardForNewScreen();
+            BindWindowRows();
+            BindSongStage();
+            return true;
         }
 
         protected override void OnFretGreen() => PlaySelectedOrSetlist();

@@ -1,6 +1,8 @@
 #nullable enable
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using YARG.Core.Input;
 using YARG.Menu;
 using YARG.Menu.Navigation;
@@ -11,16 +13,19 @@ namespace YARG.UI.Material10Ft
     /// <summary>
     /// Shared base MonoBehaviour for all 12 "10-Foot Guitar Material" full-screen menus.
     /// Owns overlay Canvas configuration, legacy prefab hiding (zero .prefab YAML edits for clean upstream merges),
-    /// the Locked 5-Fret NavigationScheme contract, reactive CouchSession subscriptions, and modal close refresh.
+    /// the Locked 5-Fret NavigationScheme contract, shared mouse scroll wheel dispatch, reactive CouchSession subscriptions, and modal close refresh.
     /// </summary>
-    public abstract class MaterialScreenBase : MonoBehaviour
+    public abstract class MaterialScreenBase : MonoBehaviour, IScrollHandler
     {
+        private const float MOUSE_SCROLL_COOLDOWN = 1f / 60f;
+
         private NavigationScheme? _scheme;
         private RectTransform? _screenHost;
         private bool _legacyHidden;
         private bool _built;
         private bool _wasDialogOpen;
         private bool _dirty;
+        private float _nextScrollTime;
 
         protected virtual int SortingOrder => MaterialTokens.OVERLAY_SORTING_ORDER;
         protected virtual bool AllowsMusicPlayer => false;
@@ -179,5 +184,35 @@ namespace YARG.UI.Material10Ft
         protected virtual void OnFretSelect() { }
         protected virtual void OnNavigateVertical(int delta) { }
         protected virtual void OnNavigateHorizontal(int delta) { }
+
+        /// <summary>
+        /// Handles mouse scroll wheel input when not already consumed by a child ScrollRect.
+        /// <paramref name="direction"/> is -1 for wheel up (previous) and +1 for wheel down (next).
+        /// Return true if consumed.
+        /// </summary>
+        protected virtual bool OnMouseWheelScroll(int direction, bool fastModifier) => false;
+
+        public void OnScroll(PointerEventData eventData)
+        {
+            if (DialogManager.Instance != null && DialogManager.Instance.IsDialogShowing)
+            {
+                return;
+            }
+
+            float y = eventData.scrollDelta.y;
+            if (Mathf.Abs(y) < 0.01f || Time.unscaledTime < _nextScrollTime)
+            {
+                return;
+            }
+
+            int direction = y > 0f ? -1 : 1;
+            var kb = Keyboard.current;
+            bool fast = kb != null && (kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed);
+            if (OnMouseWheelScroll(direction, fast))
+            {
+                _nextScrollTime = Time.unscaledTime + MOUSE_SCROLL_COOLDOWN;
+                eventData.Use();
+            }
+        }
     }
 }

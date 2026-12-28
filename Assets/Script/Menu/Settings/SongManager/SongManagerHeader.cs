@@ -25,9 +25,8 @@ namespace YARG.Menu.Settings
 
         public async void RefreshSongs()
         {
-            using var context = new LoadingContext();
-            await SongContainer.RunRefresh(false, context);
-            SettingsMenu.Instance.RefreshAndKeepPosition();
+            await SongContainer.RunRefreshWithLoadingUiAsync(quick: false);
+            SettingsMenu.Instance?.RefreshAndKeepPosition();
         }
 
         private void CheckBadSongsFile()
