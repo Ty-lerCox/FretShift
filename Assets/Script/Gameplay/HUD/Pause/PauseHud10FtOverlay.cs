@@ -156,17 +156,29 @@ namespace YARG.Gameplay.HUD
             int transpose = song != null ? SongTransposeContainer.GetTransposeSemitones(song) : 0;
             int speedPct = Mathf.RoundToInt(GlobalVariables.State.SongSpeed * 100f);
 
+            var headerPills = new List<HeaderPillItem>
+            {
+                new HeaderPillItem(
+                    transpose == 0 ? $"SPEED {speedPct}% {dot} 0 ST" : $"SPEED {speedPct}% {dot} KEY {transpose:+#;-#;0} ST",
+                    MaterialTokens.EmeraldBright,
+                    MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.14f)),
+            };
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                int rtt = YARG.Online.OnlineSessionManager.GetMaxRemoteRttMs();
+                var (qLabel, qCol) = YARG.Online.OnlineSessionManager.GetConnectionQuality(rtt);
+                string role = YARG.Online.OnlineSessionManager.IsHost ? "HOST" : "ONLINE";
+                headerPills.Add(new HeaderPillItem(
+                    $"{role} {dot} {YARG.Online.OnlineSessionManager.ConnectedPeerCount}P {dot} {rtt} MS ({qLabel})",
+                    qCol,
+                    MaterialTokens.WithAlpha(qCol, 0.16f)));
+            }
+
             _header.Bind(new TopHeaderProps
             {
                 Title = isPractice ? "PRACTICE LOOP & PAUSE HUD" : "PAUSE HUD",
                 TitleFontSize = 32f,
-                RightPills = new[]
-                {
-                    new HeaderPillItem(
-                        transpose == 0 ? $"SPEED {speedPct}% {dot} 0 ST" : $"SPEED {speedPct}% {dot} KEY {transpose:+#;-#;0} ST",
-                        MaterialTokens.EmeraldBright,
-                        MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.14f)),
-                },
+                RightPills = headerPills,
             });
 
             _leftKicker.text = isPractice

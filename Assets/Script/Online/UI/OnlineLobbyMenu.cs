@@ -165,11 +165,15 @@ namespace YARG.Online.UI
             var rightPills = new List<HeaderPillItem>();
             if (OnlineSessionManager.IsHost)
             {
-                rightPills.Add(new HeaderPillItem($"HOSTING {dot} PIN {OnlineSessionManager.SessionPin}", MaterialTokens.EmeraldBright, MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.18f), CopyBestInvite));
+                int maxRtt = OnlineSessionManager.GetMaxRemoteRttMs();
+                var (qLabel, qCol) = OnlineSessionManager.GetConnectionQuality(maxRtt);
+                string rttTag = OnlineSessionManager.ConnectedPeerCount > 1 ? $" {dot} {maxRtt} ms ({qLabel})" : string.Empty;
+                rightPills.Add(new HeaderPillItem($"HOSTING {dot} PIN {OnlineSessionManager.SessionPin}{rttTag}", MaterialTokens.EmeraldBright, MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.18f), CopyBestInvite));
             }
             else if (OnlineSessionManager.IsClientConnected)
             {
-                rightPills.Add(new HeaderPillItem($"CONNECTED {dot} {OnlineSessionManager.HostRttMs} ms", MaterialTokens.Cyan, MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.18f), null));
+                var (qLabel, qCol) = OnlineSessionManager.GetConnectionQuality(OnlineSessionManager.HostRttMs);
+                rightPills.Add(new HeaderPillItem($"CONNECTED {dot} {OnlineSessionManager.HostRttMs} ms {dot} {qLabel}", qCol, MaterialTokens.WithAlpha(qCol, 0.18f), null));
             }
             else
             {
@@ -269,6 +273,18 @@ namespace YARG.Online.UI
                     OnlineSessionManager.LocalReady ? "READY" : "WAIT",
                     OnlineSessionManager.LocalReady ? MaterialTokens.EmeraldBright : MaterialTokens.AmberSoft,
                     () => OnlineSessionManager.ToggleLocalReady());
+                bool showRemoteHw = YARG.Settings.SettingsManager.Settings.ShowRemoteHighways.Value;
+                AddRow("toggle_remote_hw",
+                    $"SHOW REMOTE HIGHWAYS: {(showRemoteHw ? "ON" : "OFF")}",
+                    showRemoteHw ? "Render live scrolling highways & vocal pitch tracks for bandmates" : "Compact telemetry cards only (maximum local lane width)",
+                    showRemoteHw ? "LIVE" : "CARDS",
+                    showRemoteHw ? MaterialTokens.Cyan : MaterialTokens.TextMuted,
+                    () =>
+                    {
+                        YARG.Settings.SettingsManager.Settings.ShowRemoteHighways.Value = !showRemoteHw;
+                        YARG.Settings.SettingsManager.SaveSettings();
+                        MarkDirty();
+                    });
                 AddRow("toggle_pause",
                     $"ALLOW CLIENT PAUSE: {(host.AllowClientPause ? "ON" : "OFF")}",
                     "Trusted friends can pause the band (15s cooldown)",
@@ -297,6 +313,18 @@ namespace YARG.Online.UI
                     OnlineSessionManager.LocalReady ? MaterialTokens.EmeraldBright : MaterialTokens.AmberSoft,
                     () => OnlineSessionManager.ToggleLocalReady());
                 AddRow("open_shop", "GEAR SHOP (HOST ERA)", "Shop using your local wallet + Host Band Era & tour unlocks", "SHOP", MaterialTokens.Gold, () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.GearShop));
+                bool showRemoteHwGuest = YARG.Settings.SettingsManager.Settings.ShowRemoteHighways.Value;
+                AddRow("toggle_remote_hw_guest",
+                    $"SHOW REMOTE HIGHWAYS: {(showRemoteHwGuest ? "ON" : "OFF")}",
+                    showRemoteHwGuest ? "Render live scrolling highways & vocal pitch tracks for bandmates" : "Compact telemetry cards only (maximum local lane width)",
+                    showRemoteHwGuest ? "LIVE" : "CARDS",
+                    showRemoteHwGuest ? MaterialTokens.Cyan : MaterialTokens.TextMuted,
+                    () =>
+                    {
+                        YARG.Settings.SettingsManager.Settings.ShowRemoteHighways.Value = !showRemoteHwGuest;
+                        YARG.Settings.SettingsManager.SaveSettings();
+                        MarkDirty();
+                    });
 
                 if (snap != null && snap.ActiveGigIsWager && snap.ActiveGigWagerBuyIn > 0)
                 {
@@ -332,7 +360,9 @@ namespace YARG.Online.UI
             if (OnlineSessionManager.IsHost)
             {
                 _statusHeadline.text = $"HOSTING ONLINE BAND · PIN {OnlineSessionManager.SessionPin}";
-                _statusSub.text = "Share your Tailscale or LAN invite below — friends connect on the exact same UDP port.";
+                _statusSub.text = OnlineSessionManager.ConnectedPeerCount <= 1
+                    ? "Waiting for friends — Firewall Tip: allow UDP 27777 (Gameplay) & UDP 27778 (LAN Discovery) if prompts appear."
+                    : "Share your Tailscale or LAN invite below — friends connect on the exact same UDP port.";
                 _endpointsBoxText.text =
                     $"<color=#00D3FF>TAILSCALE:</color> {tsStr}:{OnlineSessionManager.HostedPort}    " +
                     $"<color=#22C55E>LAN:</color> {lanStr}:{OnlineSessionManager.HostedPort}\n" +
@@ -394,7 +424,8 @@ namespace YARG.Online.UI
                         ? string.Join(", ", peerSeats.ConvertAll(s => $"{s.Instrument} ({s.Difficulty})"))
                         : "NO INSTRUMENT SEATED — Press [START]";
                     string actStr = FormatPeerActivity(peer.Activity);
-                    string rttStr = peer.IsHost ? "HOST" : $"{peer.RttMs} ms";
+                    var (qLabel, _) = OnlineSessionManager.GetConnectionQuality(peer.RttMs);
+                    string rttStr = peer.IsHost ? "HOST" : $"{peer.RttMs} ms · {qLabel}";
 
                     var row = MaterialLayout.CreatePanel(
                         _rosterContainer,

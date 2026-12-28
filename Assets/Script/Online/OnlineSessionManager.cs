@@ -429,6 +429,61 @@ namespace YARG.Online
             return EvaluateSongOwnership(songHash).AllPeersHaveSong;
         }
 
+        public static string FormatSongOwnershipDetail(HashWrapper songHash)
+        {
+            if (!IsOnline || ConnectedPeerCount <= 1) return string.Empty;
+
+            var own = EvaluateSongOwnership(songHash);
+            if (own.AllPeersHaveSong)
+            {
+                return $"All {own.TotalPeerCount} Bandmates Ready";
+            }
+
+            var peers = GetAllPeerSummaries();
+            var missingNames = new List<string>();
+            var diffNames = new List<string>();
+            for (int i = 0; i < peers.Count; i++)
+            {
+                var p = peers[i];
+                byte bit = (byte) (1 << Math.Clamp((int) p.PeerBitIndex, 0, 7));
+                if ((own.PeerOwnershipMask & bit) != 0) continue;
+                if ((own.AlternateChartMask & bit) != 0)
+                {
+                    diffNames.Add(p.DisplayName);
+                }
+                else
+                {
+                    missingNames.Add(p.DisplayName);
+                }
+            }
+
+            var parts = new List<string>();
+            if (missingNames.Count > 0) parts.Add($"Missing: {string.Join(", ", missingNames)}");
+            if (diffNames.Count > 0) parts.Add($"Diff Chart: {string.Join(", ", diffNames)}");
+            return parts.Count > 0 ? string.Join(" · ", parts) : own.FormatShortBadge();
+        }
+
+        public static (string Label, Color Color) GetConnectionQuality(int rttMs)
+        {
+            if (rttMs <= 45) return ("EXCELLENT", YARG.UI.Material10Ft.MaterialTokens.EmeraldBright);
+            if (rttMs <= 95) return ("GOOD", YARG.UI.Material10Ft.MaterialTokens.Cyan);
+            if (rttMs <= 160) return ("FAIR", YARG.UI.Material10Ft.MaterialTokens.AmberSoft);
+            return ("HIGH PING", YARG.UI.Material10Ft.MaterialTokens.CrimsonSoft);
+        }
+
+        public static int GetMaxRemoteRttMs()
+        {
+            if (IsClientConnected) return HostRttMs;
+            if (!IsHost) return 0;
+            int maxRtt = 0;
+            var peers = GetAllPeerSummaries();
+            for (int i = 0; i < peers.Count; i++)
+            {
+                if (!peers[i].IsHost && peers[i].RttMs > maxRtt) maxRtt = peers[i].RttMs;
+            }
+            return maxRtt;
+        }
+
         public static List<NetSeatDescriptor> GetAllSeats()
         {
             if (IsHost) return _host!.GetAllSeatsSnapshot();

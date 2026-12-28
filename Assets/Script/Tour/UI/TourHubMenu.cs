@@ -668,14 +668,15 @@ namespace YARG.Tour.UI
                     string? issueSub = null;
                     if (YARG.Online.OnlineSessionManager.IsOnline && YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1)
                     {
-                        var own = YARG.Online.OnlineSessionManager.EvaluateSongOwnership(
-                            YARG.Core.Song.HashWrapper.FromString(slot.AssignedSong.SongHash.AsSpan()));
+                        var hash = YARG.Core.Song.HashWrapper.FromString(slot.AssignedSong.SongHash.AsSpan());
+                        var own = YARG.Online.OnlineSessionManager.EvaluateSongOwnership(hash);
                         if (!own.AllPeersHaveSong)
                         {
                             unresolved++;
                             state = SetlistRowState.NotInstalled;
                             issueTitle = own.FormatShortBadge();
-                            issueSub = "Press Swap to pick a shared song";
+                            string detail = YARG.Online.OnlineSessionManager.FormatSongOwnershipDetail(hash);
+                            issueSub = string.IsNullOrEmpty(detail) ? "Press Swap to pick a shared song" : detail;
                         }
                     }
                     setlistRows.Add(new ExceptionSetlistRowProps(
@@ -736,11 +737,31 @@ namespace YARG.Tour.UI
                     MaterialTokens.Cyan,
                     () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby)));
 
-                _startBtn.Bind(new FretActionButtonProps(
-                    "FOLLOWING HOST'S BAND TOUR",
-                    FretButtonVariant.MutedLocked,
-                    null,
-                    TryStartCurrentGig));
+                var snap = YARG.Online.OnlineSessionManager.ActiveBandSnapshot;
+                bool activeWager = (gig.IsWager && gig.WagerBuyIn > 0) || (snap != null && snap.ActiveGigIsWager && snap.ActiveGigWagerBuyIn > 0);
+                if (activeWager)
+                {
+                    long buyIn = snap != null && snap.ActiveGigWagerBuyIn > 0 ? snap.ActiveGigWagerBuyIn : gig.WagerBuyIn;
+                    bool optedIn = YARG.Online.OnlineSessionManager.Client?.OptedIntoGuestWager ?? false;
+                    _startBtn.Bind(new FretActionButtonProps(
+                        optedIn ? $"WAGER MATCHED (${buyIn:N0}) · CLICK TO REFUND" : $"MATCH ${buyIn:N0} WAGER BUY-IN (100% PAYOUT)",
+                        optedIn ? FretButtonVariant.WarningAmber : FretButtonVariant.PrimaryCyan,
+                        optedIn ? MaterialTokens.Amber : MaterialTokens.Gold,
+                        () =>
+                        {
+                            YARG.Online.OnlineSessionManager.TryToggleGuestWagerMatch(!optedIn, out string msg);
+                            if (!string.IsNullOrEmpty(msg)) ToastManager.ToastInformation(msg);
+                            RefreshScreen();
+                        }));
+                }
+                else
+                {
+                    _startBtn.Bind(new FretActionButtonProps(
+                        "FOLLOWING HOST'S BAND TOUR",
+                        FretButtonVariant.MutedLocked,
+                        null,
+                        TryStartCurrentGig));
+                }
                 return;
             }
 
@@ -851,9 +872,20 @@ namespace YARG.Tour.UI
                 out _pickerSongsByHash,
                 maxResults: 160);
 
+            bool onlineMulti = YARG.Online.OnlineSessionManager.IsOnline && YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1;
+            if (onlineMulti && _pickerCandidates.Count > 1)
+            {
+                _pickerCandidates = _pickerCandidates
+                    .OrderByDescending(c => YARG.Online.OnlineSessionManager.IsSongOwnedByAllPeers(
+                        YARG.Core.Song.HashWrapper.FromString(c.SongHash.AsSpan())))
+                    .ToList();
+            }
+
             _pickerMetaTxt.text = _pickerCandidates.Count == 0
                 ? "NO PLAYABLE NON-STOCK SONGS FOUND FOR CURRENT SEATED INSTRUMENTS"
-                : $"{_pickerCandidates.Count} PLAYABLE NON-STOCK SONGS (STRUM UP/DOWN · GREEN ASSIGN · LEFT/RIGHT SLOT)";
+                : onlineMulti
+                    ? $"{_pickerCandidates.Count} PLAYABLE SONGS (SHARED ONLINE SONGS FIRST · GREEN ASSIGN · LEFT/RIGHT SLOT)"
+                    : $"{_pickerCandidates.Count} PLAYABLE NON-STOCK SONGS (STRUM UP/DOWN · GREEN ASSIGN · LEFT/RIGHT SLOT)";
 
             var pickerRows = new List<SpineRowProps>(_pickerCandidates.Count);
             foreach (var cand in _pickerCandidates)
@@ -865,16 +897,29 @@ namespace YARG.Tour.UI
                 string yearPart = cand.Year > 0 ? $" {dot} {cand.Year}" : string.Empty;
                 string rgPart = cand.HasRealGuitar ? $" {dot} Real Guitar" : string.Empty;
 
+                string cueText = isAssigned ? "CURRENT" : "ASSIGN";
+                Color cueCol = isAssigned ? MaterialTokens.EmeraldBright : MaterialTokens.Cyan;
+                Color cueBg = isAssigned
+                    ? MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.16f)
+                    : MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.14f);
+
+                if (onlineMulti)
+                {
+                    var own = YARG.Online.OnlineSessionManager.EvaluateSongOwnership(
+                        YARG.Core.Song.HashWrapper.FromString(cand.SongHash.AsSpan()));
+                    cueText = isAssigned ? $"CURRENT {own.FormatShortBadge()}" : own.FormatShortBadge();
+                    cueCol = own.AllPeersHaveSong ? (isAssigned ? MaterialTokens.EmeraldBright : MaterialTokens.Cyan) : MaterialTokens.AmberSoft;
+                    cueBg = MaterialTokens.WithAlpha(cueCol, 0.16f);
+                }
+
                 pickerRows.Add(new SpineRowProps
                 {
                     Id = cand.SongHash,
                     Title = cand.Name,
                     Subtitle = $"{cand.Artist} {dot} {src}{yearPart}{rgPart}",
-                    RightCueText = isAssigned ? "CURRENT" : "ASSIGN",
-                    RightCueColor = isAssigned ? MaterialTokens.EmeraldBright : MaterialTokens.Cyan,
-                    RightCueBg = isAssigned
-                        ? MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.16f)
-                        : MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.14f),
+                    RightCueText = cueText,
+                    RightCueColor = cueCol,
+                    RightCueBg = cueBg,
                 });
             }
 
