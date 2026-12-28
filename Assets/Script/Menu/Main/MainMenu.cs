@@ -35,6 +35,10 @@ namespace YARG.Menu.Main
 
         private MaterialScreenShell _shell = null!;
         private TextMeshProUGUI _topMetaTxt = null!;
+        private RectTransform _onlinePill = null!;
+        private Image _onlinePillBg = null!;
+        private Image _onlinePillDot = null!;
+        private TextMeshProUGUI _onlinePillTxt = null!;
         private RectTransform _nowPlayingPill = null!;
         private TextMeshProUGUI _nowPlayingTxt = null!;
         private StrumSpineList _navSpine = null!;
@@ -107,6 +111,12 @@ namespace YARG.Menu.Main
             PlayerContainer.PlayerAdded += OnLineupChanged;
             PlayerContainer.PlayerRemoved += OnLineupChanged;
             SongContainer.LibraryRefreshed += HandleLibraryRefreshed;
+            YARG.Online.OnlineSessionManager.SessionStateChanged += HandleOnlineStateChanged;
+            YARG.Online.OnlineSessionManager.SetLocalActivity(YARG.Core.Networking.Protocol.OnlinePeerActivity.InMainMenu);
+            if (!YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                YARG.Online.OnlineSessionManager.StartLanDiscovery();
+            }
         }
 
         protected override void OnScreenClosed()
@@ -114,9 +124,15 @@ namespace YARG.Menu.Main
             PlayerContainer.PlayerAdded -= OnLineupChanged;
             PlayerContainer.PlayerRemoved -= OnLineupChanged;
             SongContainer.LibraryRefreshed -= HandleLibraryRefreshed;
+            YARG.Online.OnlineSessionManager.SessionStateChanged -= HandleOnlineStateChanged;
+            if (!YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                YARG.Online.OnlineSessionManager.StopLanDiscovery();
+            }
         }
 
         private void HandleLibraryRefreshed() => MarkDirty();
+        private void HandleOnlineStateChanged() => MarkDirty();
 
         private void OnLineupChanged(YargPlayer _)
         {
@@ -190,14 +206,14 @@ namespace YARG.Menu.Main
             {
                 FocusStyle = SpineFocusStyle.SolidCyanPill,
                 Scrollable = false,
-                RowHeight = 56f,
-                FocusedRowHeight = 80f,
-                Spacing = 10f,
-                TitleFontSize = 25f,
-                FocusedTitleFontSize = 31f,
-                SubtitleFontSize = 13.5f,
-                RowRadius = 15,
-                RowPadX = 24,
+                RowHeight = 48f,
+                FocusedRowHeight = 72f,
+                Spacing = 8f,
+                TitleFontSize = 23f,
+                FocusedTitleFontSize = 28f,
+                SubtitleFontSize = 13f,
+                RowRadius = 14,
+                RowPadX = 22,
                 UnfocusedAlpha = 0.72f,
             });
             _navSpine.Mount(leftCol);
@@ -221,6 +237,17 @@ namespace YARG.Menu.Main
             MaterialLayout.AddHLayout(bar, spacing: 12f, padding: new RectOffset(44, 44, 0, 0), align: TextAnchor.MiddleRight);
 
             MaterialLayout.CreateSpacer(bar, flexW: true);
+
+            _onlinePill = MaterialLayout.CreatePanel(bar, "OnlinePartyPill", MaterialTokens.BgTonal, radius: 16, raycastTarget: true);
+            MaterialLayout.SetLayout(_onlinePill, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_onlinePill, spacing: 8f, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+            _onlinePillBg = _onlinePill.GetComponent<Image>();
+            var dotRt = MaterialLayout.CreateStatusDot(_onlinePill, MaterialTokens.Cyan, size: 8f);
+            _onlinePillDot = dotRt.GetComponent<Image>();
+            _onlinePillTxt = MaterialLayout.CreateText(_onlinePill, "ONLINE CO-OP", 13f, MaterialTokens.Cyan, FontWeight.Bold, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            _onlinePillTxt.characterSpacing = 1.1f;
+            MaterialLayout.SetLayout(_onlinePillTxt, height: 20f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(_onlinePill, OnOnlinePillClicked);
 
             var metaPill = MaterialLayout.CreatePanel(bar, "LibraryCountPill", MaterialTokens.BgTonal, radius: 16);
             MaterialLayout.SetLayout(metaPill, height: 32f, flexW: 0f, flexH: 0f);
@@ -362,7 +389,8 @@ namespace YARG.Menu.Main
         {
             string dot = MaterialTokens.MidDot();
             string arrow = MaterialTokens.ArrowRight();
-            var band = CouchSessionService.GetActiveBand();
+            var localBand = CouchSessionService.GetActiveBand();
+            var band = ResolveMainMenuBand(localBand, out bool isOnlineGuestBand, out var passedGigIds);
             var catalogGigs = TourSessionManager.TourCatalog.Gigs;
             int totalSongs = SongContainer.Count;
             int playableCount = TourSessionManager.GetPlayableSongsForActiveBand().Count;
@@ -373,10 +401,43 @@ namespace YARG.Menu.Main
             int bandEra = band?.CurrentEra ?? 1;
 
             _topMetaTxt.text = $"{totalSongs:N0} SONGS INDEXED";
+            BindOnlinePartyPill(dot);
 
             BindNowPlaying();
 
-            // 6-Item 1D Solid-Cyan Navigation Spine
+            int lanCount = YARG.Online.OnlineSessionManager.DiscoveredLanLobbies.Count;
+            int savedCount = YARG.Online.OnlineSessionManager.SavedHosts.Count;
+            string onlineSub;
+            string onlineCue;
+            Color onlineCueCol;
+            if (YARG.Online.OnlineSessionManager.IsHost)
+            {
+                onlineSub = $"Hosting '{band?.BandName ?? "Band"}' {dot} {YARG.Online.OnlineSessionManager.ConnectedPeerCount}/4 Peers {dot} PIN {YARG.Online.OnlineSessionManager.SessionPin}";
+                onlineCue = $"{YARG.Online.OnlineSessionManager.ConnectedPeerCount}/4 HOST";
+                onlineCueCol = MaterialTokens.EmeraldBright;
+            }
+            else if (YARG.Online.OnlineSessionManager.IsClientConnected)
+            {
+                onlineSub = $"Connected to {YARG.Online.OnlineSessionManager.ActiveBandSnapshot?.BandName ?? "Host"} {dot} {YARG.Online.OnlineSessionManager.ConnectedPeerCount}/4 Peers {dot} {YARG.Online.OnlineSessionManager.HostRttMs} ms";
+                onlineCue = $"{YARG.Online.OnlineSessionManager.HostRttMs} ms";
+                onlineCueCol = MaterialTokens.Cyan;
+            }
+            else if (lanCount > 0)
+            {
+                onlineSub = $"{lanCount} LAN Band Lobb{(lanCount == 1 ? "y" : "ies")} discovered — Join before starting!";
+                onlineCue = $"{lanCount} LAN";
+                onlineCueCol = MaterialTokens.Sky;
+            }
+            else
+            {
+                onlineSub = savedCount > 0
+                    ? $"Tailscale · LAN · Direct IP ({savedCount} Saved Friend{(savedCount == 1 ? "" : "s")})"
+                    : "Host or Join friends over Tailscale · LAN · Direct IP";
+                onlineCue = "LOBBY";
+                onlineCueCol = MaterialTokens.Cyan;
+            }
+
+            // 7-Item 1D Solid-Cyan Navigation Spine (Online Co-Op front-and-center!)
             int prevIdx = _navSpine.FocusedIndex;
             _navSpine.Bind(new[]
             {
@@ -384,10 +445,21 @@ namespace YARG.Menu.Main
                 {
                     Id = "tour",
                     Title = "BAND TOUR",
-                    Subtitle = $"5 Classic Campaigns {dot} {catalogGigs.Count} Gigs {dot} Era {bandEra} Active",
-                    RightCueText = "TOUR",
+                    Subtitle = isOnlineGuestBand
+                        ? $"Following Host Band {dot} Era {bandEra} {dot} {catalogGigs.Count} Gigs"
+                        : $"{TourSessionManager.TourCatalog.Tours.Count} Tours {dot} {catalogGigs.Count} Gigs {dot} Era {bandEra} Active",
+                    RightCueText = isOnlineGuestBand ? "HOST TOUR" : "TOUR",
                     FocusedRightCueText = arrow,
-                    RightCueColor = MaterialTokens.TextSecondary,
+                    RightCueColor = isOnlineGuestBand ? MaterialTokens.Cyan : MaterialTokens.TextSecondary,
+                },
+                new SpineRowProps
+                {
+                    Id = "online_coop",
+                    Title = "ONLINE CO-OP",
+                    Subtitle = onlineSub,
+                    RightCueText = onlineCue,
+                    FocusedRightCueText = arrow,
+                    RightCueColor = onlineCueCol,
                 },
                 new SpineRowProps
                 {
@@ -438,9 +510,9 @@ namespace YARG.Menu.Main
             _navSpine.SetFocusedIndex(prevIdx, notify: false, scrollToFocused: false);
 
             // Right Band Hero Spotlight
-            BindBandHero(band, catalogGigs, dot);
+            BindBandHero(band, catalogGigs, passedGigIds, isOnlineGuestBand, dot);
 
-            // Bottom 4-Seat Couch Lineup
+            // Bottom 4-Seat Local + Online Band Lineup
             BindSeatedLineup();
 
             // Locked 5-Fret Footer
@@ -471,7 +543,96 @@ namespace YARG.Menu.Main
             _nowPlayingTxt.text = $"<b>{np.Name}</b> <color=#A6B5C9>— {np.Artist}</color>  <color=#00D3FF><b>[SELECT] JUMP</b></color>";
         }
 
-        private void BindBandHero(BandRecord? band, IReadOnlyList<TourGigDefinition> catalogGigs, string dot)
+        private static BandRecord? ResolveMainMenuBand(
+            BandRecord? localBand,
+            out bool isOnlineGuestBand,
+            out HashSet<string> passedGigIds)
+        {
+            if (YARG.Online.OnlineSessionManager.IsClient && YARG.Online.OnlineSessionManager.ActiveBandSnapshot != null)
+            {
+                var snap = YARG.Online.OnlineSessionManager.ActiveBandSnapshot;
+                isOnlineGuestBand = true;
+                passedGigIds = new HashSet<string>(snap.PassedGigIds, StringComparer.OrdinalIgnoreCase);
+                return new BandRecord
+                {
+                    Id = snap.BandId,
+                    BandName = snap.BandName,
+                    CurrentEra = snap.CurrentEra,
+                    TransportTier = snap.TransportTier,
+                    TotalFans = snap.TotalFans,
+                    ArenaXp = snap.ArenaXp,
+                    SessionProXp = snap.SessionProXp,
+                    ActiveTourId = snap.ActiveTourId,
+                    ActiveTourName = snap.ActiveTourName,
+                };
+            }
+
+            isOnlineGuestBand = false;
+            passedGigIds = localBand != null
+                ? AccountContainer.GetPassedGigIds(localBand.Id)
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return localBand;
+        }
+
+        private void BindOnlinePartyPill(string dot)
+        {
+            if (_onlinePill == null) return;
+
+            if (YARG.Online.OnlineSessionManager.IsHost)
+            {
+                _onlinePillBg.color = MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.22f);
+                _onlinePillDot.color = MaterialTokens.EmeraldBright;
+                _onlinePillTxt.color = MaterialTokens.EmeraldBright;
+                _onlinePillTxt.text = $"HOSTING {dot} {YARG.Online.OnlineSessionManager.ConnectedPeerCount}/4 PEERS {dot} PIN {YARG.Online.OnlineSessionManager.SessionPin}";
+            }
+            else if (YARG.Online.OnlineSessionManager.IsClientConnected)
+            {
+                _onlinePillBg.color = MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.22f);
+                _onlinePillDot.color = MaterialTokens.Cyan;
+                _onlinePillTxt.color = MaterialTokens.Cyan;
+                _onlinePillTxt.text = $"ONLINE BAND {dot} {YARG.Online.OnlineSessionManager.ConnectedPeerCount}/4 PEERS {dot} {YARG.Online.OnlineSessionManager.HostRttMs} MS";
+            }
+            else if (YARG.Online.OnlineSessionManager.DiscoveredLanLobbies.Count > 0)
+            {
+                int n = YARG.Online.OnlineSessionManager.DiscoveredLanLobbies.Count;
+                _onlinePillBg.color = MaterialTokens.WithAlpha(MaterialTokens.Sky, 0.22f);
+                _onlinePillDot.color = MaterialTokens.Sky;
+                _onlinePillTxt.color = MaterialTokens.Sky;
+                _onlinePillTxt.text = $"{n} LAN LOBB{(n == 1 ? "Y" : "IES")} FOUND {dot} JOIN";
+            }
+            else if (YARG.Online.OnlineSessionManager.TryGetClipboardInvite(out _))
+            {
+                _onlinePillBg.color = MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.22f);
+                _onlinePillDot.color = MaterialTokens.Gold;
+                _onlinePillTxt.color = MaterialTokens.Gold;
+                _onlinePillTxt.text = $"INVITE IN CLIPBOARD {dot} CLICK TO JOIN";
+            }
+            else
+            {
+                _onlinePillBg.color = MaterialTokens.BgTonal;
+                _onlinePillDot.color = MaterialTokens.Cyan;
+                _onlinePillTxt.color = MaterialTokens.Cyan;
+                _onlinePillTxt.text = $"ONLINE CO-OP {dot} HOST / JOIN";
+            }
+        }
+
+        private void OnOnlinePillClicked()
+        {
+            if (!YARG.Online.OnlineSessionManager.IsOnline &&
+                YARG.Online.OnlineSessionManager.DiscoveredLanLobbies.Count == 0 &&
+                YARG.Online.OnlineSessionManager.TryGetClipboardInvite(out _))
+            {
+                if (YARG.Online.OnlineSessionManager.JoinSession(GUIUtility.systemCopyBuffer))
+                {
+                    MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby);
+                    return;
+                }
+            }
+
+            MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby);
+        }
+
+        private void BindBandHero(BandRecord? band, IReadOnlyList<TourGigDefinition> catalogGigs, HashSet<string> passedIds, bool isOnlineGuestBand, string dot)
         {
             if (band == null)
             {
@@ -484,11 +645,14 @@ namespace YARG.Menu.Main
             }
 
             var era = SplitCareerCalculator.GetEraForFans(band.TotalFans);
-            var passedIds = AccountContainer.GetPassedGigIds(band.Id);
             int cleared = catalogGigs.Count(g => passedIds.Contains(g.Id));
             int total = Math.Max(1, catalogGigs.Count);
 
-            _bandEraTxt.text = $"ERA {era.EraNumber} {dot} {era.TransportName.ToUpperInvariant()}";
+            string tourPart = !string.IsNullOrWhiteSpace(band.ActiveTourName)
+                ? $" {dot} {band.ActiveTourName.ToUpperInvariant()}"
+                : string.Empty;
+            string hostPrefix = isOnlineGuestBand ? "ONLINE HOST BAND · " : string.Empty;
+            _bandEraTxt.text = $"{hostPrefix}ERA {era.EraNumber} {dot} {era.TransportName.ToUpperInvariant()}{tourPart}";
             _bandNameTxt.text = band.BandName;
 
             string nextTransport = era.EraNumber switch
@@ -527,8 +691,14 @@ namespace YARG.Menu.Main
         {
             _seatsRowHost.DestroyChildren();
             var seated = PlayerContainer.Players.Where(p => !p.Profile.IsBot).ToList();
+            var remoteSeats = YARG.Online.OnlineSessionManager.IsOnline
+                ? YARG.Online.OnlineSessionManager.GetRemoteSeats()
+                : new List<YARG.Core.Networking.Protocol.NetSeatDescriptor>();
+            var peerMap = YARG.Online.OnlineSessionManager.GetAllPeerSummaries()
+                .ToDictionary(p => p.PeerId, p => p);
             Color[] seatAccents = { MaterialTokens.EmeraldMint, MaterialTokens.Gold, MaterialTokens.Cyan, MaterialTokens.SkySoft };
 
+            int totalFilled = seated.Count + remoteSeats.Count;
             for (int i = 0; i < 4; i++)
             {
                 if (i < seated.Count)
@@ -566,6 +736,44 @@ namespace YARG.Menu.Main
 
                     MaterialLayout.MakeInteractive(seatCard, ToggleOvershellLineup);
                 }
+                else if (i < totalFilled)
+                {
+                    var rs = remoteSeats[i - seated.Count];
+                    bool isHostSeat = rs.OwnerPeerId == YARG.Core.Networking.Transport.NetPeerId.Host.Value;
+                    Color accCol = isHostSeat ? MaterialTokens.Gold : MaterialTokens.Cyan;
+                    peerMap.TryGetValue(rs.OwnerPeerId, out var peerInfo);
+                    string rttTag = isHostSeat
+                        ? "HOST"
+                        : peerInfo != null && peerInfo.RttMs > 0
+                            ? $"{peerInfo.RttMs}ms"
+                            : "ONLINE";
+
+                    var seatCard = MaterialLayout.CreatePanel(
+                        _seatsRowHost,
+                        $"OnlineSeat_{rs.SeatId}",
+                        MaterialTokens.WithAlpha(MaterialTokens.BgElevated, 0.92f),
+                        radius: 12,
+                        borderColor: MaterialTokens.WithAlpha(accCol, 0.55f),
+                        borderThickness: 1,
+                        raycastTarget: true);
+                    MaterialLayout.SetLayout(seatCard, width: 100f, flexW: 1f, flexH: 1f);
+                    MaterialLayout.AddHLayout(seatCard, spacing: 10f, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleLeft);
+
+                    var col = MaterialLayout.CreateChild(seatCard, "Info");
+                    MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f);
+                    MaterialLayout.AddVLayout(col, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+
+                    var nm = MaterialLayout.CreateText(col, rs.DisplayName, 17.5f, MaterialTokens.TextBright, FontWeight.Heavy);
+                    MaterialLayout.SetLayout(nm, height: 22f, flexW: 1f, flexH: 0f);
+
+                    var ins = MaterialLayout.CreateText(col, $"{rs.Instrument} · {rs.Difficulty}", 13f, accCol, FontWeight.SemiBold);
+                    MaterialLayout.SetLayout(ins, height: 18f, flexW: 1f, flexH: 0f);
+
+                    var tagTxt = MaterialLayout.CreateText(seatCard, rttTag, 14f, accCol, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+                    MaterialLayout.SetLayout(tagTxt, height: 20f, flexW: 0f, flexH: 0f);
+
+                    MaterialLayout.MakeInteractive(seatCard, () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby));
+                }
                 else
                 {
                     var emptyCard = MaterialLayout.CreatePanel(
@@ -579,9 +787,11 @@ namespace YARG.Menu.Main
                     MaterialLayout.SetLayout(emptyCard, width: 100f, flexW: 1f, flexH: 1f);
                     MaterialLayout.AddHLayout(emptyCard, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleLeft);
 
-                    string prompt = i == 0 && seated.Count == 0
+                    string prompt = i == 0 && totalFilled == 0
                         ? "Seat 1 · Press [START] or Click to Join"
-                        : $"Open Seat {i + 1} · Drop-In Anytime";
+                        : YARG.Online.OnlineSessionManager.IsOnline
+                            ? $"Open Seat {i + 1} · Local or Online Friend"
+                            : $"Open Seat {i + 1} · Drop-In or Online Co-Op";
                     var txt = MaterialLayout.CreateText(emptyCard, prompt, 13.5f, MaterialTokens.TextMuted, FontWeight.SemiBold);
                     MaterialLayout.SetLayout(txt, height: 20f, flexW: 1f, flexH: 0f);
 
@@ -633,25 +843,35 @@ namespace YARG.Menu.Main
 
         private void OnNavItemConfirmed(int index)
         {
-            switch (index)
+            switch (_navSpine.FocusedId)
             {
-                case 0:
-                    var band = CouchSessionService.GetActiveBand();
-                    MenuManager.Instance.OpenOrFocusMenu(band != null ? MenuManager.Menu.TourHub : MenuManager.Menu.BandSelect);
+                case "tour":
+                    if (YARG.Online.OnlineSessionManager.IsClient)
+                    {
+                        MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.TourHub);
+                    }
+                    else
+                    {
+                        var band = CouchSessionService.GetActiveBand();
+                        MenuManager.Instance.OpenOrFocusMenu(band != null ? MenuManager.Menu.TourHub : MenuManager.Menu.BandSelect);
+                    }
                     break;
-                case 1:
+                case "online_coop":
+                    MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby);
+                    break;
+                case "quickplay":
                     QuickPlay();
                     break;
-                case 2:
+                case "practice_modes":
                     GameModes();
                     break;
-                case 3:
+                case "accounts_shop":
                     MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.AccountHub);
                     break;
-                case 4:
+                case "profiles":
                     Profiles();
                     break;
-                case 5:
+                case "settings":
                     Settings();
                     break;
             }

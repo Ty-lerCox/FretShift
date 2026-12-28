@@ -55,6 +55,15 @@ namespace YARG.Online
         private static long _guestWagerEscrowAmount;
         private static Guid _lastSettledRunId;
         private static HashWrapper _lastAutoOpenedSongHash;
+        private static OnlinePeerActivity _localActivity = OnlinePeerActivity.InMainMenu;
+        private static bool _localReady = true;
+        private static List<SavedOnlineHostEntry> _savedHosts = new();
+        private static string _pendingConnectHost = string.Empty;
+        private static int _pendingConnectPort;
+        private static string _pendingConnectPin = string.Empty;
+        private static bool _handledCliJoinInvite;
+        private static float _lastLanPruneTime;
+        private static TourDefinition? _activeReplicatedDynamicTour;
 
         // CLI self-test state (dormant unless -online-auto-host or -online-auto-join passed)
         private static bool _selfTestActive;
@@ -69,6 +78,7 @@ namespace YARG.Online
         private static float _selfTestPausedAtRealtime;
         private static int _selfTestPauseEventsReceived;
         private static int _selfTestResumeEventsReceived;
+        private static int _selfTestTelemetryAtResume;
         private static string _selfTestError = string.Empty;
 
         public static OnlineSessionRole Role { get; private set; } = OnlineSessionRole.Offline;
@@ -81,9 +91,14 @@ namespace YARG.Online
         public static OnlineClientController? Client => _client;
         public static LocalNetworkEndpoints LocalEndpoints { get; private set; } = new();
         public static IReadOnlyList<LanBeaconInfo> DiscoveredLanLobbies => _discoveredLanLobbies;
+        public static IReadOnlyList<SavedOnlineHostEntry> SavedHosts => _savedHosts;
+        public static TourDefinition? ActiveReplicatedDynamicTour => _activeReplicatedDynamicTour;
+        public static bool LocalReady => _localReady;
+        public static OnlinePeerActivity LocalActivity => _localActivity;
         public static string LastStatusMessage { get; private set; } = "Offline";
         public static SongOutcomePacket? LastSongOutcome { get; private set; }
         public static TourGigResultPacket? LastTourGigResult { get; private set; }
+        public static SongSuggestionPacket? LastSongSuggestion { get; private set; }
 
         public static int ConnectedPeerCount => IsHost
             ? _host!.ConnectedPeerCount
@@ -122,12 +137,16 @@ namespace YARG.Online
 
         public static event Action? SessionStateChanged;
 
+        private static string SavedHostsFilePath =>
+            Path.Combine(YARG.Helpers.PathHelper.PersistentDataPath, "online_friends.json");
+
         public static void Initialize()
         {
             if (_initialized) return;
             _initialized = true;
 
             LocalEndpoints = NetworkEndpointDetector.DetectLocalEndpoints();
+            _savedHosts = OnlineFriendsStore.Load(SavedHostsFilePath);
             PlayerContainer.PlayerAdded += OnLocalPlayersChanged;
             PlayerContainer.PlayerRemoved += OnLocalPlayersChanged;
             PlayerContainer.PlayerOrderChanged += OnLocalPlayersOrderChanged;
@@ -169,6 +188,37 @@ namespace YARG.Online
             _client?.Tick();
             _lanDiscoveryListener?.PollEvents();
 
+            // Prune stale LAN beacons (> 8s without broadcast) so lobby badge never shows ghosts
+            if (_discoveredLanLobbies.Count > 0 && Time.realtimeSinceStartup - _lastLanPruneTime >= 2f)
+            {
+                _lastLanPruneTime = Time.realtimeSinceStartup;
+                float nowRt = Time.realtimeSinceStartup;
+                int before = _discoveredLanLobbies.Count;
+                _discoveredLanLobbies.RemoveAll(b =>
+                {
+                    string key = $"{b.EndPointAddress}:{b.HostPort}";
+                    return !_lanBeaconLastSeenTime.TryGetValue(key, out float seen) || nowRt - seen > 8f;
+                });
+                if (_discoveredLanLobbies.Count != before)
+                {
+                    SessionStateChanged?.Invoke();
+                }
+            }
+
+            // User-facing CLI -join fretshift://... auto-join on Main Menu boot (never triggers self-test quit)
+            if (!_handledCliJoinInvite &&
+                !_selfTestActive &&
+                !string.IsNullOrWhiteSpace(CommandLineArgs.OnlineJoinInviteUri) &&
+                GlobalVariables.Instance.CurrentScene == SceneIndex.Menu &&
+                MenuManager.Instance != null)
+            {
+                _handledCliJoinInvite = true;
+                if (JoinSession(CommandLineArgs.OnlineJoinInviteUri))
+                {
+                    MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby);
+                }
+            }
+
             // Sync local library changes automatically on main thread whenever SongContainer finishes a scan
             if (IsOnline && SongContainer.LibraryRevision != _lastSyncedLibraryRevision && SongContainer.Count > 0)
             {
@@ -206,9 +256,12 @@ namespace YARG.Online
 
             _host = host;
             Role = OnlineSessionRole.Host;
+            _localReady = true;
             LastStatusMessage = $"Hosting {bandSnap.BandName} on UDP {host.LocalPort} (PIN {host.SessionPin})";
+            host.SetHostActivity(_localActivity, _localReady);
             SyncLocalSeatsToSession();
             SyncLocalLibraryToSession();
+            SyncHostDynamicTourToSession();
 
             YargLogger.LogInfo($"[Online] {LastStatusMessage} | Invite: {BestInviteString}");
             ToastManager.ToastSuccess($"Hosting Online Band: PIN {host.SessionPin}");
@@ -249,6 +302,10 @@ namespace YARG.Online
 
             _client = client;
             Role = OnlineSessionRole.Client;
+            _localReady = true;
+            _pendingConnectHost = parsed.Host;
+            _pendingConnectPort = parsed.Port;
+            _pendingConnectPin = parsed.Pin;
             _lastSyncedLibraryRevision = SongContainer.LibraryRevision;
             LastStatusMessage = $"Connecting to {parsed.Host}:{parsed.Port}...";
             YargLogger.LogFormatInfo("[Online] Connecting to {0}:{1} (PIN len={2})", parsed.Host, parsed.Port, parsed.Pin.Length);
@@ -277,8 +334,14 @@ namespace YARG.Online
             ClearGuestWagerEscrowState();
             LastSongOutcome = null;
             LastTourGigResult = null;
+            LastSongSuggestion = null;
             _lastSettledRunId = Guid.Empty;
             _lastAutoOpenedSongHash = default;
+            _activeReplicatedDynamicTour = null;
+            _pendingConnectHost = string.Empty;
+            _pendingConnectPort = 0;
+            _pendingConnectPin = string.Empty;
+            _localReady = true;
             LastStatusMessage = "Offline";
             if (!silent)
             {
@@ -290,7 +353,7 @@ namespace YARG.Online
 
         public static void StartLanDiscovery()
         {
-            if (_lanDiscoveryListener != null) return;
+            if (_lanDiscoveryListener != null || _selfTestActive) return;
             try
             {
                 var transport = new LiteNetTransport();
@@ -425,6 +488,107 @@ namespace YARG.Online
             }
         }
 
+        public static List<NetPeerSummary> GetAllPeerSummaries()
+        {
+            if (IsHost && _host != null)
+            {
+                var list = new List<NetPeerSummary>();
+                list.Add(new NetPeerSummary
+                {
+                    PeerId = NetPeerId.Host.Value,
+                    DisplayName = _host.HostDisplayName,
+                    EquippedBadgeId = _host.HostEquippedBadgeId,
+                    RttMs = 0,
+                    LoadPhase = _host.HostLoadPhase,
+                    IsHost = true,
+                    LibrarySongCount = _host.HostLibrarySongCount,
+                    WagerOptIn = true,
+                    LibrarySyncPercent = 100,
+                    Activity = _localActivity,
+                    IsReady = _localReady,
+                });
+                var latest = _lastHostLobbyState;
+                if (latest != null)
+                {
+                    for (int i = 0; i < latest.Peers.Count; i++)
+                    {
+                        if (!latest.Peers[i].IsHost) list.Add(latest.Peers[i]);
+                    }
+                }
+                return list;
+            }
+
+            if (IsClientConnected && _client?.LatestLobbyState != null)
+            {
+                return new List<NetPeerSummary>(_client.LatestLobbyState.Peers);
+            }
+
+            return new List<NetPeerSummary>();
+        }
+
+        private static LobbyStatePacket? _lastHostLobbyState;
+
+        public static void SetLocalActivity(OnlinePeerActivity activity, bool? isReady = null)
+        {
+            bool ready = isReady ?? _localReady;
+            if (_localActivity == activity && _localReady == ready)
+            {
+                return;
+            }
+
+            _localActivity = activity;
+            _localReady = ready;
+            if (IsHost)
+            {
+                _host!.SetHostActivity(activity, ready);
+            }
+            else if (IsClientConnected)
+            {
+                _client!.SendPeerActivity(activity, ready);
+            }
+
+            SessionStateChanged?.Invoke();
+        }
+
+        public static void ToggleLocalReady() => SetLocalActivity(_localActivity, !_localReady);
+
+        public static void SuggestSongToHost(SongEntry song)
+        {
+            if (!IsClientConnected || _client == null || song == null)
+            {
+                return;
+            }
+
+            _client.SendSongSuggestion(song.Hash, song.Name.Original ?? string.Empty, song.Artist.Original ?? string.Empty);
+            ToastManager.ToastSuccess($"Suggested '{song.Name.Original}' to the Online Host!");
+        }
+
+        public static void RemoveSavedHost(string address, int port)
+        {
+            _savedHosts = OnlineFriendsStore.Remove(SavedHostsFilePath, address, port);
+            SessionStateChanged?.Invoke();
+        }
+
+        public static bool TryGetClipboardInvite(out ParsedInviteAddress parsed)
+        {
+            parsed = default;
+            try
+            {
+                string clip = GUIUtility.systemCopyBuffer;
+                if (string.IsNullOrWhiteSpace(clip) || !clip.TrimStart().StartsWith("fretshift://", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                parsed = NetworkEndpointDetector.ParseInviteString(clip, null);
+                return parsed.IsValid;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public static void RefreshHostBandSnapshot()
         {
             if (!IsHost) return;
@@ -432,7 +596,21 @@ namespace YARG.Online
             string founder = activeAccount?.DisplayName ?? _host!.HostDisplayName;
             var snap = BuildCurrentHostBandSnapshot(founder);
             _host!.UpdateBandSnapshot(snap);
+            SyncHostDynamicTourToSession();
             SessionStateChanged?.Invoke();
+        }
+
+        private static void SyncHostDynamicTourToSession()
+        {
+            if (!IsHost || _host == null) return;
+            var band = AccountContainer.GetActiveBand();
+            if (band != null &&
+                !string.IsNullOrWhiteSpace(band.ActiveTourId) &&
+                !string.IsNullOrWhiteSpace(band.ActiveTourSnapshotJson) &&
+                TourSessionManager.TourCatalog.GetTour(band.ActiveTourId) == null)
+            {
+                _host.SetActiveDynamicTourSnapshot(band.ActiveTourId, band.ActiveTourSnapshotJson);
+            }
         }
 
         public static void NotifyHostSelectedSong(
@@ -737,9 +915,15 @@ namespace YARG.Online
 
         private static void HookHostEvents(OnlineHostController host)
         {
-            host.OnLobbyStateChanged += _ =>
+            host.OnLobbyStateChanged += lobby =>
             {
+                _lastHostLobbyState = lobby;
                 RefreshLocalSeatAccountMapping();
+                SessionStateChanged?.Invoke();
+            };
+            host.OnSongSuggested += suggestion =>
+            {
+                LastSongSuggestion = suggestion;
                 SessionStateChanged?.Invoke();
             };
             host.OnPeerJoined += (peer, ep) =>
@@ -767,7 +951,11 @@ namespace YARG.Online
             host.OnPauseStateChanged += pkt =>
             {
                 if (pkt.Action == PauseActionKind.Pause) _selfTestPauseEventsReceived++;
-                else if (pkt.Action == PauseActionKind.ResumeCountdown) _selfTestResumeEventsReceived++;
+                else if (pkt.Action == PauseActionKind.ResumeCountdown)
+                {
+                    _selfTestResumeEventsReceived++;
+                    _selfTestTelemetryAtResume = _selfTestTelemetryPacketsReceived;
+                }
             };
             host.OnAllPeersSongCompleted += outcome =>
             {
@@ -781,6 +969,7 @@ namespace YARG.Online
             client.OnConnectedToHost += () =>
             {
                 LastStatusMessage = "Connected to Online Band!";
+                client.SendPeerActivity(_localActivity, _localReady);
                 ToastManager.ToastSuccess(LastStatusMessage);
                 SessionStateChanged?.Invoke();
             };
@@ -806,7 +995,32 @@ namespace YARG.Online
                 RefreshLocalSeatAccountMapping();
                 SessionStateChanged?.Invoke();
             };
-            client.OnBandSnapshotReceived += _ => SessionStateChanged?.Invoke();
+            client.OnBandSnapshotReceived += snap =>
+            {
+                if (!string.IsNullOrWhiteSpace(_pendingConnectHost) && _pendingConnectPort > 0)
+                {
+                    _savedHosts = OnlineFriendsStore.RecordConnection(
+                        SavedHostsFilePath,
+                        _pendingConnectHost,
+                        _pendingConnectPort,
+                        snap.FounderDisplayName,
+                        snap.BandName,
+                        _pendingConnectPin);
+                }
+                SessionStateChanged?.Invoke();
+            };
+            client.OnDynamicTourSnapshotReceived += (_, json) =>
+            {
+                try
+                {
+                    _activeReplicatedDynamicTour = JsonConvert.DeserializeObject<TourDefinition>(json);
+                }
+                catch
+                {
+                    _activeReplicatedDynamicTour = null;
+                }
+                SessionStateChanged?.Invoke();
+            };
             client.OnSongStateReceived += HandleClientSongStateReceived;
             client.OnSharedLibraryUpdated += _ => SessionStateChanged?.Invoke();
             client.OnNoticeReceived += (msg, warn) =>
@@ -846,7 +1060,15 @@ namespace YARG.Online
                         AccountContainer.NotifyAccountsChanged();
                         if (gigResult.Passed)
                         {
-                            ToastManager.ToastSuccess($"Online Gig Cleared: {gigResult.GigName}! +${paid:N0}");
+                            if (gigResult.TourCompleted)
+                            {
+                                ToastManager.ToastSuccess(
+                                    $"ONLINE TOUR COMPLETED: {gigResult.CompletedTourName}! +${paid:N0} (Tour Shop Gear Unlocked!)");
+                            }
+                            else
+                            {
+                                ToastManager.ToastSuccess($"Online Gig Cleared: {gigResult.GigName}! +${paid:N0}");
+                            }
                         }
                         else
                         {
@@ -866,7 +1088,11 @@ namespace YARG.Online
             client.OnPauseStateReceived += pkt =>
             {
                 if (pkt.Action == PauseActionKind.Pause) _selfTestPauseEventsReceived++;
-                else if (pkt.Action == PauseActionKind.ResumeCountdown) _selfTestResumeEventsReceived++;
+                else if (pkt.Action == PauseActionKind.ResumeCountdown)
+                {
+                    _selfTestResumeEventsReceived++;
+                    _selfTestTelemetryAtResume = _selfTestTelemetryPacketsReceived;
+                }
             };
         }
 
@@ -983,7 +1209,8 @@ namespace YARG.Online
                 founderName,
                 tourSession?.Gig,
                 tourSession?.Outcomes.Count ?? 0,
-                setHashes);
+                setHashes,
+                TourSessionManager.TourCatalog);
         }
 
         private static List<NetSeatDescriptor> BuildLocalSeatDescriptors()
@@ -1003,7 +1230,7 @@ namespace YARG.Online
                     Difficulty = p.Profile.CurrentDifficulty,
                     Modifiers = (ulong) p.Profile.CurrentModifiers,
                     HarmonyIndex = p.Profile.HarmonyIndex,
-                    IsReady = true,
+                    IsReady = _localReady,
                     IsBot = p.Profile.IsBot,
                 });
             }
@@ -1142,11 +1369,14 @@ namespace YARG.Online
                 }
             }
 
-            // Pass once live telemetry, combined BandScore > 0, AND synchronized Pause + Resume have completed cleanly!
+            // Pass once live telemetry, combined BandScore > 0, synchronized Pause + ResumeAtServerMonoMs,
+            // AND at least 15 fresh post-resume telemetry packets have completed cleanly!
+            // Host waits 5 extra packets beyond Guest so Guest always finishes cleanly before Host closes socket.
+            int requiredPostResumePackets = IsHost ? 20 : 12;
             if (GlobalVariables.Instance.CurrentScene == SceneIndex.Gameplay &&
                 _selfTestPauseEventsReceived >= 1 &&
                 _selfTestResumeEventsReceived >= 1 &&
-                _selfTestTelemetryPacketsReceived >= 55 &&
+                _selfTestTelemetryPacketsReceived >= _selfTestTelemetryAtResume + requiredPostResumePackets &&
                 _selfTestPeakBandScore > 0 &&
                 ((IsHost && _host?.Phase == OnlineLobbyPhase.InGameplay) ||
                  (IsClientConnected && _client?.ActiveSongStart != null)))

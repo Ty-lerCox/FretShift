@@ -61,6 +61,7 @@ namespace YARG.Online
             BindLocalAndRemoteSeats();
             RegisterRemoteStemsAndEngineOnlineState();
             SubscribeNetworkEvents();
+            OnlineSessionManager.SetLocalActivity(OnlinePeerActivity.InGameplay);
 
             _hud = gameObject.AddComponent<RemoteBandmatesHud>();
             _hud.Initialize(this);

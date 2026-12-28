@@ -88,6 +88,8 @@ namespace YARG.Menu.MusicLibrary
         {
             _queuedSetlist.Clear();
             SongContainer.LibraryRefreshed += HandleLibraryRefreshed;
+            YARG.Online.OnlineSessionManager.SessionStateChanged += HandleLibraryRefreshed;
+            YARG.Online.OnlineSessionManager.SetLocalActivity(YARG.Core.Networking.Protocol.OnlinePeerActivity.InQuickplay);
             RebuildFilteredSongList(preserveSelection: true);
 
             if (MusicLibraryMenu.CurrentlyPlaying != null)
@@ -103,6 +105,7 @@ namespace YARG.Menu.MusicLibrary
         protected override void OnScreenClosed()
         {
             SongContainer.LibraryRefreshed -= HandleLibraryRefreshed;
+            YARG.Online.OnlineSessionManager.SessionStateChanged -= HandleLibraryRefreshed;
         }
 
         private void HandleLibraryRefreshed() => MarkDirty();
@@ -675,23 +678,27 @@ namespace YARG.Menu.MusicLibrary
                 _highScoreValTxt.text = "Unplayed";
             }
 
-            string ctaLabel = _queuedSetlist.Count > 0
-                ? $"PLAY SETLIST ({_queuedSetlist.Count} SONGS)"
-                : MusicLibraryMenu.LibraryMode == MusicLibraryMode.Practice
-                    ? "PRACTICE SONG"
-                    : "PLAY SONG";
+            bool isOnlineGuest = YARG.Online.OnlineSessionManager.IsClient;
+            string ctaLabel = isOnlineGuest
+                ? "SUGGEST SONG TO HOST"
+                : _queuedSetlist.Count > 0
+                    ? $"PLAY SETLIST ({_queuedSetlist.Count} SONGS)"
+                    : MusicLibraryMenu.LibraryMode == MusicLibraryMode.Practice
+                        ? "PRACTICE SONG"
+                        : "PLAY SONG";
             _playCta.Bind(new FretActionButtonProps(ctaLabel, FretButtonVariant.PrimaryCyan, MaterialTokens.Emerald, PlaySelectedOrSetlist));
         }
 
         private void BindFooter()
         {
+            bool isOnlineGuest = YARG.Online.OnlineSessionManager.IsClient;
             _shell.Footer.Bind(new FretFooterProps
             {
                 Hints = new[]
                 {
-                    new FretHintItem(MaterialTokens.Emerald, _queuedSetlist.Count > 0 ? "Play Setlist" : "Play Song", OnFretGreen),
+                    new FretHintItem(MaterialTokens.Emerald, isOnlineGuest ? "Suggest to Host" : (_queuedSetlist.Count > 0 ? "Play Setlist" : "Play Song"), OnFretGreen),
                     new FretHintItem(MaterialTokens.Crimson, "Back", OnFretRed),
-                    new FretHintItem(MaterialTokens.Gold, "Add to Setlist", OnFretYellow),
+                    new FretHintItem(MaterialTokens.Gold, isOnlineGuest ? "Online Lobby" : "Add to Setlist", OnFretYellow),
                     new FretHintItem(MaterialTokens.Blue, "Cycle Sort", OnFretBlue),
                     new FretHintItem(MaterialTokens.Amber, "Stock / Band Filter", OnFretOrange),
                 },
@@ -739,6 +746,12 @@ namespace YARG.Menu.MusicLibrary
         protected override void OnFretGreen() => PlaySelectedOrSetlist();
         protected override void OnFretYellow()
         {
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby);
+                return;
+            }
+
             var song = SelectedSong;
             if (song == null) return;
             _queuedSetlist.Add(song);
@@ -775,6 +788,15 @@ namespace YARG.Menu.MusicLibrary
         private void PlaySelectedOrSetlist()
         {
             var song = SelectedSong;
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                if (song != null)
+                {
+                    YARG.Online.OnlineSessionManager.SuggestSongToHost(song);
+                }
+                return;
+            }
+
             if (_queuedSetlist.Count == 0 && song == null)
             {
                 return;

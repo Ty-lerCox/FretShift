@@ -43,6 +43,7 @@ namespace YARG.Online.UI
         protected override void OnScreenOpened()
         {
             OnlineSessionManager.RefreshLocalEndpoints();
+            OnlineSessionManager.SetLocalActivity(YARG.Core.Networking.Protocol.OnlinePeerActivity.InLobby);
             if (!OnlineSessionManager.IsOnline)
             {
                 OnlineSessionManager.StartLanDiscovery();
@@ -233,17 +234,41 @@ namespace YARG.Online.UI
                             else ToastManager.ToastInformation($"Filled LAN host {b.EndPointAddress}:{b.HostPort} — enter PIN & Connect.");
                         });
                 }
+
+                // Saved Recent Friends / Tailscale Hosts (1-click reconnect!)
+                foreach (var saved in OnlineSessionManager.SavedHosts)
+                {
+                    var s = saved;
+                    string pinHint = string.IsNullOrEmpty(s.LastPin) ? "Enter PIN" : $"PIN {s.LastPin}";
+                    AddRow($"friend_{s.EndpointKey}",
+                        $"RECENT: {s.BandName}",
+                        $"Host: {s.HostName} {dot} {s.EndpointKey} {dot} {pinHint}",
+                        "REJOIN",
+                        MaterialTokens.EmeraldBright,
+                        () =>
+                        {
+                            _addressInput.text = s.EndpointKey;
+                            if (!string.IsNullOrEmpty(s.LastPin)) _pinInput.text = s.LastPin;
+                            OnlineSessionManager.JoinSession(s.EndpointKey, string.IsNullOrEmpty(_pinInput.text) ? s.LastPin : _pinInput.text);
+                        });
+                }
             }
             else if (OnlineSessionManager.IsHost)
             {
                 var host = OnlineSessionManager.Host!;
-                AddRow("enter_tour", "OPEN BAND TOUR HUB", $"Pick Classic Tour Gigs & Wagers ({OnlineSessionManager.ConnectedPeerCount}P shared filter)", "TOUR", MaterialTokens.EmeraldBright, () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.TourHub));
+                AddRow("enter_tour", "OPEN BAND TOUR HUB", $"Pick Tour Gigs & Wagers ({OnlineSessionManager.ConnectedPeerCount}P shared filter)", "TOUR", MaterialTokens.EmeraldBright, () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.TourHub));
                 AddRow("enter_qp", "OPEN QUICKPLAY LIBRARY", "Browse songs with live [X/Y HAVE SONG] badges", "PLAY", MaterialTokens.Cyan, () =>
                 {
                     MusicLibraryMenu.LibraryMode = MusicLibraryMode.QuickPlay;
                     MenuManager.Instance?.PushMenu(MenuManager.Menu.MusicLibrary);
                 });
                 AddRow("copy_invite", "COPY INVITE CODE", OnlineSessionManager.BestInviteString, "COPY", MaterialTokens.Gold, CopyBestInvite);
+                AddRow("toggle_ready",
+                    $"YOUR STATUS: {(OnlineSessionManager.LocalReady ? "READY" : "NOT READY")}",
+                    "Toggle ready check visible to bandmates",
+                    OnlineSessionManager.LocalReady ? "READY" : "WAIT",
+                    OnlineSessionManager.LocalReady ? MaterialTokens.EmeraldBright : MaterialTokens.AmberSoft,
+                    () => OnlineSessionManager.ToggleLocalReady());
                 AddRow("toggle_pause",
                     $"ALLOW CLIENT PAUSE: {(host.AllowClientPause ? "ON" : "OFF")}",
                     "Trusted friends can pause the band (15s cooldown)",
@@ -260,6 +285,18 @@ namespace YARG.Online.UI
             {
                 var snap = OnlineSessionManager.ActiveBandSnapshot;
                 AddRow("view_tour", "VIEW HOST BAND TOUR", snap != null ? $"Inspect '{snap.BandName}' Era {snap.CurrentEra} progress" : "Waiting for Host Band snapshot...", "TOUR", MaterialTokens.Cyan, () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.TourHub));
+                AddRow("browse_qp", "BROWSE & SUGGEST SONGS", "View [X/Y HAVE SONG] library & suggest tracks to Host", "SUGGEST", MaterialTokens.EmeraldBright, () =>
+                {
+                    MusicLibraryMenu.LibraryMode = MusicLibraryMode.QuickPlay;
+                    MenuManager.Instance?.PushMenu(MenuManager.Menu.MusicLibrary);
+                });
+                AddRow("toggle_ready",
+                    $"YOUR STATUS: {(OnlineSessionManager.LocalReady ? "READY" : "NOT READY")}",
+                    "Let the Host know when you're ready to roll",
+                    OnlineSessionManager.LocalReady ? "READY" : "WAIT",
+                    OnlineSessionManager.LocalReady ? MaterialTokens.EmeraldBright : MaterialTokens.AmberSoft,
+                    () => OnlineSessionManager.ToggleLocalReady());
+                AddRow("open_shop", "GEAR SHOP (HOST ERA)", "Shop using your local wallet + Host Band Era & tour unlocks", "SHOP", MaterialTokens.Gold, () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.GearShop));
 
                 if (snap != null && snap.ActiveGigIsWager && snap.ActiveGigWagerBuyIn > 0)
                 {
@@ -323,7 +360,10 @@ namespace YARG.Online.UI
             var snap = OnlineSessionManager.ActiveBandSnapshot;
             if (snap != null)
             {
-                _bandInfoTitle.text = $"{snap.BandName}  ·  ERA {snap.CurrentEra}";
+                string activeTourTxt = !string.IsNullOrWhiteSpace(snap.ActiveTourName)
+                    ? $"  ·  TOUR: {snap.ActiveTourName}"
+                    : string.Empty;
+                _bandInfoTitle.text = $"{snap.BandName}  ·  ERA {snap.CurrentEra}{activeTourTxt}";
                 _bandInfoSub.text = $"{snap.TotalFans:N0} Fans  ·  Arena XP {snap.ArenaXp:N0}  ·  Session Pro XP {snap.SessionProXp:N0}  ·  {snap.PassedGigIds.Count} Gigs Cleared";
             }
             else
@@ -335,9 +375,57 @@ namespace YARG.Online.UI
                     : "Select or create a Band in Band Select before hosting.";
             }
 
-            // Populate connected peers & seats roster
+            // Populate connected peers (with live Library Sync %, Activity & Ready state) + seats roster
             _rosterContainer.DestroyChildren();
+            var peers = OnlineSessionManager.GetAllPeerSummaries();
             var seats = OnlineSessionManager.GetAllSeats();
+
+            if (OnlineSessionManager.IsOnline && peers.Count > 0)
+            {
+                for (int pIdx = 0; pIdx < peers.Count; pIdx++)
+                {
+                    var peer = peers[pIdx];
+                    var peerSeats = seats.FindAll(s => s.OwnerPeerId == peer.PeerId);
+                    bool syncDone = peer.LibrarySyncPercent >= 100;
+                    string syncStr = syncDone
+                        ? $"{peer.LibrarySongCount:N0} songs"
+                        : $"Syncing library {peer.LibrarySyncPercent}%...";
+                    string seatSummary = peerSeats.Count > 0
+                        ? string.Join(", ", peerSeats.ConvertAll(s => $"{s.Instrument} ({s.Difficulty})"))
+                        : "NO INSTRUMENT SEATED — Press [START]";
+                    string actStr = FormatPeerActivity(peer.Activity);
+                    string rttStr = peer.IsHost ? "HOST" : $"{peer.RttMs} ms";
+
+                    var row = MaterialLayout.CreatePanel(
+                        _rosterContainer,
+                        $"PeerRow_{peer.PeerId}",
+                        MaterialTokens.BgWell,
+                        radius: 10,
+                        borderColor: peerSeats.Count == 0
+                            ? MaterialTokens.WithAlpha(MaterialTokens.Amber, 0.55f)
+                            : (peer.IsHost ? MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.40f) : MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.35f)),
+                        borderThickness: 1);
+                    MaterialLayout.SetLayout(row, height: 52f, flexW: 1f, flexH: 0f);
+                    MaterialLayout.AddHLayout(row, spacing: 10f, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleLeft);
+
+                    var leftCol = MaterialLayout.CreateChild(row, "PeerInfo");
+                    MaterialLayout.SetLayout(leftCol, flexW: 1f, flexH: 0f);
+                    MaterialLayout.AddVLayout(leftCol, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+
+                    string badge = !string.IsNullOrEmpty(peer.EquippedBadgeId) ? $" [{peer.EquippedBadgeId}]" : string.Empty;
+                    var nameTxt = MaterialLayout.CreateText(leftCol, $"{peer.DisplayName}{badge}  ·  {actStr}", 15f, MaterialTokens.TextBright, FontWeight.Bold);
+                    MaterialLayout.SetLayout(nameTxt, height: 20f, flexW: 1f, flexH: 0f);
+
+                    var subTxt = MaterialLayout.CreateText(leftCol, $"{seatSummary}  ·  {syncStr}", 12.5f, peerSeats.Count == 0 ? MaterialTokens.AmberSoft : MaterialTokens.Cyan, FontWeight.Medium);
+                    MaterialLayout.SetLayout(subTxt, height: 17f, flexW: 1f, flexH: 0f);
+
+                    string readyStr = !syncDone ? $"{peer.LibrarySyncPercent}%" : (peer.IsReady ? "READY" : "WAIT");
+                    Color readyCol = !syncDone ? MaterialTokens.Sky : (peer.IsReady ? MaterialTokens.EmeraldBright : MaterialTokens.AmberSoft);
+                    var rdyTxt = MaterialLayout.CreateText(row, $"{readyStr} · {rttStr}", 13f, readyCol, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+                    MaterialLayout.SetLayout(rdyTxt, height: 20f, flexW: 0f, flexH: 0f);
+                }
+                return;
+            }
 
             if (seats.Count == 0)
             {
@@ -366,6 +454,20 @@ namespace YARG.Online.UI
                 MaterialLayout.SetLayout(tagTxt, width: 64f, height: 20f, flexW: 0f, flexH: 0f);
             }
         }
+
+        private static string FormatPeerActivity(YARG.Core.Networking.Protocol.OnlinePeerActivity activity) => activity switch
+        {
+            YARG.Core.Networking.Protocol.OnlinePeerActivity.InMainMenu => "Main Menu",
+            YARG.Core.Networking.Protocol.OnlinePeerActivity.InLobby => "Online Lobby",
+            YARG.Core.Networking.Protocol.OnlinePeerActivity.InTourHub => "Tour Hub",
+            YARG.Core.Networking.Protocol.OnlinePeerActivity.InQuickplay => "Quickplay",
+            YARG.Core.Networking.Protocol.OnlinePeerActivity.InGearShop => "Gear Shop",
+            YARG.Core.Networking.Protocol.OnlinePeerActivity.InSettings => "Settings",
+            YARG.Core.Networking.Protocol.OnlinePeerActivity.InDifficultySelect => "Pre-Song Lobby",
+            YARG.Core.Networking.Protocol.OnlinePeerActivity.InGameplay => "In Song",
+            YARG.Core.Networking.Protocol.OnlinePeerActivity.InScoreScreen => "Score Screen",
+            _ => "Online",
+        };
 
         private void BindFooter()
         {

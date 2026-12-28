@@ -256,6 +256,23 @@ namespace YARG.Menu.ScoreScreen
 
         private void ShowNextSong()
         {
+            YARG.Online.OnlineSessionManager.SetLocalActivity(YARG.Core.Networking.Protocol.OnlinePeerActivity.InScoreScreen);
+
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                var snap = YARG.Online.OnlineSessionManager.ActiveBandSnapshot;
+                bool hasMoreGigSongs = snap != null &&
+                    !string.IsNullOrEmpty(snap.ActiveGigId) &&
+                    snap.ActiveGigTotalSongs > 1 &&
+                    snap.ActiveGigSongIndex < snap.ActiveGigTotalSongs;
+                _nextSongContainer.SetActive(hasMoreGigSongs);
+                if (hasMoreGigSongs)
+                {
+                    _nextSongTitle.text = $"Waiting for Host to launch Song {Math.Min(snap!.ActiveGigSongIndex + 1, snap.ActiveGigTotalSongs)}/{snap.ActiveGigTotalSongs}...";
+                }
+                return;
+            }
+
             bool hasNext = Setlist.TryPeekNext(out var nextSong);
             _nextSongContainer.SetActive(hasNext);
             if (!hasNext)

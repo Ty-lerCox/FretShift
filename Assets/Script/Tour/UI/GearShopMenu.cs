@@ -88,6 +88,13 @@ namespace YARG.Tour.UI
         protected override void OnScreenOpened()
         {
             _lastFocusedItemId = null;
+            YARG.Online.OnlineSessionManager.SetLocalActivity(YARG.Core.Networking.Protocol.OnlinePeerActivity.InGearShop);
+            YARG.Online.OnlineSessionManager.SessionStateChanged += MarkDirty;
+        }
+
+        protected override void OnScreenClosed()
+        {
+            YARG.Online.OnlineSessionManager.SessionStateChanged -= MarkDirty;
         }
 
         protected override void OnBuildScreen(RectTransform host)
@@ -257,7 +264,8 @@ namespace YARG.Tour.UI
                 CouchSessionService.SetActiveAccount(shopper.Id);
             }
 
-            var band = CouchSessionService.GetActiveBand();
+            var localBand = CouchSessionService.GetActiveBand();
+            var band = ResolveEffectiveShopBand(localBand);
             int bandEra = band?.CurrentEra ?? 1;
             var eraInfo = SplitCareerCalculator.GetEraForFans(band?.TotalFans ?? 0L);
             string dot = MaterialTokens.MidDot();
@@ -404,13 +412,13 @@ namespace YARG.Tour.UI
         {
             _visibleEntries.Clear();
 
-            var band = CouchSessionService.GetActiveBand();
+            var band = ResolveEffectiveShopBand(CouchSessionService.GetActiveBand());
             var shopper = CouchSessionService.GetActiveAccount();
             var ownedIds = shopper != null
                 ? AccountContainer.GetOwnedUnlockItemIds(shopper.Id)
                 : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            ResolveBandTourContext(band, out var completedTourIds, out string? activeTourTag, out var completedTourTags);
+            ResolveBandTourContext(band, shopper?.Id ?? Guid.Empty, out var completedTourIds, out string? activeTourTag, out var completedTourTags);
 
             if (_activeCategory is "Highway" or "ColorProfile" or "Badge")
             {
@@ -531,37 +539,97 @@ namespace YARG.Tour.UI
             }
         }
 
+        private static BandRecord? ResolveEffectiveShopBand(BandRecord? localBand)
+        {
+            if (YARG.Online.OnlineSessionManager.IsClient && YARG.Online.OnlineSessionManager.ActiveBandSnapshot != null)
+            {
+                var snap = YARG.Online.OnlineSessionManager.ActiveBandSnapshot;
+                int localEra = localBand?.CurrentEra ?? 1;
+                long localFans = localBand?.TotalFans ?? 0L;
+                return new BandRecord
+                {
+                    Id = localBand?.Id ?? Guid.Empty,
+                    BandName = snap.BandName,
+                    CurrentEra = Math.Max(localEra, snap.CurrentEra),
+                    TotalFans = Math.Max(localFans, snap.TotalFans),
+                    ActiveTourId = !string.IsNullOrWhiteSpace(snap.ActiveTourId)
+                        ? snap.ActiveTourId
+                        : (localBand?.ActiveTourId ?? string.Empty),
+                    ActiveTourName = !string.IsNullOrWhiteSpace(snap.ActiveTourName)
+                        ? snap.ActiveTourName
+                        : (localBand?.ActiveTourName ?? string.Empty),
+                };
+            }
+
+            return localBand;
+        }
+
         private static void ResolveBandTourContext(
             BandRecord? band,
+            Guid shopperAccountId,
             out HashSet<string> completedTourIds,
             out string? activeTourTag,
             out HashSet<string> completedTourTags)
         {
-            completedTourIds = band != null
+            completedTourIds = band != null && band.Id != Guid.Empty
                 ? AccountContainer.GetBandCompletedTourIds(band.Id)
                 : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             completedTourTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             activeTourTag = null;
+
+            // Merge personal Account-level tour unlock credits earned locally or as an online Guest
+            if (shopperAccountId != Guid.Empty)
+            {
+                foreach (var accTourId in AccountContainer.GetAccountCompletedTourIds(shopperAccountId))
+                {
+                    completedTourIds.Add(accTourId);
+                }
+                foreach (var accTag in AccountContainer.GetAccountUnlockedShopTags(shopperAccountId))
+                {
+                    completedTourTags.Add(accTag);
+                }
+            }
+
+            // Merge connected Online Host Band's Active & Completed Tour context (read-only, zero DB pollution)
+            if (YARG.Online.OnlineSessionManager.IsClient && YARG.Online.OnlineSessionManager.ActiveBandSnapshot != null)
+            {
+                var snap = YARG.Online.OnlineSessionManager.ActiveBandSnapshot;
+                if (!string.IsNullOrWhiteSpace(snap.ActiveTourTag))
+                {
+                    activeTourTag = snap.ActiveTourTag;
+                }
+                foreach (var tid in snap.CompletedTourIds)
+                {
+                    if (!string.IsNullOrWhiteSpace(tid)) completedTourIds.Add(tid);
+                }
+                foreach (var tag in snap.CompletedTourTags)
+                {
+                    if (!string.IsNullOrWhiteSpace(tag)) completedTourTags.Add(tag);
+                }
+            }
 
             if (band == null)
             {
                 return;
             }
 
-            var activeTour = AccountContainer.TryRestoreActiveTour(band);
-            if (activeTour != null)
+            if (string.IsNullOrWhiteSpace(activeTourTag))
             {
-                activeTourTag = activeTour.UnlockShopTag;
-                if (string.IsNullOrWhiteSpace(activeTourTag) && activeTour.Tags.Count > 0)
+                var activeTour = AccountContainer.TryRestoreActiveTour(band);
+                if (activeTour != null)
                 {
-                    activeTourTag = activeTour.Tags[0];
+                    activeTourTag = activeTour.UnlockShopTag;
+                    if (string.IsNullOrWhiteSpace(activeTourTag) && activeTour.Tags.Count > 0)
+                    {
+                        activeTourTag = activeTour.Tags[0];
+                    }
                 }
-            }
-            else if (!string.IsNullOrWhiteSpace(band.ActiveTourId))
-            {
-                if (band.ActiveTourId.StartsWith("artist_", StringComparison.OrdinalIgnoreCase)) activeTourTag = "artist_cover";
-                else if (band.ActiveTourId.StartsWith("genre_", StringComparison.OrdinalIgnoreCase)) activeTourTag = "genre_master";
-                else if (band.ActiveTourId.StartsWith("decade_", StringComparison.OrdinalIgnoreCase)) activeTourTag = band.ActiveTourId;
+                else if (!string.IsNullOrWhiteSpace(band.ActiveTourId))
+                {
+                    if (band.ActiveTourId.StartsWith("artist_", StringComparison.OrdinalIgnoreCase)) activeTourTag = "artist_cover";
+                    else if (band.ActiveTourId.StartsWith("genre_", StringComparison.OrdinalIgnoreCase)) activeTourTag = "genre_master";
+                    else if (band.ActiveTourId.StartsWith("decade_", StringComparison.OrdinalIgnoreCase)) activeTourTag = band.ActiveTourId;
+                }
             }
 
             foreach (var cid in completedTourIds)
@@ -600,7 +668,7 @@ namespace YARG.Tour.UI
         {
             var entry = FocusedEntry;
             var shopper = CouchSessionService.GetActiveAccount();
-            var band = CouchSessionService.GetActiveBand();
+            var band = ResolveEffectiveShopBand(CouchSessionService.GetActiveBand());
             int bandEra = band?.CurrentEra ?? 1;
             string dot = MaterialTokens.MidDot();
 
@@ -1014,14 +1082,14 @@ namespace YARG.Tour.UI
             }
 
             var item = entry.LiveItem;
-            var band = CouchSessionService.GetActiveBand();
+            var band = ResolveEffectiveShopBand(CouchSessionService.GetActiveBand());
             int bandEra = band?.CurrentEra ?? 1;
-            ResolveBandTourContext(band, out _, out string? activeTourTag, out var completedTourTags);
+            ResolveBandTourContext(band, shopper.Id, out var completedTourIds, out string? activeTourTag, out var completedTourTags);
 
             bool owned = AccountContainer.OwnsUnlock(shopper.Id, item.Category, item.Id);
             if (!owned)
             {
-                if (!AccountContainer.PurchaseShopItem(shopper.Id, bandEra, item, out string err, out var newlyUnlocked, band, activeTourTag, completedTourTags))
+                if (!AccountContainer.PurchaseShopItem(shopper.Id, bandEra, item, out string err, out var newlyUnlocked, band, activeTourTag, completedTourTags, completedTourIds))
                 {
                     ToastManager.ToastWarning(err);
                     return;

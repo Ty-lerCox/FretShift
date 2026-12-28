@@ -23,10 +23,44 @@ namespace YARG.Online
             string founderDisplayName,
             TourGigDefinition? activeGig = null,
             int activeGigSongIndex = 0,
-            IReadOnlyList<YARG.Core.Song.HashWrapper>? rolledSetlistHashes = null)
+            IReadOnlyList<YARG.Core.Song.HashWrapper>? rolledSetlistHashes = null,
+            TourCatalog? tourCatalog = null)
         {
             var band = db.GetBand(bandId);
             var passed = band != null ? db.GetPassedGigIds(band.Id) : new HashSet<string>();
+            var completedTourIds = band != null ? db.GetBandCompletedTourIds(band.Id) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var completedTourTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string activeTourTag = string.Empty;
+            bool activeTourIsDynamic = false;
+
+            if (band != null)
+            {
+                if (!string.IsNullOrWhiteSpace(band.ActiveTourId))
+                {
+                    var fromCatalog = tourCatalog?.GetTour(band.ActiveTourId);
+                    var resolvedActive = fromCatalog ?? TourProgressionService.TryRestoreActiveTour(band, tourCatalog);
+                    if (resolvedActive != null)
+                    {
+                        activeTourTag = !string.IsNullOrWhiteSpace(resolvedActive.UnlockShopTag)
+                            ? resolvedActive.UnlockShopTag!
+                            : (resolvedActive.Tags.Count > 0 ? resolvedActive.Tags[0] : string.Empty);
+                        activeTourIsDynamic = fromCatalog == null && !string.IsNullOrWhiteSpace(band.ActiveTourSnapshotJson);
+                    }
+                }
+
+                foreach (var tid in completedTourIds)
+                {
+                    var ct = tourCatalog?.GetTour(tid);
+                    if (ct != null)
+                    {
+                        if (!string.IsNullOrWhiteSpace(ct.UnlockShopTag)) completedTourTags.Add(ct.UnlockShopTag!);
+                        for (int i = 0; i < ct.Tags.Count; i++)
+                        {
+                            if (!string.IsNullOrWhiteSpace(ct.Tags[i])) completedTourTags.Add(ct.Tags[i]);
+                        }
+                    }
+                }
+            }
 
             var snap = new NetworkBandSnapshotPacket
             {
@@ -41,6 +75,12 @@ namespace YARG.Online
                 TotalSongsPlayed = band?.TotalSongsPlayed ?? 0,
                 TotalGigsCompleted = band?.TotalGigsCompleted ?? 0,
                 PassedGigIds = passed.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList(),
+                ActiveTourId = band?.ActiveTourId ?? string.Empty,
+                ActiveTourName = band?.ActiveTourName ?? string.Empty,
+                ActiveTourTag = activeTourTag,
+                ActiveTourIsDynamic = activeTourIsDynamic,
+                CompletedTourIds = completedTourIds.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList(),
+                CompletedTourTags = completedTourTags.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList(),
             };
 
             if (activeGig != null)
@@ -239,6 +279,13 @@ namespace YARG.Online
                 GuestSessionForgeTokens = guestSessionTokens,
                 HostNewEra = hostResult.NewEra,
                 HostNewTransport = hostNewTransport,
+                TourCompleted = hostResult.TourCompleted,
+                CompletedTourId = hostResult.CompletedTourId ?? string.Empty,
+                CompletedTourName = hostResult.CompletedTourName ?? string.Empty,
+                TourCompletionBonusCash = hostResult.TourCompletionBonusCash,
+                TourCompletionBonusFans = hostResult.TourCompletionBonusFans,
+                TourCompletionForgeTokens = hostResult.TourCompletionForgeTokens,
+                UnlockedShopTag = hostResult.UnlockedShopTag ?? string.Empty,
             };
         }
 
@@ -262,6 +309,9 @@ namespace YARG.Online
                 ? gigResult.GuestSessionForgeTokens
                 : gigResult.FullForgeTokensAwarded;
 
+            long tourBonusCash = gigResult.TourCompleted ? Math.Max(0, gigResult.TourCompletionBonusCash) : 0;
+            int tourBonusTokens = gigResult.TourCompleted ? Math.Max(0, gigResult.TourCompletionForgeTokens) : 0;
+
             string source = gigResult.IsWager && clientOptedIntoWagerMatch ? "WagerWin" : "TourGig";
             string desc = gigResult.IsWager
                 ? (clientOptedIntoWagerMatch ? $"Online Wager Win: {gigResult.GigName}" : $"Online Session Cut: {gigResult.GigName}")
@@ -284,10 +334,38 @@ namespace YARG.Online
                     db.AddForgeTokens(accountId, tokensPerAccount, out _);
                 }
 
+                if (gigResult.TourCompleted)
+                {
+                    if (tourBonusCash > 0)
+                    {
+                        db.TryApplyCurrencyDelta(
+                            accountId,
+                            tourBonusCash,
+                            "TourComplete",
+                            gigResult.CompletedTourId,
+                            $"Online Tour Completed: {gigResult.CompletedTourName}",
+                            out _);
+                    }
+
+                    if (tourBonusTokens > 0)
+                    {
+                        db.AddForgeTokens(accountId, tourBonusTokens, out _);
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(gigResult.CompletedTourId))
+                    {
+                        db.RecordAccountTourUnlock(
+                            accountId,
+                            gigResult.CompletedTourId,
+                            gigResult.CompletedTourName,
+                            gigResult.UnlockedShopTag);
+                    }
+                }
+
                 TourProgressionService.EvaluateCumulativeAchievements(db, achievements, accountId);
             }
 
-            return cashPerAccount;
+            return cashPerAccount + tourBonusCash;
         }
 
         public static bool RefundGuestWagerEscrow(

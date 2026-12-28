@@ -84,6 +84,29 @@ namespace YARG.Accounts
     }
 
     /// <summary>
+    /// Personal Account-level Tour Completion &amp; Shop Tag credit earned locally (including when playing
+    /// as a Guest in an Online Co-Op Band Tour) without ever polluting local Bands with foreign rows.
+    /// </summary>
+    [Table("AccountTourUnlocks")]
+    public sealed class AccountTourUnlockRecord
+    {
+        [PrimaryKey, AutoIncrement]
+        public int Id { get; set; }
+
+        [Indexed]
+        public Guid AccountId { get; set; }
+
+        [Indexed]
+        public string TourId { get; set; } = string.Empty;
+
+        public string TourName { get; set; } = string.Empty;
+
+        public string ShopTag { get; set; } = string.Empty;
+
+        public DateTime UnlockedAt { get; set; }
+    }
+
+    /// <summary>
     /// Many-to-many roster link between a <see cref="BandRecord"/> and a <see cref="PlayerAccountRecord"/>.
     /// </summary>
     [Table("BandMembers")]

@@ -37,6 +37,7 @@ namespace YARG
         private const string ONLINE_AUTO_HOST_ARG = "-online-auto-host";
         private const string ONLINE_AUTO_JOIN_ARG = "-online-auto-join";
         private const string ONLINE_SELFTEST_OUT_ARG = "-online-selftest-out";
+        private const string ONLINE_JOIN_INVITE_ARG = "-join";
 
         public static bool Offline { get; private set; }
 
@@ -50,6 +51,7 @@ namespace YARG
         public static string OnlineAutoJoinAddress { get; private set; }
         public static string OnlineAutoPin         { get; private set; }
         public static string OnlineSelfTestOut     { get; private set; }
+        public static string OnlineJoinInviteUri   { get; private set; }
 
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSplashScreen)]
@@ -119,6 +121,20 @@ namespace YARG
                         if (i + 1 < args.Length)
                         {
                             OnlineSelfTestOut = args[++i];
+                        }
+
+                        break;
+                    case ONLINE_JOIN_INVITE_ARG:
+                        if (i + 1 < args.Length)
+                        {
+                            OnlineJoinInviteUri = args[++i];
+                        }
+
+                        break;
+                    default:
+                        if (args[i] != null && args[i].StartsWith("fretshift://", StringComparison.OrdinalIgnoreCase))
+                        {
+                            OnlineJoinInviteUri = args[i];
                         }
 
                         break;

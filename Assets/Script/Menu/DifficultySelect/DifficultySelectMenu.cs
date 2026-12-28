@@ -99,6 +99,7 @@ namespace YARG.Menu.DifficultySelect
                     YARG.Tour.TourSessionManager.HasActiveGig);
             }
 
+            YARG.Online.OnlineSessionManager.SetLocalActivity(YARG.Core.Networking.Protocol.OnlinePeerActivity.InDifficultySelect);
             YARG.Online.OnlineSessionManager.SessionStateChanged += OnOnlineSessionStateChanged;
         }
 
@@ -270,17 +271,36 @@ namespace YARG.Menu.DifficultySelect
                 ? $"ONLINE BAND {dot} {totalSeatsReady} / {totalSeatsCount} READY"
                 : $"1-CLICK READY {dot} {readyCount} / {Math.Max(1, _humanPlayers.Count)} READY";
 
+            var headerPills = new List<HeaderPillItem>();
+            if (song != null && YARG.Online.OnlineSessionManager.IsOnline && YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1)
+            {
+                var own = YARG.Online.OnlineSessionManager.EvaluateSongOwnership(song.Hash);
+                if (!own.RealGuitarTabConsistent)
+                {
+                    headerPills.Add(new HeaderPillItem(
+                        "DIFF REAL GUITAR TAB · CHECK VERSION",
+                        MaterialTokens.AmberSoft,
+                        MaterialTokens.WithAlpha(MaterialTokens.Amber, 0.20f)));
+                }
+            }
+
+            headerPills.Add(new HeaderPillItem(
+                pillLabel,
+                YARG.Online.OnlineSessionManager.IsOnline && !YARG.Online.OnlineSessionManager.LocalReady
+                    ? MaterialTokens.AmberSoft
+                    : MaterialTokens.EmeraldBright,
+                MaterialTokens.WithAlpha(
+                    YARG.Online.OnlineSessionManager.IsOnline && !YARG.Online.OnlineSessionManager.LocalReady
+                        ? MaterialTokens.Amber
+                        : MaterialTokens.Emerald,
+                    0.16f),
+                YARG.Online.OnlineSessionManager.IsOnline ? () => YARG.Online.OnlineSessionManager.ToggleLocalReady() : (Action?) null));
+
             _header.Bind(new TopHeaderProps
             {
                 Title = titleStr,
                 TitleFontSize = 32f,
-                RightPills = new[]
-                {
-                    new HeaderPillItem(
-                        pillLabel,
-                        MaterialTokens.EmeraldBright,
-                        MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.16f)),
-                },
+                RightPills = headerPills,
             });
 
             BindTransposeAndCapoStrip(song, dot);
@@ -591,13 +611,18 @@ namespace YARG.Menu.DifficultySelect
                     var rBar = MaterialLayout.CreatePanel(
                         rCard,
                         "RemoteReadyBar",
-                        MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.16f),
+                        rs.IsReady
+                            ? MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.16f)
+                            : MaterialTokens.WithAlpha(MaterialTokens.Amber, 0.18f),
                         radius: 10,
                         raycastTarget: false);
                     MaterialLayout.SetLayout(rBar, height: 44f, flexW: 1f, flexH: 0f);
                     MaterialLayout.AddHLayout(rBar, spacing: 8f, align: TextAnchor.MiddleCenter);
 
-                    var rStatus = MaterialLayout.CreateText(rBar, isHostSeat ? "ONLINE HOST READY" : "REMOTE READY", 16f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+                    string statusLbl = !rs.IsReady
+                        ? "NOT READY"
+                        : (isHostSeat ? "ONLINE HOST READY" : "REMOTE READY");
+                    var rStatus = MaterialLayout.CreateText(rBar, statusLbl, 16f, rs.IsReady ? MaterialTokens.Cyan : MaterialTokens.AmberSoft, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
                     rStatus.characterSpacing = 1.6f;
                     MaterialLayout.SetLayout(rStatus, height: 22f, flexW: 0f, flexH: 0f);
                 }

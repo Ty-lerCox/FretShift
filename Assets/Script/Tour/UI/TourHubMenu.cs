@@ -112,6 +112,7 @@ namespace YARG.Tour.UI
             }
 
             RefreshLibraryPools();
+            YARG.Online.OnlineSessionManager.SetLocalActivity(YARG.Core.Networking.Protocol.OnlinePeerActivity.InTourHub);
             YARG.Online.OnlineSessionManager.SessionStateChanged += OnOnlineSessionStateChanged;
         }
 
@@ -140,6 +141,9 @@ namespace YARG.Tour.UI
                     SessionProXp = snap.SessionProXp,
                     TotalSongsPlayed = snap.TotalSongsPlayed,
                     TotalGigsCompleted = snap.TotalGigsCompleted,
+                    ActiveTourId = snap.ActiveTourId,
+                    ActiveTourName = snap.ActiveTourName,
+                    ActiveTourSnapshotJson = YARG.Online.OnlineSessionManager.Client?.ActiveDynamicTourJson ?? string.Empty,
                 };
             }
 
@@ -388,8 +392,8 @@ namespace YARG.Tour.UI
                 },
             });
 
-            // 2. [BLUE] 5-Campaign Pivot Rail
-            BindCampaignPivotRail(passedIds);
+            // 2. [BLUE] Campaign Pivot Rail
+            BindCampaignPivotRail(band, passedIds);
 
             // 3. Left 1D Quiet Gig Spine
             BindGigSpine(band, passedIds, dot);
@@ -399,9 +403,28 @@ namespace YARG.Tour.UI
             BindFooter();
         }
 
-        private void BindCampaignPivotRail(HashSet<string> passedIds)
+        private static TourDefinition? ResolveDynamicTourIfAny(BandRecord? band)
         {
-            var allGigs = TourSessionManager.TourCatalog.Gigs;
+            if (YARG.Online.OnlineSessionManager.IsClient && YARG.Online.OnlineSessionManager.ActiveReplicatedDynamicTour != null)
+            {
+                return YARG.Online.OnlineSessionManager.ActiveReplicatedDynamicTour;
+            }
+
+            if (band != null && !string.IsNullOrWhiteSpace(band.ActiveTourId) &&
+                TourSessionManager.TourCatalog.GetTour(band.ActiveTourId) == null)
+            {
+                return AccountContainer.TryRestoreActiveTour(band);
+            }
+
+            return null;
+        }
+
+        private void BindCampaignPivotRail(BandRecord band, HashSet<string> passedIds)
+        {
+            var dynTour = ResolveDynamicTourIfAny(band);
+            var allGigs = dynTour != null
+                ? dynTour.Gigs.Concat(TourSessionManager.TourCatalog.Gigs).ToList()
+                : TourSessionManager.TourCatalog.Gigs.ToList();
             int totalCleared = allGigs.Count(g => passedIds.Contains(g.Id));
 
             _filterIds.Clear();
@@ -410,6 +433,13 @@ namespace YARG.Tour.UI
                 new("all", "All", $"{totalCleared}/{allGigs.Count}"),
             };
             _filterIds.Add("all");
+
+            if (dynTour != null && dynTour.Gigs.Count > 0)
+            {
+                int dCleared = dynTour.Gigs.Count(g => passedIds.Contains(g.Id));
+                tabs.Add(new PivotPillItem(dynTour.Id, ShortenCampaignTabName(dynTour.Name), $"{dCleared}/{dynTour.Gigs.Count}", MaterialTokens.Cyan));
+                _filterIds.Add(dynTour.Id);
+            }
 
             foreach (var c in TourSessionManager.TourCatalog.GetCampaigns(includeWagers: true))
             {
@@ -438,9 +468,22 @@ namespace YARG.Tour.UI
 
         private void BindGigSpine(BandRecord band, HashSet<string> passedIds, string dot)
         {
-            var sourceGigs = string.Equals(_activeFilterId, "all", StringComparison.OrdinalIgnoreCase)
-                ? TourSessionManager.TourCatalog.Gigs
-                : TourSessionManager.TourCatalog.GetGigsForCampaign(_activeFilterId);
+            var dynTour = ResolveDynamicTourIfAny(band);
+            IReadOnlyList<TourGigDefinition> sourceGigs;
+            if (dynTour != null && string.Equals(_activeFilterId, dynTour.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                sourceGigs = dynTour.Gigs;
+            }
+            else if (string.Equals(_activeFilterId, "all", StringComparison.OrdinalIgnoreCase))
+            {
+                sourceGigs = dynTour != null
+                    ? dynTour.Gigs.Concat(TourSessionManager.TourCatalog.Gigs).ToList()
+                    : TourSessionManager.TourCatalog.Gigs;
+            }
+            else
+            {
+                sourceGigs = TourSessionManager.TourCatalog.GetGigsForCampaign(_activeFilterId);
+            }
 
             _visibleGigs.Clear();
             _visibleGigs.AddRange(sourceGigs);

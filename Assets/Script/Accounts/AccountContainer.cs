@@ -443,6 +443,10 @@ namespace YARG.Accounts
             if (ok)
             {
                 NotifyChanged();
+                if (YARG.Online.OnlineSessionManager.IsHost)
+                {
+                    YARG.Online.OnlineSessionManager.RefreshHostBandSnapshot();
+                }
             }
             return ok;
         }
@@ -458,6 +462,10 @@ namespace YARG.Accounts
             if (ok)
             {
                 NotifyChanged();
+                if (YARG.Online.OnlineSessionManager.IsHost)
+                {
+                    YARG.Online.OnlineSessionManager.RefreshHostBandSnapshot();
+                }
             }
             return ok;
         }
@@ -476,6 +484,18 @@ namespace YARG.Accounts
         public static bool IsTourCompletedByBand(Guid bandId, string? tourId)
         {
             return _db?.IsTourCompletedByBand(bandId, tourId) ?? false;
+        }
+
+        public static HashSet<string> GetAccountCompletedTourIds(Guid accountId)
+        {
+            return _db?.GetAccountCompletedTourIds(accountId)
+                ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        public static HashSet<string> GetAccountUnlockedShopTags(Guid accountId)
+        {
+            return _db?.GetAccountUnlockedShopTags(accountId)
+                ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
 
         public static TourDefinition? TryRestoreActiveTour(BandRecord? band)
@@ -580,7 +600,8 @@ namespace YARG.Accounts
             out List<AchievementDefinition> newlyUnlocked,
             BandRecord? band = null,
             string? activeTourTag = null,
-            HashSet<string>? completedTourTags = null)
+            HashSet<string>? completedTourTags = null,
+            IEnumerable<string>? extraCompletedTourIds = null)
         {
             newlyUnlocked = new List<AchievementDefinition>();
             if (_db == null)
@@ -599,7 +620,8 @@ namespace YARG.Accounts
                 out newlyUnlocked,
                 band,
                 activeTourTag,
-                completedTourTags);
+                completedTourTags,
+                extraCompletedTourIds);
             if (ok)
             {
                 NotifyChanged();
