@@ -162,10 +162,14 @@ namespace YARG.Menu.DifficultySelect
             MaterialLayout.SetLayout(minusTxt, height: 22f, flexW: 0f, flexH: 0f);
             MaterialLayout.MakeInteractive(minusBtn, () => StepTranspose(-1));
 
-            valTxt = MaterialLayout.CreateText(ctrlRow, string.Empty, 19f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: false);
-            valTxt.raycastTarget = true;
+            var valBtn = MaterialLayout.CreateChild(ctrlRow, "KeyShiftValueHitbox");
+            MaterialLayout.SetLayout(valBtn, width: 0f, height: 30f, flexW: 1f, flexH: 0f, minW: 0f);
+            MaterialLayout.AddHLayout(valBtn, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
+            MaterialLayout.MakeInteractive(valBtn, () => StepTranspose(1));
+
+            valTxt = MaterialLayout.CreateText(valBtn, string.Empty, 19f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: false);
+            valTxt.raycastTarget = false;
             MaterialLayout.SetLayout(valTxt, width: 0f, height: 28f, flexW: 1f, flexH: 0f, minW: 0f);
-            MaterialLayout.MakeInteractive(valTxt.rectTransform, () => StepTranspose(1));
 
             var plusBtn = MaterialLayout.CreatePanel(ctrlRow, "KeyShiftPlus", MaterialTokens.BgElevated, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.40f), borderThickness: 1, raycastTarget: true);
             MaterialLayout.SetLayout(plusBtn, width: 32f, height: 30f, flexW: 0f, flexH: 0f);
