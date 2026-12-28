@@ -228,8 +228,7 @@ namespace YARG.Online
                 var stats = YARG.Core.Networking.Sync.OnlineRemoteStatsFactory.CreateStatsForSeat(seat);
                 if (stats == null)
                 {
-                    YargLogger.LogFormatWarning("[Online/ScoreScreen] Skipping unsupported remote seat mode {0} for {1}",
-                        seat.GameMode, seat.DisplayName);
+                    YargLogger.LogWarning($"[Online/ScoreScreen] Skipping unsupported remote seat mode {seat.GameMode} for {seat.DisplayName}");
                     continue;
                 }
 
