@@ -17,45 +17,56 @@ using YARG.Venue.Instruments;
 namespace YARG.Tour.UI
 {
     /// <summary>
-    /// 10-Foot Guitar Material Screen 05 ("Gear Shop &amp; Cosmetics Locker"):
-    /// Live [YELLOW] Couch Shopper Switcher, [BLUE] Category Pill Rail (Highways, Fret Gems, Badges,
-    /// Guitars &amp; Bass, Drums, Mics, ★ AI Forge), quiet 1D left strum rail, 65% Live Visual Showroom
-    /// Stage (real color-accurate Highway deck, 5-Gem palette, and Nameplate previews), and full
-    /// purchase + equip integration via <see cref="AccountContainer.PurchaseShopItem"/> and
-    /// <see cref="ShopCosmeticApplier"/>.
+    /// 10-Foot Guitar Material Screen 05B ("Contextual Tour-Gated Gear Shop"):
+    /// Live [YELLOW] Couch Shopper Switcher, Active Tour Banner Pill, [BLUE] Contextual Filter Rail
+    /// (Active Tour Exclusives, 3D Guitars &amp; Bass, Highways, Fret Gems, Badges, Owned Locker),
+    /// quiet 1D left strum rail displaying ONLY relevant / unlocked / owned gear (zero unrelated tour clutter
+    /// and zero fake placeholders), 65% Studio Showroom Stage (1600x900 3D guitar heroes, seamless custom
+    /// textured highways, 5-gem strips, cloisonne enamel pins), and instant buy + equip to linked band profiles.
     /// </summary>
     public sealed class GearShopMenu : MaterialScreenBase
     {
         private sealed class CatalogEntry
         {
-            public ShopItemDefinition? LiveItem;
+            public ShopItemDefinition LiveItem = null!;
             public string PreviewId = string.Empty;
             public string Name = string.Empty;
             public string Subtitle = string.Empty;
             public string Description = string.Empty;
-            public string CategoryTab = string.Empty;
+            public string ScopePill = string.Empty;
+            public Color ScopePillColor = MaterialTokens.Cyan;
+            public Color SwatchPrimary = MaterialTokens.Cyan;
             public int RequiredEra = 1;
             public long Price;
-            public int ForgeTokenCost;
-            public Color SwatchPrimary = MaterialTokens.Cyan;
-            public bool IsMilestone6Preview;
         }
 
-        private static readonly (string Id, string Label, bool IsForge)[] Categories =
+        private static readonly (string Id, string Label, bool IsTourHighlight)[] FilterTabs =
         {
+            ("ActiveTour", "Active Tour Exclusives", true),
+            ("Guitars", "3D Guitars & Bass", false),
             ("Highway", "Highways", false),
             ("ColorProfile", "Fret Gems", false),
             ("Badge", "Badges", false),
-            ("Guitars", "Guitars & Bass", false),
-            ("Drums", "Drums", false),
-            ("Mics", "Mics", false),
-            ("AIForge", "AI Forge", true),
+            ("Owned", "Owned Locker", false),
         };
+
+        private static bool _openFromActiveTourPending;
+
+        /// <summary>
+        /// Signals Screen 05B to open directly onto the Active Tour Exclusives filter and show
+        /// "[RED] Back to Active Tour" when launched from Screen 03D.
+        /// </summary>
+        public static void RequestOpenFromActiveTour()
+        {
+            _openFromActiveTourPending = true;
+        }
 
         private readonly List<CatalogEntry> _visibleEntries = new();
 
         private MaterialScreenShell _shell = null!;
         private RectTransform _shopperStripHost = null!;
+        private RectTransform _activeTourPill = null!;
+        private TextMeshProUGUI _activeTourPillTxt = null!;
         private TextMeshProUGUI _walletValTxt = null!;
         private TextMeshProUGUI _forgeValTxt = null!;
         private TextMeshProUGUI _eraValTxt = null!;
@@ -73,8 +84,9 @@ namespace YARG.Tour.UI
         private TextMeshProUGUI _walletAfterTxt = null!;
         private FretActionButton _buyCta = null!;
 
-        private string _activeCategory = "Highway";
+        private string _activeCategory = "Guitars";
         private string? _lastFocusedItemId;
+        private bool _openedFromActiveTour;
 
         private CatalogEntry? FocusedEntry
         {
@@ -88,7 +100,29 @@ namespace YARG.Tour.UI
         protected override void OnScreenOpened()
         {
             _lastFocusedItemId = null;
+            _openedFromActiveTour = _openFromActiveTourPending;
+            _openFromActiveTourPending = false;
+
+            var band = CouchSessionService.GetActiveBand();
+            bool hasActiveTour = band != null && !string.IsNullOrWhiteSpace(band.ActiveTourId);
+            if (_openedFromActiveTour || hasActiveTour)
+            {
+                _activeCategory = "ActiveTour";
+            }
+            else if (string.Equals(_activeCategory, "ActiveTour", StringComparison.OrdinalIgnoreCase))
+            {
+                _activeCategory = "Guitars";
+            }
         }
+
+#if UNITY_EDITOR || YARG_DEV_BUILD
+        internal void CaptureSelectFilter(string filterId)
+        {
+            _activeCategory = filterId;
+            _lastFocusedItemId = null;
+            RefreshScreen();
+        }
+#endif
 
         protected override void OnBuildScreen(RectTransform host)
         {
@@ -154,23 +188,42 @@ namespace YARG.Tour.UI
         {
             var bar = MaterialLayout.CreateChild(parent, "ShopTopBar");
             MaterialLayout.SetLayout(bar, flexW: 1f, flexH: 1f);
-            MaterialLayout.AddHLayout(bar, spacing: 14f, padding: new RectOffset(36, 36, 0, 0), align: TextAnchor.MiddleLeft);
+            MaterialLayout.AddHLayout(bar, spacing: 12f, padding: new RectOffset(36, 36, 0, 0), align: TextAnchor.MiddleLeft);
 
-            var title = MaterialLayout.CreateText(bar, "GEAR SHOP", 38f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true, allowOverflow: true);
-            title.characterSpacing = 2.0f;
-            MaterialLayout.SetLayout(title, height: MaterialLayout.SafeLineHeight(38f), flexW: 0f, flexH: 0f);
+            var markSprite = FretShiftBranding.GetMarkSprite();
+            if (markSprite != null)
+            {
+                var markGo = MaterialLayout.CreateChild(bar, "FretShiftMark");
+                MaterialLayout.SetLayout(markGo, width: 28f, height: 28f, flexW: 0f, flexH: 0f);
+                var markImg = markGo.gameObject.AddComponent<Image>();
+                markImg.sprite = markSprite;
+                markImg.preserveAspect = true;
+                markImg.raycastTarget = false;
+            }
+
+            var title = MaterialLayout.CreateText(bar, "GEAR SHOP", 34f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true, allowOverflow: true);
+            title.characterSpacing = 1.8f;
+            MaterialLayout.SetLayout(title, height: MaterialLayout.SafeLineHeight(34f), flexW: 0f, flexH: 0f);
 
             var shopperPillWrap = MaterialLayout.CreatePanel(bar, "ShopperStrip", MaterialTokens.BgTonal, radius: 18);
-            MaterialLayout.SetLayout(shopperPillWrap, height: 36f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(shopperPillWrap, spacing: 7f, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleLeft);
+            MaterialLayout.SetLayout(shopperPillWrap, height: 34f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(shopperPillWrap, spacing: 6f, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleLeft);
 
-            MaterialLayout.CreateFretDot(shopperPillWrap, MaterialTokens.Gold, width: 16f, height: 11f);
+            MaterialLayout.CreateFretDot(shopperPillWrap, MaterialTokens.Gold, width: 15f, height: 10f);
 
             _shopperStripHost = MaterialLayout.CreateChild(shopperPillWrap, "ShopperTabs");
             MaterialLayout.SetLayout(_shopperStripHost, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(_shopperStripHost, spacing: 5f, align: TextAnchor.MiddleLeft);
 
             MaterialLayout.CreateSpacer(bar, flexW: true);
+
+            // Active Tour Context Banner Pill (gold-accented, visible while band is on tour!)
+            _activeTourPill = MaterialLayout.CreatePanel(bar, "ActiveTourBannerPill", MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.12f), radius: 16, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.45f), borderThickness: 1);
+            MaterialLayout.SetLayout(_activeTourPill, height: 34f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_activeTourPill, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+            _activeTourPillTxt = MaterialLayout.CreateText(_activeTourPill, string.Empty, 12.5f, MaterialTokens.Gold, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            MaterialLayout.SetLayout(_activeTourPillTxt, height: 18f, flexW: 0f, flexH: 0f);
+            _activeTourPill.gameObject.SetActive(false);
 
             MountInlineStat(bar, "WALLET", MaterialTokens.Emerald, out _walletValTxt);
             MountInlineStat(bar, "FORGE", MaterialTokens.Gold, out _forgeValTxt);
@@ -181,19 +234,18 @@ namespace YARG.Tour.UI
         {
             var wrap = MaterialLayout.CreateChild(parent, $"Stat_{label}");
             MaterialLayout.SetLayout(wrap, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(wrap, spacing: 8f, padding: new RectOffset(6, 0, 0, 0), align: TextAnchor.MiddleRight);
+            MaterialLayout.AddHLayout(wrap, spacing: 7f, padding: new RectOffset(6, 0, 0, 0), align: TextAnchor.MiddleRight);
 
-            var k = MaterialLayout.CreateText(wrap, label, 13f, MaterialTokens.TextMuted, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            k.characterSpacing = 1.4f;
-            MaterialLayout.SetLayout(k, height: 20f, flexW: 0f, flexH: 0f);
+            var k = MaterialLayout.CreateText(wrap, label, 12.5f, MaterialTokens.TextMuted, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            k.characterSpacing = 1.2f;
+            MaterialLayout.SetLayout(k, height: 18f, flexW: 0f, flexH: 0f);
 
-            valTxt = MaterialLayout.CreateText(wrap, "-", 21f, valColor, FontWeight.Heavy, allowOverflow: true);
-            MaterialLayout.SetLayout(valTxt, height: MaterialLayout.SafeLineHeight(21f), flexW: 0f, flexH: 0f);
+            valTxt = MaterialLayout.CreateText(wrap, "-", 20f, valColor, FontWeight.Heavy, allowOverflow: true);
+            MaterialLayout.SetLayout(valTxt, height: MaterialLayout.SafeLineHeight(20f), flexW: 0f, flexH: 0f);
         }
 
         private void MountShowroomStage(RectTransform stageRoot)
         {
-            // Top bar inside showroom
             var top = MaterialLayout.CreateChild(stageRoot, "ShowroomTop");
             MaterialLayout.SetLayout(top, height: 32f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(top, spacing: 12f, align: TextAnchor.MiddleLeft);
@@ -206,13 +258,13 @@ namespace YARG.Tour.UI
             var comboWrap = MaterialLayout.CreatePanel(top, "ComboPill", MaterialTokens.BgWell, radius: 14);
             MaterialLayout.SetLayout(comboWrap, height: 30f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(comboWrap, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
-            _comboPillTxt = MaterialLayout.CreateText(comboWrap, string.Empty, 13.5f, MaterialTokens.TextSecondary, FontWeight.SemiBold, TextAlignmentOptions.Center, allowOverflow: true);
+            _comboPillTxt = MaterialLayout.CreateText(comboWrap, string.Empty, 13f, MaterialTokens.TextSecondary, FontWeight.SemiBold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(_comboPillTxt, height: 20f, flexW: 0f, flexH: 0f);
 
-            // Live Visual Preview Stage (254px dark spotlight box, centered natural-aspect previews)
+            // Live Visual Preview Stage (254px dark spotlight box)
             _visualStageHost = MaterialLayout.CreatePanel(stageRoot, "LiveVisualStage", MaterialTokens.Hex("#070C1B"), radius: 18);
             MaterialLayout.SetLayout(_visualStageHost, height: 254f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(_visualStageHost, spacing: 10f, padding: new RectOffset(28, 28, 16, 16), align: TextAnchor.MiddleCenter, expandWidth: false, expandHeight: false);
+            MaterialLayout.AddVLayout(_visualStageHost, spacing: 10f, padding: new RectOffset(24, 24, 14, 14), align: TextAnchor.MiddleCenter, expandWidth: false, expandHeight: false);
 
             MaterialLayout.CreateSpacer(stageRoot, flexH: true);
 
@@ -222,14 +274,14 @@ namespace YARG.Tour.UI
             MaterialLayout.AddHLayout(bottomRow, spacing: 22f, align: TextAnchor.LowerLeft, expandWidth: false, expandHeight: false);
 
             var leftMeta = MaterialLayout.CreateChild(bottomRow, "LeftMeta");
-            MaterialLayout.SetLayout(leftMeta, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(leftMeta, width: 0f, flexW: 1f, flexH: 0f, minW: 0f);
             MaterialLayout.AddVLayout(leftMeta, spacing: 8f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
             _heroNameTxt = MaterialLayout.CreateText(leftMeta, string.Empty, 32f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true);
             _heroNameTxt.characterSpacing = 0.8f;
             MaterialLayout.SetLayout(_heroNameTxt, height: MaterialLayout.SafeLineHeight(32f), flexW: 1f, flexH: 0f);
 
-            _heroDescTxt = MaterialLayout.CreateText(leftMeta, string.Empty, 15.5f, MaterialTokens.TextSecondary, FontWeight.Regular, wrap: true);
+            _heroDescTxt = MaterialLayout.CreateText(leftMeta, string.Empty, 15f, MaterialTokens.TextSecondary, FontWeight.Regular, wrap: true);
             MaterialLayout.SetLayout(_heroDescTxt, flexW: 1f, flexH: 0f, minH: 40f);
 
             _finishChipsHost = MaterialLayout.CreateChild(leftMeta, "FinishChips");
@@ -240,10 +292,10 @@ namespace YARG.Tour.UI
             MaterialLayout.SetLayout(buyCol, flexW: 0f, flexH: 0f);
             MaterialLayout.AddVLayout(buyCol, spacing: 9f, align: TextAnchor.LowerRight, expandWidth: false, expandHeight: false);
 
-            _walletAfterTxt = MaterialLayout.CreateText(buyCol, string.Empty, 14.5f, MaterialTokens.TextSecondary, FontWeight.SemiBold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            _walletAfterTxt = MaterialLayout.CreateText(buyCol, string.Empty, 14f, MaterialTokens.TextSecondary, FontWeight.SemiBold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
             MaterialLayout.SetLayout(_walletAfterTxt, height: 20f, flexW: 0f, flexH: 0f);
 
-            _buyCta = new FretActionButton(height: 56f, fontSize: 24f, padX: 26, minWidth: 250f);
+            _buyCta = new FretActionButton(height: 56f, fontSize: 21f, padX: 22, minWidth: 250f);
             _buyCta.Mount(buyCol);
         }
 
@@ -261,8 +313,23 @@ namespace YARG.Tour.UI
             int bandEra = band?.CurrentEra ?? 1;
             var eraInfo = SplitCareerCalculator.GetEraForFans(band?.TotalFans ?? 0L);
             string dot = MaterialTokens.MidDot();
+            string star = MaterialTokens.StarGlyph();
 
-            // 1. Top Bar Shopper Switcher + Stats
+            var ownedIds = shopper != null
+                ? AccountContainer.GetOwnedUnlockItemIds(shopper.Id)
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            ResolveBandTourContext(band, out var activeTour, out var completedTourIds, out string? activeTourTag, out var completedTourTags);
+            var activeExclusives = TourSessionManager.ShopCatalog.GetActiveTourExclusiveItems(
+                band, completedTourIds, activeTourTag, completedTourTags);
+
+            // If ActiveTour tab has 0 items and user didn't explicitly pick it, default cleanly to 3D Guitars & Bass
+            if (string.Equals(_activeCategory, "ActiveTour", StringComparison.OrdinalIgnoreCase) && activeExclusives.Count == 0 && activeTour == null)
+            {
+                _activeCategory = "Guitars";
+            }
+
+            // 1. Top Bar Shopper Switcher + Active Tour Context Pill + Wallet Stats
             _shopperStripHost.DestroyChildren();
             foreach (var entry in seats.Take(4))
             {
@@ -275,15 +342,12 @@ namespace YARG.Tour.UI
                     borderColor: active ? MaterialTokens.Cyan : null,
                     borderThickness: active ? 2 : 0,
                     raycastTarget: true);
-                MaterialLayout.SetLayout(tab, height: 26f, flexW: 0f, flexH: 0f);
-                MaterialLayout.AddHLayout(tab, spacing: 5f, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
+                MaterialLayout.SetLayout(tab, height: 24f, flexW: 0f, flexH: 0f);
+                MaterialLayout.AddHLayout(tab, spacing: 5f, padding: new RectOffset(9, 9, 0, 0), align: TextAnchor.MiddleCenter);
 
-                if (active)
-                {
-                    MaterialLayout.CreateStatusDot(tab, MaterialTokens.Cyan, size: 6f);
-                }
+                if (active) MaterialLayout.CreateStatusDot(tab, MaterialTokens.Cyan, size: 6f);
 
-                string label = active ? entry.Account.DisplayName : $"{entry.Account.DisplayName} (${entry.Account.CurrencyBalance:N0})";
+                string label = active ? entry.Account.DisplayName : entry.Account.DisplayName;
                 var txt = MaterialLayout.CreateText(tab, label, 13f, active ? Color.white : MaterialTokens.TextSecondary, active ? FontWeight.Bold : FontWeight.Medium, TextAlignmentOptions.Center, allowOverflow: true);
                 MaterialLayout.SetLayout(txt, height: 18f, flexW: 0f, flexH: 0f);
 
@@ -295,47 +359,58 @@ namespace YARG.Tour.UI
                 });
             }
 
+            if (activeTour != null)
+            {
+                _activeTourPill.gameObject.SetActive(true);
+                string shortTour = activeTour.Name.Length > 26 ? activeTour.Name.Substring(0, 24) + "..." : activeTour.Name;
+                _activeTourPillTxt.text = $"{star} ON TOUR: {shortTour} ({activeExclusives.Count} EXCLUSIVES)";
+            }
+            else
+            {
+                _activeTourPill.gameObject.SetActive(false);
+            }
+
             _walletValTxt.text = $"${shopper?.CurrencyBalance ?? 0L:N0}";
             _forgeValTxt.text = $"{shopper?.ForgeTokens ?? 0} FT";
             _eraValTxt.text = $"{bandEra} {dot} {ShortTransport(eraInfo.TransportName)}";
 
-            // 2. Category Pill Rail ([BLUE])
-            string star = MaterialTokens.StarGlyph();
-            var catPills = new List<PivotPillItem>(Categories.Length);
-            foreach (var c in Categories)
+            // 2. [BLUE] Contextual Filter Rail (05B)
+            int ownedShopCount = TourSessionManager.ShopCatalog.Items.Count(i => ownedIds.Contains(i.Id));
+            var pills = new List<PivotPillItem>(FilterTabs.Length);
+            foreach (var tab in FilterTabs)
             {
-                string lbl = c.IsForge ? $"{star} {c.Label} ({shopper?.ForgeTokens ?? 0} FT)" : c.Label;
-                catPills.Add(new PivotPillItem(c.Id, lbl, null, c.IsForge ? MaterialTokens.Gold : null));
+                string lbl = tab.Id switch
+                {
+                    "ActiveTour" => $"{star} Active Tour Exclusives ({activeExclusives.Count})",
+                    "Owned" => $"Owned Locker ({ownedShopCount})",
+                    _ => tab.Label,
+                };
+                Color? accentDot = tab.IsTourHighlight && activeExclusives.Count > 0 ? MaterialTokens.Gold : null;
+                pills.Add(new PivotPillItem(tab.Id, lbl, null, accentDot));
             }
             _categoryRail.Bind(new PivotPillRailProps
             {
-                Items = catPills,
+                Items = pills,
                 ActiveId = _activeCategory,
                 ShowBlueFretIndicator = true,
-                RightHintText = "[BLUE] / LEFT·RIGHT TO SWITCH TYPE",
+                RightHintText = "ONLY RELEVANT & UNLOCKED GEAR SHOWN",
             });
 
-            // 3. Populate Left 1D Strum Spine for active category
-            BuildEntriesForActiveCategory(dot);
+            // 3. Populate Left 1D Strum Spine (ZERO unrelated tour clutter, ZERO fake placeholders!)
+            BuildEntriesForActiveCategory(band, activeTour, completedTourIds, ownedIds, activeTourTag, completedTourTags, activeExclusives, dot);
+
             var rows = new List<SpineRowProps>(_visibleEntries.Count);
             foreach (var entry in _visibleEntries)
             {
-                bool owned = entry.LiveItem != null && shopper != null &&
-                    AccountContainer.OwnsUnlock(shopper.Id, entry.LiveItem.Category, entry.LiveItem.Id);
-                bool equipped = owned && entry.LiveItem != null && shopper != null && IsItemEquipped(shopper, entry.LiveItem);
-                bool eraLocked = bandEra < entry.RequiredEra;
+                var item = entry.LiveItem;
+                bool owned = shopper != null && AccountContainer.OwnsUnlock(shopper.Id, item.Category, item.Id);
+                bool equipped = owned && shopper != null && IsItemEquipped(shopper, item);
 
                 string cueText;
                 Color cueCol;
                 Color cueBg;
 
-                if (entry.IsMilestone6Preview)
-                {
-                    cueText = entry.ForgeTokenCost > 0 ? $"{entry.ForgeTokenCost} FT" : "M6 SOON";
-                    cueCol = MaterialTokens.Gold;
-                    cueBg = MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.16f);
-                }
-                else if (equipped)
+                if (equipped)
                 {
                     cueText = "EQUIPPED";
                     cueCol = MaterialTokens.EmeraldBright;
@@ -347,27 +422,25 @@ namespace YARG.Tour.UI
                     cueCol = MaterialTokens.Hex("#CBD5E1");
                     cueBg = new Color(1f, 1f, 1f, 0.09f);
                 }
-                else if (eraLocked)
+                else if (item.UnlockScope != ShopUnlockScope.Core)
                 {
-                    cueText = $"ERA {entry.RequiredEra}";
+                    cueText = $"${item.Price:N0}";
                     cueCol = MaterialTokens.Gold;
-                    cueBg = MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.16f);
+                    cueBg = MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.18f);
                 }
                 else
                 {
-                    cueText = $"${entry.Price:N0}";
+                    cueText = $"${item.Price:N0}";
                     cueCol = MaterialTokens.CyanDarkText;
                     cueBg = MaterialTokens.Cyan;
                 }
 
-                string embText = entry.IsMilestone6Preview ? star : entry.LiveItem?.Category switch
+                string embText = item.Category switch
                 {
                     "Highway" => "HW",
                     "ColorProfile" => "GM",
-                    "Badge" => "BG",
-                    "Guitar" => "3D",
-                    "Bass" => "3D",
-                    "Vocals" => "3D",
+                    "Badge" => star,
+                    "Guitar" or "Bass" or "Vocals" => "3D",
                     _ => "FS",
                 };
 
@@ -382,6 +455,26 @@ namespace YARG.Tour.UI
                     RightCueText = cueText,
                     RightCueColor = cueCol,
                     RightCueBg = cueBg,
+                });
+            }
+
+            if (rows.Count == 0)
+            {
+                string emptyTitle = _activeCategory == "ActiveTour"
+                    ? "No Active Tour Exclusives Yet"
+                    : _activeCategory == "Owned"
+                        ? "Owned Locker is Empty"
+                        : "No Unlocked Gear in Category";
+                string emptySub = _activeCategory == "ActiveTour"
+                    ? "Commit to a Classic, Grunge, Pop, or Cover Tour in Tour Catalog to unlock exclusives!"
+                    : "Press [BLUE] to switch categories or earn more Band Fans for higher Era gear.";
+                rows.Add(new SpineRowProps
+                {
+                    Id = "empty",
+                    Title = emptyTitle,
+                    Subtitle = emptySub,
+                    RightCueText = "0 ITEMS",
+                    RightCueColor = MaterialTokens.TextMuted,
                 });
             }
 
@@ -400,155 +493,125 @@ namespace YARG.Tour.UI
             BindFooter();
         }
 
-        private void BuildEntriesForActiveCategory(string dot)
+        private void BuildEntriesForActiveCategory(
+            BandRecord? band,
+            TourDefinition? activeTour,
+            HashSet<string> completedTourIds,
+            HashSet<string> ownedIds,
+            string? activeTourTag,
+            HashSet<string> completedTourTags,
+            List<ShopItemDefinition> activeExclusives,
+            string dot)
         {
             _visibleEntries.Clear();
 
-            var band = CouchSessionService.GetActiveBand();
-            var shopper = CouchSessionService.GetActiveAccount();
-            var ownedIds = shopper != null
-                ? AccountContainer.GetOwnedUnlockItemIds(shopper.Id)
-                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            ResolveBandTourContext(band, out var completedTourIds, out string? activeTourTag, out var completedTourTags);
-
-            if (_activeCategory is "Highway" or "ColorProfile" or "Badge")
+            List<ShopItemDefinition> source;
+            if (_activeCategory == "ActiveTour")
             {
-                var liveItems = TourSessionManager.ShopCatalog.GetVisibleItemsForBand(
-                    band,
-                    completedTourIds,
-                    ownedIds,
-                    activeTourTag,
-                    completedTourTags,
-                    categoryFilter: _activeCategory);
-
-                foreach (var item in liveItems)
-                {
-                    Color swatch = item.Category switch
-                    {
-                        "Highway" => MaterialTokens.Hex(item.Highway?.StarPower ?? "#00D3FF"),
-                        "ColorProfile" => MaterialTokens.Hex(item.Gems?.Green ?? "#22C55E"),
-                        _ => MaterialTokens.Hex(item.BadgeColor ?? "#FACC15"),
-                    };
-
-                    string catDisplay = item.Category == "ColorProfile" ? "Fret Gems" : item.Category;
-                    string scopeTag = item.UnlockScope == ShopUnlockScope.CompletedTourOnly
-                        ? $"Tour Trophy {dot} "
-                        : item.UnlockScope == ShopUnlockScope.ActiveOrCompletedTour
-                            ? $"Tour Exclusive {dot} "
-                            : item.IsPrestige ? $"Prestige {dot} " : string.Empty;
-                    _visibleEntries.Add(new CatalogEntry
-                    {
-                        LiveItem = item,
-                        PreviewId = item.Id,
-                        Name = item.Name,
-                        Subtitle = $"{scopeTag}{catDisplay} {dot} Era {item.RequiredEra}",
-                        Description = item.Description,
-                        CategoryTab = _activeCategory,
-                        RequiredEra = item.RequiredEra,
-                        Price = item.Price,
-                        SwatchPrimary = swatch,
-                        IsMilestone6Preview = false,
-                    });
-                }
-                return;
+                source = activeExclusives;
             }
-
-            // Guitars & Bass tab: show ONLY real contextual 3D .yarginst items (no fake placeholders when live gear exists!)
-            if (_activeCategory == "Guitars")
+            else if (_activeCategory == "Owned")
             {
-                var liveGuitars = TourSessionManager.ShopCatalog.GetVisibleItemsForBand(
+                source = TourSessionManager.ShopCatalog.Items
+                    .Where(i => ownedIds.Contains(i.Id))
+                    .OrderBy(i => i.Category == "Guitar" || i.Category == "Bass" ? 0 : i.Category == "Highway" ? 1 : 2)
+                    .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+            else if (_activeCategory == "Guitars")
+            {
+                source = TourSessionManager.ShopCatalog.GetVisibleItemsForBand(
                         band, completedTourIds, ownedIds, activeTourTag, completedTourTags, categoryFilter: "Guitar")
                     .Concat(TourSessionManager.ShopCatalog.GetVisibleItemsForBand(
                         band, completedTourIds, ownedIds, activeTourTag, completedTourTags, categoryFilter: "Bass"))
+                    .Concat(TourSessionManager.ShopCatalog.GetVisibleItemsForBand(
+                        band, completedTourIds, ownedIds, activeTourTag, completedTourTags, categoryFilter: "Vocals"))
                     .OrderByDescending(i => i.UnlockScope != ShopUnlockScope.Core)
-                    .ThenBy(i => i.RequiredEra)
                     .ThenBy(i => i.Price)
                     .ToList();
-
-                foreach (var item in liveGuitars)
-                {
-                    string scopeTag = item.UnlockScope == ShopUnlockScope.CompletedTourOnly
-                        ? $"Tour Trophy {dot} "
-                        : item.UnlockScope == ShopUnlockScope.ActiveOrCompletedTour
-                            ? $"Tour Exclusive {dot} "
-                            : item.IsPrestige ? $"Prestige {dot} " : string.Empty;
-                    _visibleEntries.Add(new CatalogEntry
-                    {
-                        LiveItem = item,
-                        PreviewId = item.Id,
-                        Name = item.Name,
-                        Subtitle = $"{scopeTag}3D Stage {item.Category} {dot} Era {item.RequiredEra}",
-                        Description = item.Description,
-                        CategoryTab = _activeCategory,
-                        RequiredEra = item.RequiredEra,
-                        Price = item.Price,
-                        SwatchPrimary = MaterialTokens.Cyan,
-                        IsMilestone6Preview = false,
-                    });
-                }
-
-                if (liveGuitars.Count == 0)
-                {
-                    _visibleEntries.Add(MakePreview("m6_strat", "Unlock Tour Guitars", $"Complete Tours to Unlock 3D Gear", "Commit your band to a Tour or reach higher Eras to unlock contextual 3D stage guitars.", 1, 0, MaterialTokens.Amber));
-                }
-            }
-            else if (_activeCategory == "Drums")
-            {
-                _visibleEntries.Add(MakePreview("m6_kit_noir", "Stage Noir Acrylic Kit", $"4-Lane / Pro Drums {dot} Era 2", "Smoked obsidian shells with cyan rim LEDs reactive to overdrive activation.", 2, 0, MaterialTokens.Cyan));
-                _visibleEntries.Add(MakePreview("m6_kit_brass", "Arena Hammered Brass", $"Pro Drums {dot} Era 3", "Warm tungsten-lit brass cymbals and custom resonant kick head.", 3, 0, MaterialTokens.Gold));
-            }
-            else if (_activeCategory == "Mics")
-            {
-                var liveMics = TourSessionManager.ShopCatalog.GetVisibleItemsForBand(
-                    band, completedTourIds, ownedIds, activeTourTag, completedTourTags, categoryFilter: "Vocals");
-                foreach (var item in liveMics)
-                {
-                    _visibleEntries.Add(new CatalogEntry
-                    {
-                        LiveItem = item,
-                        PreviewId = item.Id,
-                        Name = item.Name,
-                        Subtitle = $"3D Stage Mic {dot} Era {item.RequiredEra}",
-                        Description = item.Description,
-                        CategoryTab = _activeCategory,
-                        RequiredEra = item.RequiredEra,
-                        Price = item.Price,
-                        SwatchPrimary = MaterialTokens.Sky,
-                        IsMilestone6Preview = false,
-                    });
-                }
-
-                if (liveMics.Count == 0)
-                {
-                    _visibleEntries.Add(MakePreview("m6_mic_chrome", "Vintage Ribbon Chrome", $"Vocals & Harmony {dot} Era 1", "Classic brushed aluminum broadcast vocal mic with stage-noir stand.", 1, 0, MaterialTokens.Sky));
-                }
             }
             else
             {
-                _visibleEntries.Add(MakePreview("m6_ai_axe", "AI-Forged Signature Axe", $"1-of-1 Gig Custom {dot} Milestone 6", "Spend 1 Forge Token earned from Classic Headliners & Wagers to forge a 1-of-1 Gemini-generated signature guitar finish.", 1, 1, MaterialTokens.Gold));
-                _visibleEntries.Add(MakePreview("m6_ai_highway", "AI-Forged Custom Highway", $"1-of-1 Runway Art {dot} Milestone 6", "Generate a custom Stage Noir highway artwork inspired by your Band's name and Era transport.", 2, 1, MaterialTokens.Cyan));
+                source = TourSessionManager.ShopCatalog.GetVisibleItemsForBand(
+                    band, completedTourIds, ownedIds, activeTourTag, completedTourTags, categoryFilter: _activeCategory);
+            }
+
+            foreach (var item in source)
+            {
+                Color swatch = item.Category switch
+                {
+                    "Highway" => MaterialTokens.Hex(item.Highway?.StarPower ?? "#00D3FF"),
+                    "ColorProfile" => MaterialTokens.Hex(item.Gems?.Green ?? "#22C55E"),
+                    "Guitar" or "Bass" or "Vocals" => item.IsPrestige ? MaterialTokens.Gold : MaterialTokens.Cyan,
+                    _ => MaterialTokens.Hex(item.BadgeColor ?? "#FACC15"),
+                };
+
+                string catDisplay = item.Category switch
+                {
+                    "ColorProfile" => "Fret Gems",
+                    "Guitar" or "Bass" => $"3D .yarginst {item.Category}",
+                    "Vocals" => "3D Stage Mic",
+                    _ => item.Category,
+                };
+
+                bool isCompletedUnlock = item.UnlockScope != ShopUnlockScope.Core &&
+                    ((!string.IsNullOrWhiteSpace(item.RequiredTourId) && completedTourIds.Contains(item.RequiredTourId!)) ||
+                     (!string.IsNullOrWhiteSpace(item.RequiredTourTag) && completedTourTags.Contains(item.RequiredTourTag!)));
+
+                string scopeLabel;
+                Color scopeCol;
+                string tourTagNote;
+                if (item.UnlockScope == ShopUnlockScope.CompletedTourOnly)
+                {
+                    scopeLabel = "TOUR UNLOCKED";
+                    scopeCol = MaterialTokens.Cyan;
+                    tourTagNote = "Tour Trophy";
+                }
+                else if (item.UnlockScope == ShopUnlockScope.ActiveOrCompletedTour)
+                {
+                    scopeLabel = isCompletedUnlock ? "TOUR UNLOCKED" : "ON TOUR EXCLUSIVE";
+                    scopeCol = isCompletedUnlock ? MaterialTokens.Cyan : MaterialTokens.Gold;
+                    tourTagNote = isCompletedUnlock ? "Tour Unlocked" : (activeTour != null ? activeTour.Name : "On Tour Exclusive");
+                }
+                else
+                {
+                    scopeLabel = item.IsPrestige ? "PRESTIGE CORE" : $"CORE · ERA {item.RequiredEra}";
+                    scopeCol = item.IsPrestige ? MaterialTokens.Gold : MaterialTokens.Cyan;
+                    tourTagNote = $"Era {item.RequiredEra}";
+                }
+
+                _visibleEntries.Add(new CatalogEntry
+                {
+                    LiveItem = item,
+                    PreviewId = item.Id,
+                    Name = item.Name,
+                    Subtitle = $"{catDisplay} {dot} {tourTagNote}",
+                    Description = item.Description,
+                    ScopePill = scopeLabel,
+                    ScopePillColor = scopeCol,
+                    SwatchPrimary = swatch,
+                    RequiredEra = item.RequiredEra,
+                    Price = item.Price,
+                });
             }
         }
 
         private static void ResolveBandTourContext(
             BandRecord? band,
+            out TourDefinition? activeTour,
             out HashSet<string> completedTourIds,
             out string? activeTourTag,
             out HashSet<string> completedTourTags)
         {
+            activeTour = band != null ? AccountContainer.TryRestoreActiveTour(band) : null;
             completedTourIds = band != null
                 ? AccountContainer.GetBandCompletedTourIds(band.Id)
                 : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             completedTourTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             activeTourTag = null;
 
-            if (band == null)
-            {
-                return;
-            }
+            if (band == null) return;
 
-            var activeTour = AccountContainer.TryRestoreActiveTour(band);
             if (activeTour != null)
             {
                 activeTourTag = activeTour.UnlockShopTag;
@@ -559,9 +622,14 @@ namespace YARG.Tour.UI
             }
             else if (!string.IsNullOrWhiteSpace(band.ActiveTourId))
             {
-                if (band.ActiveTourId.StartsWith("artist_", StringComparison.OrdinalIgnoreCase)) activeTourTag = "artist_cover";
-                else if (band.ActiveTourId.StartsWith("genre_", StringComparison.OrdinalIgnoreCase)) activeTourTag = "genre_master";
-                else if (band.ActiveTourId.StartsWith("decade_", StringComparison.OrdinalIgnoreCase)) activeTourTag = band.ActiveTourId;
+                activeTour = TourSessionManager.GetOrRebuildTourIndex().GetTour(band.ActiveTourId);
+                activeTourTag = activeTour?.UnlockShopTag;
+                if (string.IsNullOrWhiteSpace(activeTourTag))
+                {
+                    if (band.ActiveTourId.StartsWith("artist_", StringComparison.OrdinalIgnoreCase)) activeTourTag = "artist_cover";
+                    else if (band.ActiveTourId.StartsWith("genre_", StringComparison.OrdinalIgnoreCase)) activeTourTag = "genre_master";
+                    else if (band.ActiveTourId.StartsWith("decade_", StringComparison.OrdinalIgnoreCase)) activeTourTag = band.ActiveTourId;
+                }
             }
 
             foreach (var cid in completedTourIds)
@@ -584,133 +652,97 @@ namespace YARG.Tour.UI
             }
         }
 
-        private static CatalogEntry MakePreview(string id, string name, string sub, string desc, int era, int ftCost, Color swatch) => new()
-        {
-            PreviewId = id,
-            Name = name,
-            Subtitle = sub,
-            Description = desc,
-            RequiredEra = era,
-            ForgeTokenCost = ftCost,
-            SwatchPrimary = swatch,
-            IsMilestone6Preview = true,
-        };
-
         private void BindShowroomStage()
         {
             var entry = FocusedEntry;
             var shopper = CouchSessionService.GetActiveAccount();
             var band = CouchSessionService.GetActiveBand();
-            int bandEra = band?.CurrentEra ?? 1;
             string dot = MaterialTokens.MidDot();
+            string star = MaterialTokens.StarGlyph();
 
             if (entry == null)
             {
+                _stageBadge.Bind(new BadgePillProps("CONTEXTUAL GEAR SHOP", MaterialTokens.BgElevated, MaterialTokens.TextSecondary));
+                _comboPillTxt.text = "Only relevant, active-tour & unlocked gear is shown";
+                _visualStageHost.DestroyChildren();
+                _heroNameTxt.text = _activeCategory == "ActiveTour" ? "START A TOUR FOR EXCLUSIVES" : "NO ITEMS HERE YET";
+                _heroDescTxt.text = "Commit to any Classic, Genre, Decade, or Cover Band Tour in the Tour Catalog to unlock exclusive 3D guitars, custom highways, and collector enamel badges.";
+                _finishChipsHost.DestroyChildren();
+                _walletAfterTxt.text = string.Empty;
+                _buyCta.Bind(new FretActionButtonProps("NEXT FILTER [BLUE]", FretButtonVariant.SecondaryTonal, MaterialTokens.Blue, () => CycleCategory(1)));
                 return;
             }
 
-            string stageType = entry.IsMilestone6Preview ? "MILESTONE 6 PREVIEW" : entry.LiveItem!.Category switch
-            {
-                "Highway" => $"SHOWROOM {dot} ERA {entry.RequiredEra} HIGHWAY",
-                "ColorProfile" => $"SHOWROOM {dot} ERA {entry.RequiredEra} FRET GEMS",
-                "Guitar" => $"SHOWROOM {dot} ERA {entry.RequiredEra} 3D GUITAR",
-                "Bass" => $"SHOWROOM {dot} ERA {entry.RequiredEra} 3D BASS",
-                "Vocals" => $"SHOWROOM {dot} ERA {entry.RequiredEra} 3D MIC",
-                _ => $"SHOWROOM {dot} ERA {entry.RequiredEra} BADGE",
-            };
-            _stageBadge.Bind(new BadgePillProps(
-                stageType,
-                MaterialTokens.WithAlpha(entry.SwatchPrimary, 0.16f),
-                entry.SwatchPrimary));
+            var item = entry.LiveItem;
+            bool owned = shopper != null && AccountContainer.OwnsUnlock(shopper.Id, item.Category, item.Id);
+            bool equipped = owned && shopper != null && IsItemEquipped(shopper, item);
+            long wallet = shopper?.CurrencyBalance ?? 0L;
 
-            _comboPillTxt.text = shopper != null
-                ? $"Shopper: <color=#00D3FF><b>{shopper.DisplayName}</b></color>  {dot}  Syncs to Linked Profiles"
-                : "Pure Cosmetic · Zero Gameplay Paywall";
+            string catUpper = item.Category switch
+            {
+                "Guitar" => "3D .YARGINST GUITAR",
+                "Bass" => "3D .YARGINST BASS",
+                "Highway" => "CUSTOM HIGHWAY",
+                "ColorProfile" => "FRET GEMS PALETTE",
+                _ => "ENAMEL FLEX BADGE",
+            };
+
+            string badgeText = equipped
+                ? $"OWNED {dot} EQUIPPED {dot} {catUpper}"
+                : item.UnlockScope != ShopUnlockScope.Core
+                    ? $"{star} {entry.ScopePill} {dot} {catUpper}"
+                    : $"SHOWROOM {dot} {entry.ScopePill} {dot} {catUpper}";
+            Color badgeCol = equipped ? MaterialTokens.EmeraldBright : entry.ScopePillColor;
+            _stageBadge.Bind(new BadgePillProps(badgeText, MaterialTokens.WithAlpha(badgeCol, 0.16f), badgeCol));
+
+            ResolveBandTourContext(band, out var activeTour, out _, out _, out _);
+            _comboPillTxt.text = item.UnlockScope != ShopUnlockScope.Core
+                ? (activeTour != null
+                    ? $"Active Tour: <color=#FACC15><b>{activeTour.Name}</b></color> {dot} Permanent once owned"
+                    : "Tour Exclusive Unlocked {dot} Permanent in your Locker".Replace("{dot}", dot))
+                : (shopper != null
+                    ? $"Shopper: <color=#00D3FF><b>{shopper.DisplayName}</b></color> {dot} Syncs to Linked Profiles"
+                    : "Pure Cosmetic · Zero Gameplay Paywall");
 
             RenderLiveVisualPreview(entry, shopper);
 
-            _heroNameTxt.text = entry.Name;
-            _heroDescTxt.text = entry.Description;
+            _heroNameTxt.text = item.Name;
+            _heroDescTxt.text = item.Description;
 
             _finishChipsHost.DestroyChildren();
-            AddFinishChip(_finishChipsHost, $"Era {entry.RequiredEra}+", MaterialTokens.Cyan);
-            if (entry.LiveItem != null && ShopCosmeticApplier.IsInstrumentCategory(entry.LiveItem.Category))
+            if (ShopCosmeticApplier.IsInstrumentCategory(item.Category))
             {
-                AddFinishChip(_finishChipsHost, "Live 3D .yarginst", MaterialTokens.Gold);
+                AddFinishChip(_finishChipsHost, "3D .yarginst", MaterialTokens.Cyan);
+                AddFinishChip(_finishChipsHost, "5-Fret + Real Guitar", MaterialTokens.EmeraldMint);
             }
-            else if (entry.LiveItem?.Highway != null && !string.IsNullOrWhiteSpace(entry.LiveItem.Highway.BackgroundTexture))
+            else if (item.Highway != null && !string.IsNullOrWhiteSpace(item.Highway.BackgroundTexture))
             {
-                AddFinishChip(_finishChipsHost, "Custom Texture Deck", MaterialTokens.Gold);
+                AddFinishChip(_finishChipsHost, "Custom 1024x2048 Texture", MaterialTokens.Gold);
             }
-            AddFinishChip(_finishChipsHost, "Pure Cosmetic", MaterialTokens.EmeraldMint);
+            AddFinishChip(_finishChipsHost, "Permanent", MaterialTokens.Gold);
             AddFinishChip(_finishChipsHost, shopper != null ? $"Syncs to {shopper.DisplayName}" : "Account-Wide", MaterialTokens.TextSecondary);
-
-            // Buy / Equip CTA State
-            if (entry.IsMilestone6Preview)
-            {
-                _walletAfterTxt.text = entry.ForgeTokenCost > 0
-                    ? $"Available Forge Tokens: <color=#FACC15><b>{shopper?.ForgeTokens ?? 0} FT</b></color>"
-                    : "3D Stage Showroom unlocks in Milestone 6";
-                _buyCta.Bind(new FretActionButtonProps(
-                    "MILESTONE 6 PREVIEW",
-                    FretButtonVariant.MutedLocked,
-                    null,
-                    HandlePrimaryAction));
-                return;
-            }
-
-            var item = entry.LiveItem!;
-            bool owned = shopper != null && AccountContainer.OwnsUnlock(shopper.Id, item.Category, item.Id);
-            bool equipped = owned && shopper != null && IsItemEquipped(shopper, item);
-            bool eraLocked = bandEra < item.RequiredEra;
-            long wallet = shopper?.CurrencyBalance ?? 0L;
 
             if (equipped)
             {
                 _walletAfterTxt.text = $"Currently equipped on <color=#4ADE80><b>{shopper?.DisplayName}</b></color>";
-                _buyCta.Bind(new FretActionButtonProps(
-                    "EQUIPPED",
-                    FretButtonVariant.SecondaryTonal,
-                    MaterialTokens.Emerald,
-                    HandlePrimaryAction));
+                _buyCta.Bind(new FretActionButtonProps("EQUIPPED", FretButtonVariant.SecondaryTonal, MaterialTokens.Emerald, HandlePrimaryAction));
             }
             else if (owned)
             {
                 _walletAfterTxt.text = $"Already owned {dot} Free instant equip";
-                _buyCta.Bind(new FretActionButtonProps(
-                    "EQUIP NOW",
-                    FretButtonVariant.PrimaryCyan,
-                    MaterialTokens.Emerald,
-                    HandlePrimaryAction));
-            }
-            else if (eraLocked)
-            {
-                _walletAfterTxt.text = $"Requires Band Era {item.RequiredEra} (Current: Era {bandEra})";
-                _buyCta.Bind(new FretActionButtonProps(
-                    $"LOCKED {dot} ERA {item.RequiredEra}",
-                    FretButtonVariant.MutedLocked,
-                    null,
-                    HandlePrimaryAction));
+                _buyCta.Bind(new FretActionButtonProps("EQUIP TO BAND", FretButtonVariant.PrimaryCyan, MaterialTokens.Emerald, HandlePrimaryAction));
             }
             else if (wallet < item.Price)
             {
                 long shortBy = item.Price - wallet;
                 _walletAfterTxt.text = $"Need <color=#FCA5A5><b>${shortBy:N0}</b></color> more (Wallet: ${wallet:N0})";
-                _buyCta.Bind(new FretActionButtonProps(
-                    $"NEED ${item.Price:N0}",
-                    FretButtonVariant.DangerCrimson,
-                    null,
-                    HandlePrimaryAction));
+                _buyCta.Bind(new FretActionButtonProps($"NEED ${item.Price:N0}", FretButtonVariant.DangerCrimson, null, HandlePrimaryAction));
             }
             else
             {
                 long after = wallet - item.Price;
                 _walletAfterTxt.text = $"{shopper?.DisplayName} After Purchase: <color=#22C55E><b>${after:N0}</b></color>";
-                _buyCta.Bind(new FretActionButtonProps(
-                    $"BUY & EQUIP {dot} ${item.Price:N0}",
-                    FretButtonVariant.PrimaryCyan,
-                    MaterialTokens.Emerald,
-                    HandlePrimaryAction));
+                _buyCta.Bind(new FretActionButtonProps($"BUY & EQUIP {dot} ${item.Price:N0}", FretButtonVariant.PrimaryCyan, MaterialTokens.Emerald, HandlePrimaryAction));
             }
         }
 
@@ -718,7 +750,6 @@ namespace YARG.Tour.UI
         {
             _visualStageHost.DestroyChildren();
 
-            // Subtle floor glow inside spotlight box
             var glow = MaterialLayout.CreateChild(_visualStageHost, "StageSpotGlow");
             glow.anchorMin = new Vector2(0.15f, 0.05f);
             glow.anchorMax = new Vector2(0.85f, 0.95f);
@@ -730,16 +761,55 @@ namespace YARG.Tour.UI
             gImg.color = MaterialTokens.WithAlpha(entry.SwatchPrimary, 0.24f);
             gImg.raycastTarget = false;
 
-            if (entry.LiveItem != null && string.Equals(entry.LiveItem.Category, "Highway", StringComparison.OrdinalIgnoreCase))
+            var item = entry.LiveItem;
+
+            // 1. 3D .yarginst Guitar / Bass / Mic Studio Hero Render (1600x900)
+            if (ShopCosmeticApplier.IsInstrumentCategory(item.Category))
             {
-                var pal = entry.LiveItem.Highway ?? new ShopHighwayPalette();
+                var heroTex = ShopArtCache.GetTexture(item.GetEffectivePreviewImage());
+                if (heroTex != null)
+                {
+                    float aspect = heroTex.height > 0 ? (float) heroTex.width / heroTex.height : 16f / 9f;
+                    float h = 220f;
+                    float w = Mathf.Min(560f, h * aspect);
+                    var frame = MaterialLayout.CreatePanel(_visualStageHost, "GuitarHeroFrame", MaterialTokens.Hex("#070B14"), radius: 16, borderColor: MaterialTokens.WithAlpha(entry.SwatchPrimary, 0.55f), borderThickness: 2);
+                    MaterialLayout.SetLayout(frame, width: w, height: h, flexW: 0f, flexH: 0f);
+                    frame.gameObject.AddComponent<RectMask2D>();
+
+                    var imgGo = MaterialLayout.CreateChild(frame, "GuitarHeroImg");
+                    imgGo.anchorMin = Vector2.zero;
+                    imgGo.anchorMax = Vector2.one;
+                    imgGo.offsetMin = new Vector2(2f, 2f);
+                    imgGo.offsetMax = new Vector2(-2f, -2f);
+                    var raw = imgGo.gameObject.AddComponent<RawImage>();
+                    raw.texture = heroTex;
+                    raw.raycastTarget = false;
+
+                    // Subtle top-right Live 3D tag inside frame
+                    var tagWrap = MaterialLayout.CreatePanel(frame, "Live3DTag", MaterialTokens.Hex("#050811", 0.80f), radius: 8);
+                    tagWrap.anchorMin = new Vector2(1f, 1f);
+                    tagWrap.anchorMax = new Vector2(1f, 1f);
+                    tagWrap.pivot = new Vector2(1f, 1f);
+                    tagWrap.anchoredPosition = new Vector2(-10f, -10f);
+                    tagWrap.sizeDelta = new Vector2(158f, 24f);
+                    MaterialLayout.AddHLayout(tagWrap, align: TextAnchor.MiddleCenter);
+                    var tagTxt = MaterialLayout.CreateText(tagWrap, "LIVE 3D .YARGINST", 11f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+                    MaterialLayout.SetLayout(tagTxt, height: 15f, flexW: 0f, flexH: 0f);
+                    return;
+                }
+            }
+
+            // 2. Highway Preview (Custom 1024x2048 Seamless Texture OR Color-Accurate Deck)
+            if (string.Equals(item.Category, "Highway", StringComparison.OrdinalIgnoreCase))
+            {
+                var pal = item.Highway ?? new ShopHighwayPalette();
                 Color c1 = MaterialTokens.Hex(pal.Base1);
                 Color c2 = MaterialTokens.Hex(pal.Base2);
                 Color pat = MaterialTokens.Hex(pal.Pattern);
                 Color sp = MaterialTokens.Hex(pal.StarPower);
                 Color g2 = MaterialTokens.Hex(pal.Groove2);
 
-                var customTex = ShopArtCache.GetTexture(entry.LiveItem.PreviewImage ?? pal.BackgroundTexture);
+                var customTex = ShopArtCache.GetTexture(item.GetEffectivePreviewImage() ?? pal.BackgroundTexture);
                 if (customTex != null)
                 {
                     var deckFrame = MaterialLayout.CreatePanel(_visualStageHost, "CustomHighwayDeck", c1, radius: 14, borderColor: sp, borderThickness: 3);
@@ -753,175 +823,125 @@ namespace YARG.Tour.UI
                     texGo.offsetMax = new Vector2(-3f, -3f);
                     var raw = texGo.gameObject.AddComponent<RawImage>();
                     raw.texture = customTex;
-                    // Crop middle section of tall 1:2 vertical texture cleanly without stretching
                     raw.uvRect = new Rect(0f, 0.24f, 1f, 0.44f);
                     raw.raycastTarget = false;
 
-                    // Overlay 5 crisp fret gems at bottom strikeline to show real note contrast!
                     var strikeRow = MaterialLayout.CreateChild(deckFrame, "StrikeGems");
                     strikeRow.anchorMin = new Vector2(0.08f, 0.08f);
                     strikeRow.anchorMax = new Vector2(0.92f, 0.24f);
                     strikeRow.offsetMin = Vector2.zero;
                     strikeRow.offsetMax = Vector2.zero;
-                    MaterialLayout.AddHLayout(strikeRow, spacing: 10f, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: false);
-                    Color[] laneFrets = { MaterialTokens.Emerald, MaterialTokens.Crimson, MaterialTokens.Gold, MaterialTokens.Blue, MaterialTokens.Amber };
-                    for (int lane = 0; lane < 5; lane++)
+                    MaterialLayout.AddHLayout(strikeRow, spacing: 8f, align: TextAnchor.MiddleCenter);
+                    Color[] gems = { MaterialTokens.Emerald, MaterialTokens.Crimson, MaterialTokens.Gold, MaterialTokens.Blue, MaterialTokens.Amber };
+                    foreach (var gc in gems)
                     {
-                        var gem = MaterialLayout.CreatePanel(strikeRow, $"Gem_{lane}", laneFrets[lane], radius: 11, borderColor: Color.white, borderThickness: 1);
-                        MaterialLayout.SetLayout(gem, height: 20f, flexW: 1f, flexH: 0f);
+                        var gem = MaterialLayout.CreatePanel(strikeRow, "G", gc, radius: 10, borderColor: Color.white, borderThickness: 2);
+                        MaterialLayout.SetLayout(gem, width: 28f, height: 22f, flexW: 0f, flexH: 0f);
                     }
                 }
                 else
                 {
                     var deck = MaterialLayout.CreatePanel(_visualStageHost, "HighwayDeck", c1, radius: 14, borderColor: sp, borderThickness: 3);
-                    MaterialLayout.SetLayout(deck, width: 340f, height: 182f, flexW: 0f, flexH: 0f);
-                    MaterialLayout.AddHLayout(deck, spacing: 14f, padding: new RectOffset(18, 18, 14, 14), align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
+                    MaterialLayout.SetLayout(deck, width: 220f, height: 174f, flexW: 0f, flexH: 0f);
+                    MaterialLayout.AddVLayout(deck, spacing: 0f, padding: new RectOffset(14, 14, 14, 14), align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: false);
 
-                    Color[] laneFrets = { MaterialTokens.Emerald, MaterialTokens.Crimson, MaterialTokens.Gold, MaterialTokens.Blue, MaterialTokens.Amber };
-                    for (int lane = 0; lane < 5; lane++)
+                    var lanes = MaterialLayout.CreateChild(deck, "Lanes");
+                    MaterialLayout.SetLayout(lanes, flexW: 1f, flexH: 1f);
+                    MaterialLayout.AddHLayout(lanes, spacing: 10f, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
+                    for (int i = 0; i < 5; i++)
                     {
-                        Color laneCol = lane % 2 == 0 ? MaterialTokens.WithAlpha(c2, 0.72f) : MaterialTokens.WithAlpha(pat, 0.52f);
-                        var strip = MaterialLayout.CreatePanel(deck, $"Lane_{lane}", laneCol, radius: 6);
-                        MaterialLayout.SetLayout(strip, flexW: 1f, flexH: 1f);
-                        MaterialLayout.AddVLayout(strip, spacing: 0f, padding: new RectOffset(6, 6, 12, 12), align: TextAnchor.LowerCenter, expandWidth: true, expandHeight: false);
-
-                        MaterialLayout.CreateSpacer(strip, flexH: true);
-                        var gem = MaterialLayout.CreatePanel(strip, "Gem", laneFrets[lane], radius: 12, borderColor: Color.white, borderThickness: 1);
-                        MaterialLayout.SetLayout(gem, height: 22f, flexW: 1f, flexH: 0f);
+                        var lane = MaterialLayout.CreatePanel(lanes, $"L{i}", i % 2 == 0 ? MaterialTokens.WithAlpha(c2, 0.70f) : MaterialTokens.WithAlpha(pat, 0.50f), radius: 5);
+                        MaterialLayout.SetLayout(lane, width: 20f, flexW: 1f, flexH: 1f);
                     }
                 }
 
-                // Star Power / Groove Swatch caption under deck
-                var swRow = MaterialLayout.CreateChild(_visualStageHost, "PaletteSwatches");
-                MaterialLayout.SetLayout(swRow, height: 24f, flexW: 0f, flexH: 0f);
-                MaterialLayout.AddHLayout(swRow, spacing: 12f, padding: new RectOffset(0, 0, 10, 0), align: TextAnchor.MiddleCenter);
-                AddMiniSwatch(swRow, customTex != null ? "Custom Art" : "Deck", customTex != null ? sp : c2);
-                AddMiniSwatch(swRow, "Groove", g2);
-                AddMiniSwatch(swRow, "Star Power", sp);
+                var swatches = MaterialLayout.CreateChild(_visualStageHost, "Swatches");
+                MaterialLayout.SetLayout(swatches, height: 22f, flexW: 0f, flexH: 0f);
+                MaterialLayout.AddHLayout(swatches, spacing: 18f, align: TextAnchor.MiddleCenter);
+                AddMiniSwatch(swatches, "Base", c1);
+                AddMiniSwatch(swatches, "Pattern", pat);
+                AddMiniSwatch(swatches, "Groove", g2);
+                AddMiniSwatch(swatches, "Star Power", sp);
                 return;
             }
 
-            if (entry.LiveItem != null && string.Equals(entry.LiveItem.Category, "ColorProfile", StringComparison.OrdinalIgnoreCase))
+            // 3. Fret Gems Palette Preview
+            if (string.Equals(item.Category, "ColorProfile", StringComparison.OrdinalIgnoreCase))
             {
-                var gems = entry.LiveItem.Gems ?? new ShopGemPalette();
-                var row = MaterialLayout.CreateChild(_visualStageHost, "GemsShowcase");
-                MaterialLayout.SetLayout(row, height: 100f, flexW: 0f, flexH: 0f);
-                MaterialLayout.AddHLayout(row, spacing: 20f, align: TextAnchor.MiddleCenter);
-
-                var cols = new (string Lbl, Color Col)[]
+                var gems = item.Gems ?? new ShopGemPalette();
+                var list = new (string L, Color C)[]
                 {
                     ("G", MaterialTokens.Hex(gems.Green)),
                     ("R", MaterialTokens.Hex(gems.Red)),
                     ("Y", MaterialTokens.Hex(gems.Yellow)),
                     ("B", MaterialTokens.Hex(gems.Blue)),
                     ("O", MaterialTokens.Hex(gems.Orange)),
+                    ("OPEN", MaterialTokens.Hex(gems.Open)),
+                    ("SP", MaterialTokens.Hex(gems.StarPower)),
                 };
-                foreach (var (lbl, col) in cols)
+
+                var row = MaterialLayout.CreateChild(_visualStageHost, "GemsRow");
+                MaterialLayout.SetLayout(row, height: 104f, flexW: 0f, flexH: 0f);
+                MaterialLayout.AddHLayout(row, spacing: 14f, align: TextAnchor.MiddleCenter);
+
+                foreach (var g in list)
                 {
-                    var gem = MaterialLayout.CreatePanel(row, $"Gem_{lbl}", col, radius: 34, borderColor: Color.white, borderThickness: 2);
-                    MaterialLayout.SetLayout(gem, width: 68f, height: 68f, flexW: 0f, flexH: 0f);
-                    MaterialLayout.AddHLayout(gem, align: TextAnchor.MiddleCenter);
-                    var t = MaterialLayout.CreateText(gem, lbl, 24f, MaterialTokens.CyanDarkText, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-                    MaterialLayout.SetLayout(t, height: 30f, flexW: 0f, flexH: 0f);
+                    var wrap = MaterialLayout.CreateChild(row, $"Gem_{g.L}");
+                    MaterialLayout.SetLayout(wrap, width: 66f, height: 96f, flexW: 0f, flexH: 0f);
+                    MaterialLayout.AddVLayout(wrap, spacing: 8f, align: TextAnchor.MiddleCenter, expandWidth: false, expandHeight: false);
+
+                    var orb = MaterialLayout.CreatePanel(wrap, "Orb", g.C, radius: 24, borderColor: MaterialTokens.WithAlpha(Color.white, 0.55f), borderThickness: 2);
+                    MaterialLayout.SetLayout(orb, width: 52f, height: 52f, flexW: 0f, flexH: 0f);
+
+                    var lbl = MaterialLayout.CreateText(wrap, g.L, 13f, MaterialTokens.TextSecondary, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+                    MaterialLayout.SetLayout(lbl, height: 18f, flexW: 0f, flexH: 0f);
                 }
-
-                var openBar = MaterialLayout.CreatePanel(_visualStageHost, "OpenNoteBar", MaterialTokens.Hex(gems.Open), radius: 9);
-                MaterialLayout.SetLayout(openBar, width: 416f, height: 18f, flexW: 0f, flexH: 0f);
-
-                var spRow = MaterialLayout.CreateChild(_visualStageHost, "SpCaption");
-                MaterialLayout.SetLayout(spRow, height: 28f, flexW: 0f, flexH: 0f);
-                MaterialLayout.AddHLayout(spRow, spacing: 10f, padding: new RectOffset(0, 0, 10, 0), align: TextAnchor.MiddleCenter);
-                AddMiniSwatch(spRow, "Open Note", MaterialTokens.Hex(gems.Open));
-                AddMiniSwatch(spRow, "Star Power Flash", MaterialTokens.Hex(gems.StarPower));
                 return;
             }
 
-            if (entry.LiveItem != null && string.Equals(entry.LiveItem.Category, "Badge", StringComparison.OrdinalIgnoreCase))
+            // 4. Enamel Flex Badge Preview (1024x1024 Cloisonne Pin + Live Player Nameplate)
+            Color bCol = MaterialTokens.Hex(item.BadgeColor ?? "#FACC15");
+            var badgeTex = ShopArtCache.GetTexture(item.BadgeIcon ?? item.GetEffectivePreviewImage());
+
+            var showcaseRow = MaterialLayout.CreateChild(_visualStageHost, "BadgeShowcaseRow");
+            MaterialLayout.SetLayout(showcaseRow, height: 150f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(showcaseRow, spacing: 22f, align: TextAnchor.MiddleCenter);
+
+            if (badgeTex != null)
             {
-                Color bCol = MaterialTokens.Hex(entry.LiveItem.BadgeColor ?? "#FACC15");
-                var badgeTex = ShopArtCache.GetTexture(entry.LiveItem.BadgeIcon ?? entry.LiveItem.PreviewImage);
-
-                var showcaseRow = MaterialLayout.CreateChild(_visualStageHost, "BadgeShowcaseRow");
-                MaterialLayout.SetLayout(showcaseRow, height: 156f, flexW: 0f, flexH: 0f);
-                MaterialLayout.AddHLayout(showcaseRow, spacing: 24f, align: TextAnchor.MiddleCenter);
-
-                if (badgeTex != null)
-                {
-                    var pinFrame = MaterialLayout.CreatePanel(showcaseRow, "EnamelPinFrame", MaterialTokens.Hex("#070B14"), radius: 18, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.55f), borderThickness: 2);
-                    MaterialLayout.SetLayout(pinFrame, width: 152f, height: 152f, flexW: 0f, flexH: 0f);
-                    pinFrame.gameObject.AddComponent<RectMask2D>();
-
-                    var pinGo = MaterialLayout.CreateChild(pinFrame, "EnamelPinImg");
-                    pinGo.anchorMin = Vector2.zero;
-                    pinGo.anchorMax = Vector2.one;
-                    pinGo.offsetMin = new Vector2(4f, 4f);
-                    pinGo.offsetMax = new Vector2(-4f, -4f);
-                    var pinRaw = pinGo.gameObject.AddComponent<RawImage>();
-                    pinRaw.texture = badgeTex;
-                    pinRaw.raycastTarget = false;
-                }
-
-                var plate = MaterialLayout.CreatePanel(showcaseRow, "HeroNameplate", MaterialTokens.BgTonal, radius: 18, borderColor: MaterialTokens.WithAlpha(bCol, 0.55f), borderThickness: 2);
-                MaterialLayout.SetLayout(plate, width: badgeTex != null ? 410f : 480f, height: 112f, flexW: 0f, flexH: 0f);
-                MaterialLayout.AddHLayout(plate, spacing: 18f, padding: new RectOffset(24, 24, 0, 0), align: TextAnchor.MiddleLeft);
-
-                var av = MaterialLayout.CreatePanel(plate, "Av", MaterialTokens.WithAlpha(bCol, 0.22f), radius: 14);
-                MaterialLayout.SetLayout(av, width: 64f, height: 64f, flexW: 0f, flexH: 0f);
-                MaterialLayout.AddHLayout(av, align: TextAnchor.MiddleCenter);
-                var avTxt = MaterialLayout.CreateText(av, MaterialTokens.BuildMonogram(shopper?.DisplayName), 28f, bCol, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-                MaterialLayout.SetLayout(avTxt, height: 34f, flexW: 0f, flexH: 0f);
-
-                var col = MaterialLayout.CreateChild(plate, "PlateCol");
-                MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f);
-                MaterialLayout.AddVLayout(col, spacing: 6f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
-
-                var nm = MaterialLayout.CreateText(col, shopper?.DisplayName ?? "PLAYER", 30f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true, allowOverflow: true);
-                MaterialLayout.SetLayout(nm, height: MaterialLayout.SafeLineHeight(30f), flexW: 1f, flexH: 0f);
-
-                var badgePill = new BadgePill(fontSize: 15f, padX: 14, padY: 5, radius: 8, weight: FontWeight.Heavy);
-                badgePill.Mount(col);
-                badgePill.Bind(new BadgePillProps($"[{entry.LiveItem.BadgeTag ?? entry.Name}]", MaterialTokens.WithAlpha(bCol, 0.20f), bCol));
-                return;
+                var pinFrame = MaterialLayout.CreatePanel(showcaseRow, "EnamelPinFrame", MaterialTokens.Hex("#070B14"), radius: 20, borderColor: MaterialTokens.WithAlpha(bCol, 0.60f), borderThickness: 2);
+                MaterialLayout.SetLayout(pinFrame, width: 146f, height: 146f, flexW: 0f, flexH: 0f);
+                pinFrame.gameObject.AddComponent<RectMask2D>();
+                var pinGo = MaterialLayout.CreateChild(pinFrame, "EnamelPinImg");
+                pinGo.anchorMin = Vector2.zero;
+                pinGo.anchorMax = Vector2.one;
+                pinGo.offsetMin = new Vector2(4f, 4f);
+                pinGo.offsetMax = new Vector2(-4f, -4f);
+                var pinRaw = pinGo.gameObject.AddComponent<RawImage>();
+                pinRaw.texture = badgeTex;
+                pinRaw.raycastTarget = false;
             }
 
-            if (entry.LiveItem != null && ShopCosmeticApplier.IsInstrumentCategory(entry.LiveItem.Category))
-            {
-                var heroTex = ShopArtCache.GetTexture(entry.LiveItem.GetEffectivePreviewImage());
-                if (heroTex != null)
-                {
-                    float aspect = heroTex.height > 0 ? (float) heroTex.width / heroTex.height : 4f / 3f;
-                    float h = 216f;
-                    float w = Mathf.Min(560f, h * aspect);
-                    var frame = MaterialLayout.CreatePanel(_visualStageHost, "GuitarHeroFrame", MaterialTokens.Hex("#070B14"), radius: 16, borderColor: MaterialTokens.WithAlpha(entry.SwatchPrimary, 0.50f), borderThickness: 2);
-                    MaterialLayout.SetLayout(frame, width: w, height: h, flexW: 0f, flexH: 0f);
-                    frame.gameObject.AddComponent<RectMask2D>();
+            var plate = MaterialLayout.CreatePanel(showcaseRow, "HeroNameplate", MaterialTokens.BgTonal, radius: 18, borderColor: MaterialTokens.WithAlpha(bCol, 0.55f), borderThickness: 2);
+            MaterialLayout.SetLayout(plate, width: badgeTex != null ? 410f : 480f, height: 112f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(plate, spacing: 18f, padding: new RectOffset(24, 24, 0, 0), align: TextAnchor.MiddleLeft);
 
-                    var imgGo = MaterialLayout.CreateChild(frame, "GuitarHeroImg");
-                    imgGo.anchorMin = Vector2.zero;
-                    imgGo.anchorMax = Vector2.one;
-                    imgGo.offsetMin = new Vector2(2f, 2f);
-                    imgGo.offsetMax = new Vector2(-2f, -2f);
-                    var raw = imgGo.gameObject.AddComponent<RawImage>();
-                    raw.texture = heroTex;
-                    raw.raycastTarget = false;
-                    return;
-                }
-            }
+            var av = MaterialLayout.CreatePanel(plate, "Av", MaterialTokens.WithAlpha(bCol, 0.22f), radius: 14);
+            MaterialLayout.SetLayout(av, width: 64f, height: 64f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(av, align: TextAnchor.MiddleCenter);
+            var avTxt = MaterialLayout.CreateText(av, MaterialTokens.BuildMonogram(shopper?.DisplayName), 28f, bCol, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(avTxt, height: 34f, flexW: 0f, flexH: 0f);
 
-            // Milestone 6 / 3D Hardware Preview Card
-            var card = MaterialLayout.CreatePanel(_visualStageHost, "M6Hero", MaterialTokens.WithAlpha(MaterialTokens.BgTonal, 0.85f), radius: 18, borderColor: MaterialTokens.WithAlpha(entry.SwatchPrimary, 0.45f), borderThickness: 2);
-            MaterialLayout.SetLayout(card, width: 520f, height: 156f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddVLayout(card, spacing: 8f, padding: new RectOffset(28, 28, 24, 24), align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: false);
+            var col = MaterialLayout.CreateChild(plate, "PlateCol");
+            MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(col, spacing: 6f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
 
-            var tag = MaterialLayout.CreateText(card, entry.ForgeTokenCost > 0 ? "MILESTONE 6 · GEMINI AI FORGE" : "STAGE NOIR 3D COSMETIC SLOT", 13.5f, entry.SwatchPrimary, FontWeight.Bold, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
-            tag.characterSpacing = 2.0f;
-            MaterialLayout.SetLayout(tag, height: 20f, flexW: 1f, flexH: 0f);
+            var nm = MaterialLayout.CreateText(col, shopper?.DisplayName ?? "PLAYER", 28f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true, allowOverflow: true);
+            MaterialLayout.SetLayout(nm, height: MaterialLayout.SafeLineHeight(28f), flexW: 1f, flexH: 0f);
 
-            var big = MaterialLayout.CreateText(card, entry.Name, 32f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true);
-            MaterialLayout.SetLayout(big, height: MaterialLayout.SafeLineHeight(32f), flexW: 1f, flexH: 0f);
-
-            var note = MaterialLayout.CreateText(card, "Highways, Fret Gems, and Badges are 100% live today — press [BLUE] to browse!", 14f, MaterialTokens.TextSecondary, FontWeight.Medium, TextAlignmentOptions.Center);
-            MaterialLayout.SetLayout(note, height: 20f, flexW: 1f, flexH: 0f);
+            var badgePill = new BadgePill(fontSize: 15f, padX: 14, padY: 5, radius: 8, weight: FontWeight.Heavy);
+            badgePill.Mount(col);
+            badgePill.Bind(new BadgePillProps($"[{item.BadgeTag ?? item.Name}]", MaterialTokens.WithAlpha(bCol, 0.20f), bCol));
         }
 
         private static void AddMiniSwatch(RectTransform parent, string label, Color color)
@@ -936,25 +956,25 @@ namespace YARG.Tour.UI
 
         private static void AddFinishChip(RectTransform parent, string label, Color color)
         {
-            var pill = new BadgePill(fontSize: 13f, padX: 10, padY: 4, radius: 7, weight: FontWeight.SemiBold);
+            var pill = new BadgePill(fontSize: 12.5f, padX: 10, padY: 4, radius: 7, weight: FontWeight.SemiBold);
             pill.Mount(parent);
             pill.Bind(new BadgePillProps(label, MaterialTokens.BgWell, color));
         }
 
         private void BindFooter()
         {
-            string dot = MaterialTokens.MidDot();
+            string backLabel = _openedFromActiveTour ? "Back to Active Tour" : "Back";
             _shell.Footer.Bind(new FretFooterProps
             {
                 Hints = new[]
                 {
                     new FretHintItem(MaterialTokens.Emerald, "Buy & Equip", OnFretGreen),
-                    new FretHintItem(MaterialTokens.Crimson, "Back", OnFretRed),
+                    new FretHintItem(MaterialTokens.Crimson, backLabel, OnFretRed),
                     new FretHintItem(MaterialTokens.Gold, "Switch Shopper", OnFretYellow),
-                    new FretHintItem(MaterialTokens.Blue, "Next Category", OnFretBlue),
+                    new FretHintItem(MaterialTokens.Blue, "Next Filter", OnFretBlue),
                     new FretHintItem(MaterialTokens.Amber, "Reset Defaults", OnFretOrange),
                 },
-                RightCaption = $"FRETSHIFT {dot} A YARG FORK",
+                RightCaption = "CONTEXTUAL GEAR SHOP · 05B",
             });
         }
 
@@ -995,10 +1015,10 @@ namespace YARG.Tour.UI
 
         private void CycleCategory(int delta)
         {
-            int idx = Array.FindIndex(Categories, c => string.Equals(c.Id, _activeCategory, StringComparison.OrdinalIgnoreCase));
+            int idx = Array.FindIndex(FilterTabs, c => string.Equals(c.Id, _activeCategory, StringComparison.OrdinalIgnoreCase));
             if (idx < 0) idx = 0;
-            int next = ((idx + delta) % Categories.Length + Categories.Length) % Categories.Length;
-            OnCategorySelected(Categories[next].Id);
+            int next = ((idx + delta) % FilterTabs.Length + FilterTabs.Length) % FilterTabs.Length;
+            OnCategorySelected(FilterTabs[next].Id);
         }
 
         private void HandlePrimaryAction()
@@ -1007,16 +1027,10 @@ namespace YARG.Tour.UI
             var shopper = CouchSessionService.GetActiveAccount();
             if (entry == null || shopper == null) return;
 
-            if (entry.IsMilestone6Preview || entry.LiveItem == null)
-            {
-                ToastManager.ToastInformation($"{entry.Name} arrives in Milestone 6. Switch to Highways, Fret Gems, or Badges to buy & equip now!");
-                return;
-            }
-
             var item = entry.LiveItem;
             var band = CouchSessionService.GetActiveBand();
             int bandEra = band?.CurrentEra ?? 1;
-            ResolveBandTourContext(band, out _, out string? activeTourTag, out var completedTourTags);
+            ResolveBandTourContext(band, out _, out _, out string? activeTourTag, out var completedTourTags);
 
             bool owned = AccountContainer.OwnsUnlock(shopper.Id, item.Category, item.Id);
             if (!owned)
@@ -1060,7 +1074,7 @@ namespace YARG.Tour.UI
                     return true;
                 }
 
-                foreach (var profile in YARG.Player.PlayerContainer.Profiles)
+                foreach (var profile in PlayerContainer.Profiles)
                 {
                     if (profile.IsBot) continue;
                     if (AccountContainer.GetActiveAccountId(profile.Id) != shopper.Id &&
@@ -1081,7 +1095,7 @@ namespace YARG.Tour.UI
             }
 
             Guid presetId = item.GetDeterministicPresetGuid();
-            foreach (var profile in YARG.Player.PlayerContainer.Profiles)
+            foreach (var profile in PlayerContainer.Profiles)
             {
                 if (profile.IsBot) continue;
                 if (AccountContainer.GetActiveAccountId(profile.Id) != shopper.Id &&

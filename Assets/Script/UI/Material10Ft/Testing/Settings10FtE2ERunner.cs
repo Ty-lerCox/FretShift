@@ -23,6 +23,8 @@ using YARG.Settings;
 using YARG.Settings.Customization;
 using YARG.Settings.Types;
 using YARG.Song;
+using YARG.Tour;
+using YARG.Tour.UI;
 using YARG.UI.Material10Ft.Settings;
 
 namespace YARG.UI.Material10Ft.Testing
@@ -194,6 +196,19 @@ namespace YARG.UI.Material10Ft.Testing
                 // SUITE 4: 1440x810 VISUAL QA PNG CAPTURES (run BEFORE synthetic Toast E2E so screenshots are unobstructed!)
                 // ================================================================================
                 await CaptureAllSettingsVisualsAsync(screen, outDir);
+
+                // Close Settings cleanly for Stage 2 clean visual captures BEFORE synthetic toasts fire
+                screen.CloseSettingsMenu();
+                await UniTask.NextFrame();
+
+                // ================================================================================
+                // SUITE 6: STAGE 2 TOUR & CONTEXTUAL SHOP (03C -> Search -> Commit -> 03D -> 05B)
+                // ================================================================================
+                await RunStage2TourAndShopFlowAsync(outDir);
+
+                // Re-open Settings cleanly for Suite 5 (mutation, persistence & synthetic Toast E2E)
+                SettingsMenu.Instance.gameObject.SetActive(true);
+                await UniTask.NextFrame();
 
                 // ================================================================================
                 // SUITE 5: EVERY-SETTING UI-TO-BACKEND APPLY + JSON PERSISTENCE + SPECIAL CRUD
@@ -649,6 +664,115 @@ namespace YARG.UI.Material10Ft.Testing
                     widget.BoundSetting.ValueAsObject = CloneSettingValue(original)!;
                 }
                 SettingsManager.SaveSettings();
+            }
+        }
+
+        private async UniTask RunStage2TourAndShopFlowAsync(string outDir)
+        {
+            var band = AccountContainer.GetActiveBand();
+            if (band == null)
+            {
+                band = AccountContainer.CreateBand("Midnight Static");
+                AccountContainer.SetActiveBand(band.Id);
+            }
+            else
+            {
+                AccountContainer.AbandonBandActiveTour(band.Id);
+            }
+
+            // Ensure account has plenty of wallet cash for showroom after-purchase display
+            var primaryAcc = AccountContainer.GetAllAccounts().FirstOrDefault() ?? AccountContainer.CreateAccount("Player");
+            if (primaryAcc.CurrencyBalance < 5000)
+            {
+                AccountContainer.RefundWagerBuyIn(primaryAcc.Id, new TourGigDefinition { Id = "qa_seed", Name = "QA Seed", IsWager = true, WagerBuyIn = 5000 });
+            }
+
+            // Wait briefly for any transient toast to clear
+            await UniTask.Delay(600);
+
+            // 1. Open 03C Tour Catalog Browser
+            var sw = Stopwatch.StartNew();
+            MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.TourHub);
+            await UniTask.WaitForEndOfFrame(this);
+            sw.Stop();
+            double open03cMs = sw.Elapsed.TotalMilliseconds;
+            await UniTask.Delay(120);
+            await CapturePngAsync(Path.Combine(outDir, "03c_tour_catalog.png"));
+
+            var hub = MenuManager.Instance.GetComponentInChildren<TourHubMenu>(true);
+            if (hub == null)
+            {
+                throw new InvalidOperationException("TourHubMenu was null during Stage 2 E2E!");
+            }
+
+            // 2. Live Search "grunge" inside 03C
+            sw.Restart();
+            hub.CaptureSetSearchQuery("grunge");
+            await UniTask.WaitForEndOfFrame(this);
+            sw.Stop();
+            double searchMs = sw.Elapsed.TotalMilliseconds;
+            await UniTask.Delay(120);
+            await CapturePngAsync(Path.Combine(outDir, "03c_tour_search.png"));
+
+            // 3. Commit to 90s Grunge & Alt-Rock Circuit -> instant switch to 03D Active Tour Commitment Hub!
+            sw.Restart();
+            hub.CaptureCommitFocusedTour();
+            await UniTask.WaitForEndOfFrame(this);
+            sw.Stop();
+            double commit03dMs = sw.Elapsed.TotalMilliseconds;
+            await UniTask.Delay(5200); // let Commit toast fully fade so 03D & 05B headers are 100% unobstructed
+            await CapturePngAsync(Path.Combine(outDir, "03d_active_tour_hub.png"));
+
+            // 4. Launch 05B Contextual Gear Shop directly from Active Tour Hub (lands on Active Tour Exclusives!)
+            sw.Restart();
+            GearShopMenu.RequestOpenFromActiveTour();
+            MenuManager.Instance.PushMenu(MenuManager.Menu.GearShop);
+            await UniTask.WaitForEndOfFrame(this);
+            sw.Stop();
+            double open05bMs = sw.Elapsed.TotalMilliseconds;
+            await UniTask.Delay(180);
+            await CapturePngAsync(Path.Combine(outDir, "05b_contextual_gear_shop.png"));
+
+            // 5. Back to Active Tour Hub (03D) -> verify ActiveTourId stays 100% intact!
+            sw.Restart();
+            MenuManager.Instance.PopMenu();
+            await UniTask.WaitForEndOfFrame(this);
+            sw.Stop();
+            double back03dMs = sw.Elapsed.TotalMilliseconds;
+
+            var bandAfter = AccountContainer.GetActiveBand();
+            if (bandAfter == null || string.IsNullOrWhiteSpace(bandAfter.ActiveTourId))
+            {
+                throw new InvalidOperationException("Band ActiveTourId was lost after navigating TourHub -> GearShop -> Back!");
+            }
+
+            _report.Benchmarks.Add(new TransitionBenchRow
+            {
+                Name = "Stage2: 03C Search -> Commit -> 03D -> 05B -> Back",
+                Kind = "Screen",
+                ColdMs = Math.Round(Math.Max(open03cMs, open05bMs), 2),
+                WarmAvgMs = Math.Round((searchMs + commit03dMs + back03dMs) / 3.0, 2),
+                WarmMaxMs = Math.Round(Math.Max(searchMs, Math.Max(commit03dMs, back03dMs)), 2),
+                ColdBudgetMs = 300.0,
+                WarmBudgetMs = 100.0,
+                Passed = Math.Max(open03cMs, open05bMs) <= 300.0 && Math.Max(searchMs, Math.Max(commit03dMs, back03dMs)) <= 100.0,
+            });
+
+            YargLogger.LogInfo($"[Stage2 E2E] 03C={open03cMs:0.0}ms search={searchMs:0.0}ms commit->03D={commit03dMs:0.0}ms 05B={open05bMs:0.0}ms back={back03dMs:0.0}ms activeTour={bandAfter.ActiveTourId}");
+        }
+
+        private async UniTask CapturePngAsync(string fullPath)
+        {
+            await UniTask.WaitForEndOfFrame(this);
+            var tex = ScreenCapture.CaptureScreenshotAsTexture();
+            try
+            {
+                File.WriteAllBytes(fullPath, tex.EncodeToPNG());
+                _report.CapturedPngs.Add(fullPath);
+            }
+            finally
+            {
+                Destroy(tex);
             }
         }
 

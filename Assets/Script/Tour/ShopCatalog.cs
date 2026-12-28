@@ -170,6 +170,103 @@ namespace YARG.Tour
                 .ToList();
         }
 
+        /// <summary>
+        /// Returns all tour-gated shop items (both <c>ActiveOrCompletedTour</c> and <c>CompletedTourOnly</c>)
+        /// associated with a specific <see cref="TourDefinition"/> via its <c>Id</c>, <c>UnlockShopTag</c>,
+        /// or <c>Tags</c>. Used by Screen 03C (Tour Catalog Unlocks Strip) and Screen 03D / 05B counters.
+        /// </summary>
+        public List<ShopItemDefinition> GetItemsForTour(TourDefinition? tour)
+        {
+            var matched = new List<ShopItemDefinition>();
+            if (tour == null)
+            {
+                return matched;
+            }
+
+            var tagSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(tour.UnlockShopTag))
+            {
+                tagSet.Add(tour.UnlockShopTag!.Trim());
+            }
+            if (tour.Tags != null)
+            {
+                for (int t = 0; t < tour.Tags.Count; t++)
+                {
+                    if (!string.IsNullOrWhiteSpace(tour.Tags[t]))
+                    {
+                        tagSet.Add(tour.Tags[t].Trim());
+                    }
+                }
+            }
+
+            for (int i = 0; i < _items.Count; i++)
+            {
+                var item = _items[i];
+                if (item.UnlockScope == ShopUnlockScope.Core)
+                {
+                    continue;
+                }
+
+                bool idMatch = !string.IsNullOrWhiteSpace(item.RequiredTourId) &&
+                    string.Equals(item.RequiredTourId!.Trim(), tour.Id, StringComparison.OrdinalIgnoreCase);
+                bool tagMatch = !string.IsNullOrWhiteSpace(item.RequiredTourTag) &&
+                    tagSet.Contains(item.RequiredTourTag!.Trim());
+
+                if (idMatch || tagMatch)
+                {
+                    matched.Add(item);
+                }
+            }
+
+            return matched
+                .OrderBy(i => i.UnlockScope == ShopUnlockScope.CompletedTourOnly ? 1 : 0)
+                .ThenBy(i => i.Category == "Guitar" || i.Category == "Bass" ? 0 : i.Category == "Highway" ? 1 : 2)
+                .ThenBy(i => i.Price)
+                .ToList();
+        }
+
+        /// <summary>
+        /// Returns items currently highlighted under the "Active Tour Exclusives" tab in Screen 05B
+        /// (items matching the band's active tour that are unlockable right now during the tour, plus
+        /// completed-tour unlocks if desired).
+        /// </summary>
+        public List<ShopItemDefinition> GetActiveTourExclusiveItems(
+            BandRecord? band,
+            HashSet<string>? completedTourIds,
+            string? activeTourTag,
+            HashSet<string>? completedTourTags)
+        {
+            var list = new List<ShopItemDefinition>();
+            if (band == null)
+            {
+                return list;
+            }
+
+            for (int i = 0; i < _items.Count; i++)
+            {
+                var item = _items[i];
+                if (item.UnlockScope == ShopUnlockScope.Core)
+                {
+                    continue;
+                }
+
+                bool activeMatch = item.UnlockScope == ShopUnlockScope.ActiveOrCompletedTour &&
+                    MatchesActiveTour(item, band.ActiveTourId, activeTourTag);
+                bool completedMatch = MatchesCompletedTours(item, completedTourIds, completedTourTags);
+
+                if (activeMatch || completedMatch)
+                {
+                    list.Add(item);
+                }
+            }
+
+            return list
+                .OrderByDescending(i => i.UnlockScope == ShopUnlockScope.ActiveOrCompletedTour && MatchesActiveTour(i, band.ActiveTourId, activeTourTag))
+                .ThenBy(i => i.Category == "Guitar" || i.Category == "Bass" ? 0 : i.Category == "Highway" ? 1 : 2)
+                .ThenBy(i => i.Price)
+                .ToList();
+        }
+
         private static bool MatchesActiveTour(ShopItemDefinition item, string? activeTourId, string? activeTourTag)
         {
             if (!string.IsNullOrWhiteSpace(item.RequiredTourId) && !string.IsNullOrWhiteSpace(activeTourId))
