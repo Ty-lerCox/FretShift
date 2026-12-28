@@ -35,6 +35,21 @@
 - **Persistent Player Accounts & Couch Co-op Bands:** Human player accounts (`accounts.db`) sit cleanly above hardware profiles (`profiles.json`) for 1-click couch co-op switching, dual-wielding (e.g., Real Guitar + Vocals on one account), personal Cash & Wallet Ledger, 41 Achievements, and equipable Flex Badges.
 - **Classic Band Tour, Split Career & Gear Shop:** Progress through 4 eras (**Garage → Club Van → Arena Bus → Stadium Jet**) across classic full-band and guitar tour campaigns, earning separate **Arena Tour** (plastic showmanship) and **Session Pro** (real-instrument virtuoso) career ranks under one Band roof—plus Promoter Wager Gigs and unlockable highway/gem/badge cosmetics.
 
+## 📸 In-Game Screenshots
+
+*Built natively in Unity with FretShift's 10-foot Material You dark-obsidian UI—designed for couch co-op, 5-fret controller navigation, and mouse/keyboard alike.*
+
+<p align="center">
+  <img alt="FretShift Main Menu Hub with Active Band Preview and Seated Couch Lineup" src="./Images/FretShift/Screen_MainMenuHub.webp" width="100%">
+  <br>
+  <em>Main Menu Hub — Active Band Era progress, quick jump into Band Tour or Quickplay, and 4-seat couch co-op lineup dock.</em>
+</p>
+
+| Band Tour Hub — 5 Classic Campaigns & 33 Gigs | Promoter Wager Circuit — High-Stakes Showcases |
+| :---: | :---: |
+| <img alt="FretShift Band Tour Hub showing classic RB and GH campaign gigs" src="./Images/FretShift/Screen_BandTourHub.webp" width="100%"> | <img alt="FretShift Promoter Wager Circuit with cash buy-in and gig modifiers" src="./Images/FretShift/Screen_WagerCircuit.webp" width="100%"> |
+| *Browse Rock Band & Guitar Hero tour campaigns, verify library readiness, swap setlists, and launch multi-song gigs.* | *Risk cash buy-ins against Rowdy Crowd, Label Scout & Fail-ON modifiers for huge Fan bursts and Forge Tokens.* |
+
 ## 🎨 Stage Noir Visual Identity
 
 FretShift pairs a minimalist geometric **Highway-`F`** vector identity with our unified **Stage Noir & Anodized Precision** art direction—built around deep stage obsidian (`#070B14`–`#161E2E`), electric cyan (`#00D3FF`), spotlight gold (`#FACC15`), and virtuoso emerald (`#22C55E`).
@@ -50,6 +65,7 @@ FretShift pairs a minimalist geometric **Highway-`F`** vector identity with our 
 ## 📑 Table of Contents
 
 - [✨ What Makes FretShift Distinct](#-what-makes-fretshift-distinct)
+- [📸 In-Game Screenshots](#-in-game-screenshots)
 - [🎨 Stage Noir Visual Identity](#-stage-noir-visual-identity)
 - [👉 Anti-Piracy Disclaimer](#-anti-piracy-disclaimer)
 - [🔨 Building from Source](#-building-from-source)
