@@ -13,8 +13,9 @@ namespace Editor.Build
 {
     public static class CommandLineBuild
     {
-        private const string DEFAULT_OUTPUT =
-            @"C:\Users\tycox\AppData\Local\YARC\YARG-RealGuitar-Custom\YARG.exe";
+        private static readonly string DEFAULT_OUTPUT = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "YARC", "YARG-RealGuitar-Custom", "YARG.exe");
 
         public static void BuildWindows64()
         {
