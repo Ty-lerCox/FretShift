@@ -499,10 +499,11 @@ namespace YARG.UI.Material10Ft
             float maxValue,
             float initialValue,
             Action<float>? onValueChanged = null,
-            float trackHeight = 16f)
+            float trackHeight = 16f,
+            float thumbHeight = 24f)
         {
             var host = CreateChild(parent, name);
-            SetLayout(host, height: Mathf.Max(32f, trackHeight + 16f), flexW: 1f, flexH: 0f);
+            SetLayout(host, height: Mathf.Max(26f, Mathf.Max(trackHeight + 12f, thumbHeight + 6f)), flexW: 1f, flexH: 0f);
 
             var bgImg = host.gameObject.AddComponent<Image>();
             bgImg.color = Color.clear;
@@ -540,7 +541,7 @@ namespace YARG.UI.Material10Ft
                 shadowOffsetY: -2f,
                 shadowAlpha: 0.45f,
                 raycastTarget: true);
-            handle.rectTransform.sizeDelta = new Vector2(8f, 30f);
+            handle.rectTransform.sizeDelta = new Vector2(8f, thumbHeight);
 
             var slider = host.gameObject.AddComponent<Slider>();
             slider.fillRect = fill.rectTransform;

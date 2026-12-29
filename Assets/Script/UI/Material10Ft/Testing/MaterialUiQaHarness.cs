@@ -16,7 +16,9 @@ using YARG.Core.Song;
 using YARG.Gameplay.HUD;
 using YARG.Menu;
 using YARG.Menu.MusicLibrary;
+using YARG.Menu.Overshell;
 using YARG.Menu.Persistent;
+using YARG.Menu.ProfileList;
 using YARG.Menu.Settings;
 using YARG.Online.UI;
 using YARG.Player;
@@ -154,8 +156,36 @@ namespace YARG.UI.Material10Ft.Testing
                     ?? SongContainer.Songs.FirstOrDefault();
 
                 // 1. V3-01 Main Menu Hub
+                ToastManager.Instance?.ClearAllActiveToastsImmediate();
                 MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.MainMenu);
                 await CaptureScreenAsync(Path.Combine(captureDir, "v3_01_main_menu.png"));
+
+                // 1b. V3-14A & V3-14B Overshell Stage Dock (over dimmed Main Menu)
+                if (MenuManager.Instance.Overshell != null)
+                {
+                    var dock = MenuManager.Instance.Overshell.StageDockOverlay;
+                    dock.QaSetSimulatedMode(1);
+                    MenuManager.Instance.Overshell.OpenStageDock();
+                    await UniTask.Delay(180);
+                    await CaptureScreenAsync(Path.Combine(captureDir, "v3_14a_overshell_join.png"));
+
+                    dock.QaSetSimulatedMode(2);
+                    await UniTask.Delay(180);
+                    await CaptureScreenAsync(Path.Combine(captureDir, "v3_14b_overshell_seat_drawer.png"));
+
+                    dock.QaSetSimulatedMode(0);
+                    MenuManager.Instance.Overshell.CloseStageDock();
+                }
+
+                // 1c. V3-15 Floating Stage Notifications & Pill Toast Showcase
+                if (ToastManager.Instance != null)
+                {
+                    var toastShowcaseGo = ToastManager.Instance.QaBuildAll5VariantsShowcase();
+                    await UniTask.Delay(280); // let 180ms slide+fade settle completely
+                    await CaptureScreenAsync(Path.Combine(captureDir, "v3_15_floating_notifications.png"));
+                    if (toastShowcaseGo != null) Destroy(toastShowcaseGo);
+                    ToastManager.Instance.ClearAllActiveToastsImmediate();
+                }
 
                 // 2. V3-01B Game Modes Hub
                 MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.GameModes);
@@ -183,7 +213,8 @@ namespace YARG.UI.Material10Ft.Testing
 
                     // 5. V3-03D Active Tour Commitment Hub + Inline Song Swapper
                     hub.CaptureCommitFocusedTour();
-                    await UniTask.Delay(6600); // wait for Commit toast to fade cleanly
+                    await UniTask.Delay(260);
+                    ToastManager.Instance?.ClearAllActiveToastsImmediate();
                     await CaptureScreenAsync(Path.Combine(captureDir, "v3_03d_active_tour_hub.png"));
 
                     hub.CaptureOpenSongPicker();
@@ -244,13 +275,30 @@ namespace YARG.UI.Material10Ft.Testing
                 await UniTask.Delay(250);
                 await CaptureScreenAsync(Path.Combine(captureDir, "v3_09_pre_song_lobby.png"));
 
-                // 12. V3-10 Profiles & Hardware Bindings
+                // 12. V3-10 Profiles Overview, V3-10B Profile Editor & V3-10C Input Bindings Remapper (zero legacy!)
+                ToastManager.Instance?.ClearAllActiveToastsImmediate();
                 MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.ProfileList);
+                await UniTask.Delay(160);
                 await CaptureScreenAsync(Path.Combine(captureDir, "v3_10_profiles_bindings.png"));
+
+                var profOverlay = MenuManager.Instance.GetComponentInChildren<ProfilesBindings10FtOverlay>(true);
+                if (profOverlay != null)
+                {
+                    profOverlay.QaOpenSubView(ProfilesBindings10FtOverlay.ProfileSubView.Editor);
+                    await UniTask.Delay(180);
+                    await CaptureScreenAsync(Path.Combine(captureDir, "v3_10b_profile_editor.png"));
+
+                    profOverlay.QaOpenSubView(ProfilesBindings10FtOverlay.ProfileSubView.Bindings, simulateListeningBlue: true);
+                    await UniTask.Delay(180);
+                    await CaptureScreenAsync(Path.Combine(captureDir, "v3_10c_bindings_remapper.png"));
+
+                    profOverlay.QaOpenSubView(ProfilesBindings10FtOverlay.ProfileSubView.Overview);
+                }
 
                 // 13. V3-11A..11G Unified 10-Foot Settings Suite + Global Search
                 if (SettingsMenu.Instance != null)
                 {
+                    ToastManager.Instance?.ClearAllActiveToastsImmediate();
                     MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.MainMenu);
                     SettingsMenu.Instance.gameObject.SetActive(true);
                     await UniTask.NextFrame();

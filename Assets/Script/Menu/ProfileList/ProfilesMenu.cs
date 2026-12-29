@@ -79,18 +79,12 @@ namespace YARG.Menu.ProfileList
 
         private readonly int _maxConnected = HighwayCameraRendering.MAX_MATRICES;
         private ProfilesBindings10FtOverlay _overlay10Ft;
-        private GameObject _return10FtFloatBtnGo;
+        private readonly List<GameObject> _hiddenLegacySiblings = new();
 
         public bool CanConnectProfile => PlayerContainer.Players.Count < _maxConnected;
 
         private void OnEnable()
         {
-            _headerTabs.TabChanged += OnTabChanged;
-            _currentTab = ProfileMenuTab.Profiles;
-            _headerTabs.SelectTabById(PROFILES_TAB);
-
-            RefreshProfileList();
-
             _controls = LayoutHelper.GetAllControlsForControllerFamily(CurrentBindingSetFilter);
 
             _ = Navigator.Instance.PushScheme(new NavigationScheme(new()
@@ -116,13 +110,14 @@ namespace YARG.Menu.ProfileList
             Navigator.Instance?.PopScheme();
 
             PlayerContainer.PlayerAdded -= OnPlayerAdded;
-            _headerTabs.TabChanged -= OnTabChanged;
+            if (_headerTabs != null)
+            {
+                _headerTabs.TabChanged -= OnTabChanged;
+            }
         }
 
         private void Show10FtOverlay()
         {
-            DestroyReturn10FtFloatButton();
-
             if (_overlay10Ft == null)
             {
                 var go = new GameObject("ProfilesBindings10FtOverlay", typeof(RectTransform));
@@ -135,58 +130,46 @@ namespace YARG.Menu.ProfileList
                 rt.offsetMax = Vector2.zero;
                 go.SetActive(false);
                 _overlay10Ft = go.AddComponent<ProfilesBindings10FtOverlay>();
-                _overlay10Ft.RequestOpenNativeEditor = EnterNativeProfilesEditor;
+                _overlay10Ft.RequestOpenNativeEditor = null; // Zero-legacy policy: V3-10B & V3-10C handle 100% of editing
             }
 
+            SuppressLegacySiblings();
             _overlay10Ft.gameObject.SetActive(true);
         }
 
-        private void EnterNativeProfilesEditor()
+        private void SuppressLegacySiblings()
         {
-            if (_overlay10Ft != null && _overlay10Ft.gameObject.activeSelf)
+            _hiddenLegacySiblings.Clear();
+            for (int i = 0; i < transform.childCount; i++)
             {
-                _overlay10Ft.gameObject.SetActive(false);
+                var child = transform.GetChild(i);
+                if (child != null && (_overlay10Ft == null || child != _overlay10Ft.transform) && child.gameObject.activeSelf)
+                {
+                    child.gameObject.SetActive(false);
+                    _hiddenLegacySiblings.Add(child.gameObject);
+                }
             }
-
-            RefreshProfileList();
-            ShowReturn10FtFloatButton();
         }
 
-        private void ShowReturn10FtFloatButton()
+        private void RestoreLegacySiblings()
         {
-            DestroyReturn10FtFloatButton();
-            _return10FtFloatBtnGo = new GameObject("ProfilesReturn10FtBtn", typeof(RectTransform));
-            _return10FtFloatBtnGo.layer = 5;
-            _return10FtFloatBtnGo.transform.SetParent(transform, false);
-            MaterialLayout.ConfigureOverlayCanvas(_return10FtFloatBtnGo, sortingOrder: 112);
-
-            var host = (RectTransform) _return10FtFloatBtnGo.transform;
-            var btn = new FretActionButton(height: 40f, fontSize: 15f, padX: 18);
-            btn.Mount(host);
-            btn.Root.anchorMin = new Vector2(1f, 1f);
-            btn.Root.anchorMax = new Vector2(1f, 1f);
-            btn.Root.pivot = new Vector2(1f, 1f);
-            btn.Root.sizeDelta = new Vector2(236f, 40f);
-            btn.Root.anchoredPosition = new Vector2(-24f, -18f);
-            btn.Bind(new FretActionButtonProps("10-FOOT OVERVIEW", FretButtonVariant.PrimaryCyan, MaterialTokens.Crimson, Show10FtOverlay));
-        }
-
-        private void DestroyReturn10FtFloatButton()
-        {
-            if (_return10FtFloatBtnGo != null)
+            foreach (var go in _hiddenLegacySiblings)
             {
-                Destroy(_return10FtFloatBtnGo);
-                _return10FtFloatBtnGo = null;
+                if (go != null)
+                {
+                    go.SetActive(true);
+                }
             }
+            _hiddenLegacySiblings.Clear();
         }
 
         private void Hide10FtOverlayAndReturnButton()
         {
-            DestroyReturn10FtFloatButton();
             if (_overlay10Ft != null && _overlay10Ft.gameObject.activeSelf)
             {
                 _overlay10Ft.gameObject.SetActive(false);
             }
+            RestoreLegacySiblings();
         }
 
         public void RefreshBindingSetList(ReusableBindingSet selected = null)

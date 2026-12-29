@@ -23,6 +23,7 @@ namespace YARG.UI.Material10Ft
         public bool ShowLeftStageScrim = false;
         public bool ShowBottomFadeScrim = false;
         public bool TransparentFooter = true;
+        public bool TransparentBackground = false;
     }
 
     /// <summary>
@@ -58,8 +59,10 @@ namespace YARG.UI.Material10Ft
         protected override void OnMount(RectTransform root)
         {
             _bgImage = root.gameObject.AddComponent<Image>();
-            _bgImage.color = _options.BackgroundColor ?? MaterialTokens.Surface;
-            _bgImage.raycastTarget = true;
+            _bgImage.color = _options.TransparentBackground
+                ? Color.clear
+                : (_options.BackgroundColor ?? MaterialTokens.Surface);
+            _bgImage.raycastTarget = !_options.TransparentBackground;
 
             // Optional 4K Photographic Concert / Venue / Studio Backdrop (strictly ignoreLayout = true)
             var backdropRt = MaterialLayout.CreateChild(root, "EditorialBackdrop");

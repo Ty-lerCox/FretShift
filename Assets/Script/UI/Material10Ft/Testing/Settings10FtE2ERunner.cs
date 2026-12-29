@@ -16,7 +16,9 @@ using YARG.Input;
 using YARG.Menu;
 using YARG.Menu.Filters;
 using YARG.Menu.MusicLibrary;
+using YARG.Menu.Overshell;
 using YARG.Menu.Persistent;
+using YARG.Menu.ProfileList;
 using YARG.Menu.Settings;
 using YARG.Player;
 using YARG.Settings;
@@ -80,6 +82,16 @@ namespace YARG.UI.Material10Ft.Testing
             public int PresetFamiliesCrudTotal;
             public bool IgnoredDeviceCrudPassed;
             public bool ToastHistoryPassed;
+
+            // Wave 3 Zero-Legacy Assertions
+            public bool Wave3AssertionsPassed;
+            public bool Wave3ToastCapPassed;
+            public bool Wave3ToastCoalescePassed;
+            public int Wave3ToastCapObserved;
+            public int Wave3ProfilesLegacyActiveCount = -1;
+            public bool Wave3ProfilesSubViewNavPassed;
+            public bool Wave3OvershellStageDockPassed;
+            public List<string> Wave3Failures = new();
 
             public List<TransitionBenchRow> Benchmarks = new();
             public double WorstColdScreenMs;
@@ -243,6 +255,11 @@ namespace YARG.UI.Material10Ft.Testing
                     await UniTask.NextFrame();
                 }
 
+                // ================================================================================
+                // SUITE 7 (ALWAYS ON, <200ms): WAVE 3 ZERO-LEGACY ASSERTIONS
+                // ================================================================================
+                await RunWave3ZeroLegacyAssertionsAsync();
+
                 bool benchPass = !includeSpaSweep || _report.Benchmarks.All(b => b.Passed);
                 bool matrixPass = !includeSettingsMatrix || (
                     _report.SettingsControlFailures.Count == 0 &&
@@ -256,6 +273,7 @@ namespace YARG.UI.Material10Ft.Testing
                     _report.ParityOrphans.Count == 0 &&
                     _report.UnexpectedKicks == 0 &&
                     _report.SearchQueriesPassed == _report.SearchQueriesTotal &&
+                    _report.Wave3AssertionsPassed &&
                     matrixPass &&
                     benchPass &&
                     _report.ExceptionsCaught == 0;
@@ -883,6 +901,7 @@ namespace YARG.UI.Material10Ft.Testing
                 ? $"- **Special CRUD Suites:** SongFolders={_report.SongFolderCrudPassed}, Presets={_report.PresetFamiliesCrudPassed}/{_report.PresetFamiliesCrudTotal}, IgnoredDevices={_report.IgnoredDeviceCrudPassed}, ToastHistory={_report.ToastHistoryPassed}"
                 : "- **Special CRUD Suites:** SKIPPED (opt-in via `--include-settings-matrix`)");
             sb.AppendLine($"- **Screenshots Captured:** {(_report.CapturedScreenshots ? _report.CapturedPngs.Count.ToString() : "SKIPPED (opt-in via `--capture-screenshots`)")}");
+            sb.AppendLine($"- **Wave 3 Zero-Legacy Assertions:** {(_report.Wave3AssertionsPassed ? "PASS" : "FAIL")} (ToastCap={_report.Wave3ToastCapPassed} [{_report.Wave3ToastCapObserved}/3 max], ToastCoalesce={_report.Wave3ToastCoalescePassed}, ProfilesLegacyActive={_report.Wave3ProfilesLegacyActiveCount}, ProfilesSubViews={_report.Wave3ProfilesSubViewNavPassed}, OvershellStageDock={_report.Wave3OvershellStageDockPassed})");
             sb.AppendLine($"- **Exceptions Caught:** {_report.ExceptionsCaught}");
             sb.AppendLine($"- **Worst Cold Screen Open:** {_report.WorstColdScreenMs:0.00} ms (budget <= 300 ms)");
             sb.AppendLine($"- **Worst Warm Screen Open:** {_report.WorstWarmScreenMs:0.00} ms (budget <= 100 ms)");
@@ -912,6 +931,11 @@ namespace YARG.UI.Material10Ft.Testing
                 sb.AppendLine("\n## Persistence Failures");
                 foreach (var f in _report.PersistenceFailures) sb.AppendLine($"- {f}");
             }
+            if (_report.Wave3Failures.Count > 0)
+            {
+                sb.AppendLine("\n## Wave 3 Zero-Legacy Failures");
+                foreach (var wf in _report.Wave3Failures) sb.AppendLine($"- {wf}");
+            }
             if (_report.ExceptionMessages.Count > 0)
             {
                 sb.AppendLine("\n## Exceptions");
@@ -919,6 +943,128 @@ namespace YARG.UI.Material10Ft.Testing
             }
 
             File.WriteAllText(Path.Combine(outDir, "e2e_report.md"), sb.ToString(), Encoding.UTF8);
+        }
+
+        private async UniTask RunWave3ZeroLegacyAssertionsAsync()
+        {
+            _report.Wave3Failures.Clear();
+
+            // 1. Floating Pill Toasts (V3-15): max-3 cap + burst coalescing
+            if (ToastManager.Instance != null)
+            {
+                ToastManager.Instance.ClearAllActiveToastsImmediate();
+                for (int i = 1; i <= 5; i++)
+                {
+                    ToastManager.ToastSuccess($"Wave3 Cap Test Distinct {i}");
+                }
+                ToastManager.Instance.QaFlushQueueImmediate();
+                _report.Wave3ToastCapObserved = ToastManager.Instance.ActivePillCount;
+                _report.Wave3ToastCapPassed = _report.Wave3ToastCapObserved <= 3 && _report.Wave3ToastCapObserved >= 1;
+                if (!_report.Wave3ToastCapPassed)
+                {
+                    _report.Wave3Failures.Add($"Expected ActivePillCount in [1,3] after 5 distinct toasts, got {_report.Wave3ToastCapObserved}");
+                }
+
+                ToastManager.Instance.ClearAllActiveToastsImmediate();
+                ToastManager.ToastInformation("Wave3 Duplicate Burst Check");
+                ToastManager.Instance.QaFlushQueueImmediate();
+                int beforeDup = ToastManager.Instance.ActivePillCount;
+                ToastManager.ToastInformation("Wave3 Duplicate Burst Check");
+                ToastManager.ToastInformation("Wave3 Duplicate Burst Check");
+                ToastManager.Instance.QaFlushQueueImmediate();
+                int afterDup = ToastManager.Instance.ActivePillCount;
+                _report.Wave3ToastCoalescePassed = beforeDup == 1 && afterDup == 1;
+                if (!_report.Wave3ToastCoalescePassed)
+                {
+                    _report.Wave3Failures.Add($"Expected duplicate toast burst to coalesce (1 -> 1), got {beforeDup} -> {afterDup}");
+                }
+
+                ToastManager.Instance.ClearAllActiveToastsImmediate();
+            }
+            else
+            {
+                _report.Wave3Failures.Add("ToastManager.Instance was null during Wave 3 checks");
+            }
+
+            // 2. Zero-Legacy Profiles (V3-10 / V3-10B / V3-10C)
+            MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.ProfileList);
+            await UniTask.NextFrame();
+            var profMenu = MenuManager.Instance.GetComponentInChildren<ProfilesMenu>(true);
+            var profOverlay = MenuManager.Instance.GetComponentInChildren<ProfilesBindings10FtOverlay>(true);
+            if (profMenu == null || profOverlay == null)
+            {
+                _report.Wave3Failures.Add("ProfilesMenu or ProfilesBindings10FtOverlay missing after opening ProfileList");
+            }
+            else
+            {
+                int legacyActive = 0;
+                for (int i = 0; i < profMenu.transform.childCount; i++)
+                {
+                    var child = profMenu.transform.GetChild(i);
+                    if (child != null && child != profOverlay.transform && child.gameObject.activeSelf)
+                    {
+                        legacyActive++;
+                    }
+                }
+                _report.Wave3ProfilesLegacyActiveCount = legacyActive;
+                if (legacyActive != 0)
+                {
+                    _report.Wave3Failures.Add($"Expected 0 active legacy siblings under ProfilesMenu, found {legacyActive}");
+                }
+
+                bool navOk = profOverlay.CurrentSubView == ProfilesBindings10FtOverlay.ProfileSubView.Overview;
+                profOverlay.QaOpenSubView(ProfilesBindings10FtOverlay.ProfileSubView.Editor);
+                await UniTask.NextFrame();
+                navOk &= profOverlay.CurrentSubView == ProfilesBindings10FtOverlay.ProfileSubView.Editor;
+                profOverlay.QaOpenSubView(ProfilesBindings10FtOverlay.ProfileSubView.Bindings, simulateListeningBlue: true);
+                await UniTask.NextFrame();
+                navOk &= profOverlay.CurrentSubView == ProfilesBindings10FtOverlay.ProfileSubView.Bindings;
+                profOverlay.QaOpenSubView(ProfilesBindings10FtOverlay.ProfileSubView.Editor);
+                await UniTask.NextFrame();
+                navOk &= profOverlay.CurrentSubView == ProfilesBindings10FtOverlay.ProfileSubView.Editor;
+                profOverlay.QaOpenSubView(ProfilesBindings10FtOverlay.ProfileSubView.Overview);
+                await UniTask.NextFrame();
+                navOk &= profOverlay.CurrentSubView == ProfilesBindings10FtOverlay.ProfileSubView.Overview;
+                _report.Wave3ProfilesSubViewNavPassed = navOk;
+                if (!navOk)
+                {
+                    _report.Wave3Failures.Add("ProfilesBindings10FtOverlay sub-view cycle Overview->Editor->Bindings->Editor->Overview failed");
+                }
+            }
+
+            // 3. Overshell Stage Dock (V3-14A / V3-14B): dormant on MainMenu, zero legacy bottom strip
+            MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.MainMenu);
+            await UniTask.NextFrame();
+            var overshell = MenuManager.Instance.Overshell;
+            if (overshell == null)
+            {
+                _report.Wave3Failures.Add("MenuManager.Instance.Overshell was null");
+            }
+            else
+            {
+                bool dormantOk = !overshell.IsStageDockOpen && !overshell.IsStripVisible;
+                overshell.OpenStageDock();
+                await UniTask.NextFrame();
+                bool openOk = overshell.IsStageDockOpen && !overshell.IsStripVisible;
+                overshell.CloseStageDock();
+                await UniTask.NextFrame();
+                bool closeOk = !overshell.IsStageDockOpen && !overshell.IsStripVisible;
+                _report.Wave3OvershellStageDockPassed = dormantOk && openOk && closeOk;
+                if (!_report.Wave3OvershellStageDockPassed)
+                {
+                    _report.Wave3Failures.Add($"Overshell Stage Dock state failed (dormant={dormantOk}, open={openOk}, close={closeOk})");
+                }
+            }
+
+            ToastManager.Instance?.ClearAllActiveToastsImmediate();
+            _report.Wave3AssertionsPassed =
+                _report.Wave3ToastCapPassed &&
+                _report.Wave3ToastCoalescePassed &&
+                _report.Wave3ProfilesLegacyActiveCount == 0 &&
+                _report.Wave3ProfilesSubViewNavPassed &&
+                _report.Wave3OvershellStageDockPassed;
+
+            YargLogger.LogInfo($"[Settings10FtE2E] Wave3 Zero-Legacy Assertions: {(_report.Wave3AssertionsPassed ? "PASS" : "FAIL")} (failures={_report.Wave3Failures.Count})");
         }
 
         private static object? CloneSettingValue(object? val)
