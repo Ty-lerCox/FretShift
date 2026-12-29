@@ -589,6 +589,7 @@ namespace YARG.UI.Material10Ft.Settings
                 nameof(SettingsManager.Settings.RemoveRemoteContent) => SettingsButtonSafety.DestructiveConfirm,
                 nameof(SettingsManager.Settings.ResetRealGuitarStringColors) or
                 nameof(SettingsManager.Settings.RescanRealGuitarInputs) => SettingsButtonSafety.MutatesSettings,
+                nameof(SettingsManager.Settings.OpenRealGuitarCapoLab) => SettingsButtonSafety.SafeImmediate,
                 _ => SettingsButtonSafety.SafeImmediate,
             };
         }
@@ -615,7 +616,8 @@ namespace YARG.UI.Material10Ft.Settings
             return fieldName switch
             {
                 nameof(SettingsManager.Settings.MenuMusicEnabled) => "Main Menu Background Music",
-                nameof(SettingsManager.Settings.RealGuitarSmartCapoSubtraction) => "Smart Capo Auto-Drop",
+                nameof(SettingsManager.Settings.RealGuitarSmartCapoSubtraction) => "Move Physical Capo on Key Shift",
+                nameof(SettingsManager.Settings.RealGuitarCapoRelativeFrets) => "Capo-Relative Fret Numbers",
                 _ => SplitPascalCase(fieldName),
             };
         }
@@ -633,7 +635,9 @@ namespace YARG.UI.Material10Ft.Settings
                 nameof(SettingsManager.Settings.MenuMusicEnabled) =>
                     "Play random library songs in the background while browsing menus (Off by default).",
                 nameof(SettingsManager.Settings.RealGuitarSmartCapoSubtraction) =>
-                    "Off by default (Keep Original Capo / Pure Digital Transpose - keep your capo in place and shift guitar monitoring like a drop pedal). Turn on to automatically lower or remove the physical capo fret on negative key shifts.",
+                    "Off by default (Keep Capo on Fret N / Drop Pedal Mode - keep your capo clamped in place and shift headphones like a drop pedal). Turn on to physically slide or remove your capo first when shifting a song's key down.",
+                nameof(SettingsManager.Settings.RealGuitarCapoRelativeFrets) =>
+                    "Off by default (physical neck frets 5, 6, 7 primary with subtle +1, +2, +3 hints). Turn on to display capo-relative fret numbers (1, 2, 3) as primary whenever a capo is active.",
                 _ => $"Configure {fallbackTitle}.",
             };
         }

@@ -76,13 +76,18 @@ namespace YARG.Gameplay.HUD
         private RectTransform _onlineLiveAudioRow = null!;
         private RectTransform _onlineLiveAudioGroupHost = null!;
 
-        // Right Column: 3. Live Real Guitar Monitor & 0 ms Amp Tone Card
+        // Right Column: 3. Live Real Guitar Monitor, 0 ms Amp Tone & Live Pitch/Capo Intonation Card
         private RectTransform _guitarMonitorCard = null!;
         private Slider _guitarSlider = null!;
         private TextMeshProUGUI _guitarVolTxt = null!;
         private SdfRoundedImage _muteGuitarBtnBg = null!;
         private TextMeshProUGUI _muteGuitarBtnTxt = null!;
         private RectTransform _ampToneConnectedHost = null!;
+        private TextMeshProUGUI _pausePitchHealthTxt = null!;
+        private SdfRoundedImage _pauseAutoTrimBtnBg = null!;
+        private TextMeshProUGUI _pauseAutoTrimBtnTxt = null!;
+        private double _pauseSuggestedTrimCents;
+        private static readonly string[] PauseNoteNames = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
 
         // Right Column: 4. Playback Speed Connected Group (Solo / Practice)
         private RectTransform _speedCard = null!;
@@ -121,6 +126,7 @@ namespace YARG.Gameplay.HUD
             if (activeRgPlayer != null)
             {
                 activeSmartCapo = activeRgPlayer.ActiveTransposePlan.SmartCapoSubtraction;
+                activeRgPlayer.Listener?.StartChromaticTuning();
             }
 
             _keyShift.Reset(activeTranspose, activeSmartCapo);
@@ -134,9 +140,16 @@ namespace YARG.Gameplay.HUD
 
         protected override void OnScreenClosed()
         {
+            FindActiveProGuitarPlayer()?.Listener?.StopTuning();
             _albumCts?.Cancel();
             _albumCts?.Dispose();
             _albumCts = null;
+        }
+
+        protected override void Update()
+        {
+            base.Update();
+            UpdateLivePausePitchReadout();
         }
 
         protected override void OnBuildScreen(RectTransform host)
@@ -446,6 +459,25 @@ namespace YARG.Gameplay.HUD
             _ampToneConnectedHost = MaterialLayout.CreateChild(toneRow, "AmpToneConnectedGroup");
             MaterialLayout.SetLayout(_ampToneConnectedHost, height: 38f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(_ampToneConnectedHost, align: TextAnchor.MiddleRight);
+
+            // Live Pitch & Capo Intonation Health Row (pluck any string while paused!)
+            var pitchRow = MaterialLayout.CreateChild(_guitarMonitorCard, "LivePitchHealthRow");
+            MaterialLayout.SetLayout(pitchRow, height: 36f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(pitchRow, spacing: 10f, align: TextAnchor.MiddleLeft);
+
+            MaterialLayout.CreateIcon(pitchRow, "straighten", 18f, MaterialTokens.Primary);
+            _pausePitchHealthTxt = MaterialLayout.CreateText(pitchRow, "Live Tuner: Pluck any string to check intonation", 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold);
+            _pausePitchHealthTxt.richText = true;
+            MaterialLayout.SetLayout(_pausePitchHealthTxt, height: 20f, flexW: 1f, flexH: 0f);
+
+            _pauseAutoTrimBtnBg = MaterialLayout.CreateSdfPill(pitchRow, "PauseAutoTrimBtn", MaterialTokens.PrimaryContainer, raycastTarget: true);
+            MaterialLayout.SetLayout(_pauseAutoTrimBtnBg, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_pauseAutoTrimBtnBg, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+            _pauseAutoTrimBtnTxt = MaterialLayout.CreateText(_pauseAutoTrimBtnBg.rectTransform, "Auto-Trim Capo", 12.5f, MaterialTokens.Primary, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(_pauseAutoTrimBtnTxt, height: 18f);
+            MaterialLayout.MakeInteractive(_pauseAutoTrimBtnBg.rectTransform, TogglePauseCapoAutoTrim);
+            _pauseAutoTrimBtnBg.gameObject.SetActive(false);
+
             _guitarMonitorCard.gameObject.SetActive(false);
 
             // -----------------------------------------------------------------
@@ -963,8 +995,8 @@ namespace YARG.Gameplay.HUD
             bool smartCapo = _keyShift.PendingSmartCapo;
             var plan = RealGuitarTranspose.ComputeForArrangement(arr, pendingTranspose, keepStandard, smartCapo);
 
-            _smartCapoBannerTxt.text = plan.FormatCapoStatusBanner();
-            _smartCapoModeChipTxt.text = smartCapo ? "Smart Capo: Auto-Drop" : "Keep Capo (Digital)";
+            _smartCapoBannerTxt.text = plan.FormatPlainEnglishBanner();
+            _smartCapoModeChipTxt.text = plan.FormatModeLabel();
             _smartCapoModeChipTxt.color = smartCapo ? MaterialTokens.OnPrimary : MaterialTokens.OnPrimaryContainer;
             _smartCapoModeChipBg.color = smartCapo ? MaterialTokens.Primary : MaterialTokens.PrimaryContainer;
         }
@@ -1100,6 +1132,107 @@ namespace YARG.Gameplay.HUD
                 items.Add(new ConnectedButtonItem(t.Mode.ToString(), t.Label, () => SetLiveGuitarTone(captured)));
             }
             MaterialLayout.CreateConnectedButtonGroup(_ampToneConnectedHost, "AmpToneGroup", items, tone.ToString(), height: 36f, fontSize: 13.5f, padX: 15);
+            UpdateLivePausePitchReadout();
+        }
+
+        private void UpdateLivePausePitchReadout()
+        {
+            if (_guitarMonitorCard == null || !_guitarMonitorCard.gameObject.activeSelf || _pausePitchHealthTxt == null)
+            {
+                return;
+            }
+
+            var rgPlayer = FindActiveProGuitarPlayer();
+            if (rgPlayer == null || rgPlayer.Listener == null)
+            {
+                _pausePitchHealthTxt.text = "Live Pitch Check: Ready when guitar cable is active";
+                _pauseAutoTrimBtnBg.gameObject.SetActive(false);
+                return;
+            }
+
+            int effCapo = rgPlayer.ActiveTransposePlan.EffectiveCapo;
+            double activeTrim = rgPlayer.ActiveCapoTrimCents;
+            double heardMidi = rgPlayer.Listener.TunerMidi;
+            double rollingBias = rgPlayer.Listener.RollingCentsBias;
+            int rollingSamples = rgPlayer.Listener.RollingPitchSampleCount;
+
+            if (double.IsFinite(heardMidi))
+            {
+                int nearest = (int) Math.Round(heardMidi);
+                double rawCents = (heardMidi - nearest) * 100.0;
+                double effectiveCents = effCapo > 0 ? rawCents - activeTrim : rawCents;
+                int rc = (int) Math.Round(effectiveCents);
+                string noteName = $"{PauseNoteNames[((nearest % 12) + 12) % 12]}{nearest / 12 - 1}";
+                string colorHex = Math.Abs(rc) <= 15 ? "#7FD6A0" : (Math.Abs(rc) > 25 ? "#F26D63" : "#F5BC4E");
+                string trimSuffix = effCapo > 0 && Math.Abs(activeTrim) >= 1.0 ? $" (Trim {activeTrim:+0;-0}c)" : string.Empty;
+                _pausePitchHealthTxt.text = $"Live Pitch: <b>{noteName}</b> <color={colorHex}>({rc:+0;-0;0}c)</color>{trimSuffix}";
+                if (effCapo > 0 && Math.Abs(rawCents) >= 6.0)
+                {
+                    _pauseSuggestedTrimCents = RealGuitarTranspose.ClampCapoTrimCents(Math.Round(rawCents));
+                }
+            }
+            else if (rollingSamples >= 3)
+            {
+                int rb = (int) Math.Round(rollingBias);
+                string colorHex = Math.Abs(rb) <= 15 ? "#7FD6A0" : "#F5BC4E";
+                string trimPart = effCapo > 0 && Math.Abs(activeTrim) >= 1.0 ? $" \u00B7 Trim {activeTrim:+0;-0}c" : string.Empty;
+                _pausePitchHealthTxt.text = $"In-Song Pitch Health: <color={colorHex}>{rb:+0;-0;0}c avg</color>{trimPart} (pluck string to test)";
+                if (effCapo > 0 && Math.Abs(rollingBias) >= 6.0 && Math.Abs(activeTrim) < 1.0)
+                {
+                    _pauseSuggestedTrimCents = RealGuitarTranspose.ClampCapoTrimCents(Math.Round(rollingBias));
+                }
+            }
+            else
+            {
+                string trimPart = effCapo > 0 && Math.Abs(activeTrim) >= 1.0 ? $" (Active Trim {activeTrim:+0;-0}c)" : string.Empty;
+                _pausePitchHealthTxt.text = $"Live Tuner: Pluck any string to check pitch{trimPart}";
+            }
+
+            if (effCapo > 0)
+            {
+                if (Math.Abs(activeTrim) >= 1.0)
+                {
+                    _pauseAutoTrimBtnBg.gameObject.SetActive(true);
+                    _pauseAutoTrimBtnBg.color = MaterialTokens.SurfaceContainerHigh;
+                    _pauseAutoTrimBtnTxt.color = MaterialTokens.OnSurface;
+                    _pauseAutoTrimBtnTxt.text = $"Reset Trim ({activeTrim:+0;-0}c)";
+                }
+                else if (Math.Abs(_pauseSuggestedTrimCents) >= 6.0)
+                {
+                    _pauseAutoTrimBtnBg.gameObject.SetActive(true);
+                    _pauseAutoTrimBtnBg.color = MaterialTokens.PrimaryContainer;
+                    _pauseAutoTrimBtnTxt.color = MaterialTokens.Primary;
+                    _pauseAutoTrimBtnTxt.text = $"Auto-Trim Capo ({_pauseSuggestedTrimCents:+0;-0}c)";
+                }
+                else
+                {
+                    _pauseAutoTrimBtnBg.gameObject.SetActive(false);
+                }
+            }
+            else
+            {
+                _pauseAutoTrimBtnBg.gameObject.SetActive(false);
+            }
+        }
+
+        private void TogglePauseCapoAutoTrim()
+        {
+            var rgPlayer = FindActiveProGuitarPlayer();
+            if (rgPlayer == null || rgPlayer.ActiveTransposePlan.EffectiveCapo <= 0)
+            {
+                return;
+            }
+
+            if (Math.Abs(rgPlayer.ActiveCapoTrimCents) >= 1.0)
+            {
+                rgPlayer.SetCapoTrimCents(0.0);
+                _pauseSuggestedTrimCents = 0.0;
+            }
+            else if (Math.Abs(_pauseSuggestedTrimCents) >= 1.0)
+            {
+                rgPlayer.SetCapoTrimCents(_pauseSuggestedTrimCents);
+            }
+            UpdateLivePausePitchReadout();
         }
 
         private void ApplyLiveGuitarMonitorState(bool hearGuitar, float volume)

@@ -675,8 +675,20 @@ namespace YARG.Settings
             /// <summary>Keep Standard E tuning for uniformly detuned songs (e.g. D-Standard) and pitch-shift guitar monitoring instead</summary>
             public ToggleSetting RealGuitarKeepStandardTuning { get; } = new(true);
 
-            /// <summary>Opt-in Smart Capo Auto-Drop (off by default = Keep Original Capo / Pure Digital Transpose like a drop pedal)</summary>
+            /// <summary>Opt-in Move Physical Capo mode (off by default = Keep Capo on Fret N / Drop Pedal Mode)</summary>
             public ToggleSetting RealGuitarSmartCapoSubtraction { get; } = new(false);
+
+            /// <summary>Show capo-relative fret numbers (1, 2, 3) as primary instead of physical neck frets (5, 6, 7) when a capo is active</summary>
+            public ToggleSetting RealGuitarCapoRelativeFrets { get; } = new(false);
+
+            /// <summary>Tracks whether the 1-time 60-Second Real Guitar Quick-Start &amp; Capo Lab onboarding invite has been shown</summary>
+            public ToggleSetting RealGuitarCapoLabSeen { get; } = new(false);
+
+            /// <summary>Opens the interactive 60-Second Real Guitar Quick-Start &amp; Capo Lab overlay from Settings</summary>
+            public void OpenRealGuitarCapoLab()
+            {
+                YARG.UI.Material10Ft.RealGuitarCapoLab10FtOverlay.Show();
+            }
 
             /// <summary>Zero-latency preamp makeup gain and amp voicing preset for live Real Guitar monitoring</summary>
             public DropdownSetting<RealGuitarMonitorTone> RealGuitarMonitorTone { get; } =

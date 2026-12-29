@@ -209,11 +209,39 @@ namespace YARG.Gameplay.Player
         private RealGuitarArrangement _arrangement;
         private RealGuitarTransposePlan _transposePlan;
         private byte _appliedCapoDrop;
+        private double _activeCapoTrimCents;
+        private RealGuitarPitchHealthHud _pitchHealthHud;
         private readonly List<ExpectedChord> _expected = new();
+
+        private static readonly Dictionary<(string Input, int CapoFret), double> SessionCapoTrimByInputAndCapo = new();
 
         public byte ResolvedCapoDrop => _appliedCapoDrop;
         public RealGuitarArrangement ActiveArrangement => _arrangement;
         public RealGuitarTransposePlan ActiveTransposePlan => _transposePlan;
+        public double ActiveCapoTrimCents => _activeCapoTrimCents;
+        public bool IsActiveUnpausedGameplay => GameManager != null && GameManager.Started && !GameManager.Paused;
+
+        /// <summary>
+        /// Applies a bounded 1-click Auto-Trim Capo Pitch offset (clamped to +/-30 cents) for this player's
+        /// current capo session across Quickplay, Practice, and Tour, and clears rolling sharp-drift warnings.
+        /// </summary>
+        public void SetCapoTrimCents(double cents)
+        {
+            if (_transposePlan.EffectiveCapo <= 0)
+            {
+                _activeCapoTrimCents = 0.0;
+                _listener?.ResetIntonationHealth();
+                return;
+            }
+
+            double clamped = RealGuitarTranspose.ClampCapoTrimCents(cents);
+            _activeCapoTrimCents = clamped;
+            string keyInput = !string.IsNullOrEmpty(InputName) ? InputName : "default";
+            SessionCapoTrimByInputAndCapo[(keyInput, _transposePlan.EffectiveCapo)] = clamped;
+            _listener?.ResetIntonationHealth();
+            YargLogger.LogFormatInfo("Real guitar: applied Capo Pitch Trim {0:+0;-0;0} cents on Capo {1}",
+                Math.Round(clamped), _transposePlan.EffectiveCapo);
+        }
 
         private void ResolveArrangementAndTranspose(YargPlayer player, SongChart chart)
         {
@@ -298,8 +326,10 @@ namespace YARG.Gameplay.Player
                 // The guitar cable itself, opened directly (not through the profile's microphones)
                 bool exclusive = SettingsManager.Settings.RealGuitarExclusive.Value;
                 _listener = new RealGuitarListener(exclusive, _transposePlan.GuitarMonitorShift);
-                YargLogger.LogFormatInfo("Real guitar: opening the guitar cable ({0}, monitor shift {1:+0;-0;0} st)",
-                    exclusive ? "exclusive" : "shared", _transposePlan.GuitarMonitorShift);
+                RestoreSessionCapoTrim();
+                EnsurePitchHealthHud();
+                YargLogger.LogFormatInfo("Real guitar: opening the guitar cable ({0}, monitor shift {1:+0;-0;0} st, capo trim {2:+0;-0;0}c)",
+                    exclusive ? "exclusive" : "shared", _transposePlan.GuitarMonitorShift, Math.Round(_activeCapoTrimCents));
             }
             catch (Exception exception)
             {
@@ -330,6 +360,39 @@ namespace YARG.Gameplay.Player
         /// <summary>The audio input the guitar is heard on (for remembering what it was last tuned to).</summary>
         public string InputName => _listener?.DeviceName ?? string.Empty;
 
+        private void RestoreSessionCapoTrim()
+        {
+            if (_transposePlan.EffectiveCapo <= 0)
+            {
+                _activeCapoTrimCents = 0.0;
+                return;
+            }
+
+            string keyInput = !string.IsNullOrEmpty(InputName) ? InputName : "default";
+            if (SessionCapoTrimByInputAndCapo.TryGetValue((keyInput, _transposePlan.EffectiveCapo), out double saved) ||
+                SessionCapoTrimByInputAndCapo.TryGetValue(("default", _transposePlan.EffectiveCapo), out saved))
+            {
+                _activeCapoTrimCents = RealGuitarTranspose.ClampCapoTrimCents(saved);
+            }
+            else
+            {
+                _activeCapoTrimCents = 0.0;
+            }
+        }
+
+        private void EnsurePitchHealthHud()
+        {
+            if (_pitchHealthHud != null || !WantsListening)
+            {
+                return;
+            }
+
+            var go = new GameObject("Real Guitar Pitch Health HUD");
+            go.transform.SetParent(transform, false);
+            _pitchHealthHud = go.AddComponent<RealGuitarPitchHealthHud>();
+            _pitchHealthHud.Attach(this);
+        }
+
         /// <summary>Each open string's target pitch (MIDI, fractional), low to high: the chart's tuning and pitch.</summary>
         public double[] GetTuningTargets()
         {
@@ -344,7 +407,22 @@ namespace YARG.Gameplay.Player
             return targets;
         }
 
-        /// <summary>"E standard", "Drop D" and so on, including Smart Capo / Key Shift details.</summary>
+        /// <summary>
+        /// Each string's expected pitch with the physical capo clamped at <c>EffectiveCapo</c> (without software trim),
+        /// used by Step 2 post-capo 6-string strum intonation verification.
+        /// </summary>
+        public double[] GetCapoTuningTargets()
+        {
+            var openTargets = GetTuningTargets();
+            int capo = Math.Max(0, _transposePlan.EffectiveCapo);
+            for (int s = 0; s < openTargets.Length; s++)
+            {
+                openTargets[s] += capo;
+            }
+            return openTargets;
+        }
+
+        /// <summary>"E standard", "Drop D" and so on, including plain-English Capo &amp; Drop-Pedal details.</summary>
         public string TuningName
         {
             get
@@ -360,19 +438,13 @@ namespace YARG.Gameplay.Player
                 {
                     name += $" ({_arrangement.CentOffset:+0;-0} cents)";
                 }
-                if (_transposePlan.EffectiveCapo > 0)
+                if (_transposePlan.OriginalCapo > 0 || _transposePlan.HasAnyChange)
                 {
-                    name += $", capo {_transposePlan.EffectiveCapo}";
+                    name += $" \u00B7 {_transposePlan.FormatPlainEnglishBanner()}";
                 }
-                else if (_transposePlan.CapoDrop > 0)
+                if (_transposePlan.EffectiveCapo > 0 && Math.Abs(_activeCapoTrimCents) >= 1.0)
                 {
-                    name += ", capo OFF";
-                }
-                if (_transposePlan.SongTranspose != 0 || _transposePlan.GuitarMonitorShift != 0)
-                {
-                    string keyStr = _transposePlan.SongTranspose != 0 ? $"Key {_transposePlan.SongTranspose:+0;-0} st" : "Original Key";
-                    string monStr = _transposePlan.GuitarMonitorShift != 0 ? $", Monitor {_transposePlan.GuitarMonitorShift:+0;-0} st" : "";
-                    name += $" ({keyStr}{monStr})";
+                    name += $" \u00B7 Trim {_activeCapoTrimCents:+0;-0}c";
                 }
                 return name;
             }
@@ -458,18 +530,20 @@ namespace YARG.Gameplay.Player
             CatchUpInput("tuned", device: true);
         }
 
-        /// <summary>Sounding pitch (MIDI, fractional for cent offsets) of a string and fret in this chart.</summary>
+        /// <summary>Sounding pitch (MIDI, fractional for cent offsets and session Capo Pitch Trim) of a string and fret.</summary>
         private double ExpectedMidi(int stringIndex, int fret)
         {
             if (_arrangement != null)
             {
-                // Note: highway frets already have Smart Capo Subtraction (-CapoDrop) applied in GetNotes(),
+                // Highway frets already have Move Physical Capo (-CapoDrop) applied in GetNotes(),
                 // so fret == 0 maps to EffectiveCapo and fret > 0 is the exact physical neck fret played!
-                int effectiveFret = fret == 0 ? _transposePlan.EffectiveCapo : fret;
-                return _arrangement.GetOpenStringMidi(stringIndex)
-                    + _transposePlan.DetectorTuningDelta
-                    + effectiveFret
-                    + _arrangement.CentOffset / 100.0;
+                return RealGuitarTranspose.ComputeExpectedNoteMidi(
+                    openStringMidi: _arrangement.GetOpenStringMidi(stringIndex),
+                    detectorTuningDelta: _transposePlan.DetectorTuningDelta,
+                    effectiveCapo: _transposePlan.EffectiveCapo,
+                    highwayFret: fret,
+                    arrangementCentOffset: _arrangement.CentOffset,
+                    capoTrimCents: _activeCapoTrimCents);
             }
 
             var open = IsBassPart ? StandardBassMidi : StandardGuitarMidi;

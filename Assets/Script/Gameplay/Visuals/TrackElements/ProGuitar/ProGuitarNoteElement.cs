@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using YARG.Core.Chart;
+using YARG.Core.Chart.RealGuitar;
 using YARG.Gameplay.Player;
 using YARG.Settings;
 using YARG.Themes;
@@ -351,8 +352,12 @@ namespace YARG.Gameplay.Visuals
 
             // The fret reads from the board, and HOPOs and taps use the theme's own gems (as on YARG guitar),
             // so only muted notes get a mark
+            int effectiveCapo = Player != null ? Player.ActiveTransposePlan.EffectiveCapo : 0;
+            bool relativePrimary = ProGuitarNeck.CapoRelativeFrets;
             _number.gameObject.SetActive(NoteRef.IsMuted || ShowsFretNumber);
-            _number.text = NoteRef.IsMuted ? "X" : NoteRef.Fret.ToString();
+            _number.text = NoteRef.IsMuted
+                ? "X"
+                : RealGuitarTranspose.FormatPrimaryFretLabel(NoteRef.Fret, effectiveCapo, relativePrimary);
 
             string tags = TechniqueTags();
             _tag.gameObject.SetActive(tags.Length > 0);
@@ -817,6 +822,8 @@ namespace YARG.Gameplay.Visuals
         private void PlaceChordNumbers(ProGuitarNeck neck, float x, float bottom)
         {
             int used = 0;
+            int effectiveCapo = neck.EffectiveCapo;
+            bool relativePrimary = ProGuitarNeck.CapoRelativeFrets;
             // One Fret Number per Chord: just the chord's lowest fret, under that fret at the foot of the frame
             if (ProGuitarNeck.OneChordNumber)
             {
@@ -830,7 +837,7 @@ namespace YARG.Gameplay.Visuals
                     float textScale = Mathf.Clamp(neck.FretWidth / 0.33f, 0.6f, 1.4f) * 1.15f;
                     var number = _chordNumbers[used++];
                     number.gameObject.SetActive(true);
-                    number.text = lowest.ToString();
+                    number.text = RealGuitarTranspose.FormatPrimaryFretLabel(lowest, effectiveCapo, relativePrimary);
                     var color = ChordNumberColor;
                     color.a *= Mathf.Max(0f, _fade);
                     number.color = color;
@@ -845,6 +852,10 @@ namespace YARG.Gameplay.Visuals
                 float halfWindow = ProGuitarNeck.WINDOW_WIDTH * 0.8f;
                 for (int fret = 1; fret <= ProGuitarNeck.MAX_FRET && used < _chordNumbers.Length; fret++)
                 {
+                    if (effectiveCapo > 0 && fret <= effectiveCapo)
+                    {
+                        continue;
+                    }
                     float fx = neck.NoteX(fret);
                     if (Mathf.Abs(fx) > halfWindow)
                     {
@@ -865,7 +876,7 @@ namespace YARG.Gameplay.Visuals
                     bool inHand = fret > neck.HandLow + 0.5f && fret < neck.HandHigh + 0.5f;
                     var number = _chordNumbers[used++];
                     number.gameObject.SetActive(true);
-                    number.text = fret.ToString();
+                    number.text = RealGuitarTranspose.FormatPrimaryFretLabel(fret, effectiveCapo, relativePrimary);
                     var color = played ? ChordNumberColor : inHand ? HandMarkerColor : OtherMarkerColor;
                     color.a *= Mathf.Max(0f, _fade);
                     number.color = color;
