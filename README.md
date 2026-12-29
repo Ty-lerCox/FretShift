@@ -1,99 +1,93 @@
 <p align="center">
-  <img alt="FretShift — A YARG Fork" src="./Images/FretShift/README-header.webp" width="100%">
+  <img alt="FretShift - A YARG Fork" src="./Images/FretShift/README-header.webp" width="100%">
 </p>
 
 <p align="center">
-  <strong>FretShift</strong> — <em>A YARG Fork</em>
+  <strong>FretShift</strong>: <em>An independent open-source fork of YARG (Yet Another Rhythm Game), licensed under LGPL-3.0.</em>
 </p>
 
 <p align="center">
   <a href="https://fretshift.com">
-    <img src="https://img.shields.io/badge/Website-fretshift.com-00D3FF?style=for-the-badge&labelColor=101726" alt="fretshift.com">
+    <img src="https://img.shields.io/badge/Website-fretshift.com-F5BC4E?style=for-the-badge&labelColor=151417" alt="fretshift.com">
   </a>
   <a href="https://github.com/YARC-Official/YARG">
-    <img src="https://img.shields.io/badge/Fork_of-YARG-22C55E?style=for-the-badge&labelColor=101726" alt="A YARG Fork">
+    <img src="https://img.shields.io/badge/Fork_of-YARG-7FD6A0?style=for-the-badge&labelColor=151417" alt="A YARG Fork">
   </a>
   <a href="REAL-GUITAR.md">
-    <img src="https://img.shields.io/badge/Real_Guitar-Smart_Capo_%2B_Transpose-FACC15?style=for-the-badge&labelColor=101726" alt="Real Guitar & Runtime Transpose">
+    <img src="https://img.shields.io/badge/Real_Guitar-ASIO_%2B_Smart_Capo_%2B_Transpose-E5B567?style=for-the-badge&labelColor=151417" alt="Real Guitar, ASIO Monitor and Runtime Transpose">
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-LGPL--3.0-94A3B8?style=for-the-badge&labelColor=101726" alt="LGPL-3.0 License">
+    <img src="https://img.shields.io/badge/License-LGPL--3.0-B8B2A8?style=for-the-badge&labelColor=151417" alt="LGPL-3.0 License">
   </a>
 </p>
 
 ---
 
-**FretShift** is a standalone open-source full-band rhythm game fork proudly built on **[YARG (Yet Another Rhythm Game)](https://github.com/YARC-Official/YARG)** and the Real Guitar work from **[extralifemike/YARG](https://github.com/extralifemike/YARG)**. It unifies classic 5-fret plastic instruments, drums, vocals, and **Real Guitar / Bass** under one roof—adding native per-song **Runtime Transpose**, **Smart Capo Subtraction**, persistent **Player Accounts & Co-op Bands**, **Classic Band Tour**, and a **Gear Shop**.
+**FretShift** is a standalone open-source full-band rhythm game fork built on **[YARG (Yet Another Rhythm Game)](https://github.com/YARC-Official/YARG)** and the Real Guitar work from **[extralifemike/YARG](https://github.com/extralifemike/YARG)**. It unites 5-fret plastic instruments, drums, vocals, and **Real Guitar / Bass** inside a cohesive living-room 10-foot experience featuring **AAA UI v3**, **6 Playable 3D Tour Venues**, **Live ASIO Guitar Monitoring + Native Runtime Transpose**, **Searchable Band Tours**, **3D Gear Shop**, and **Direct-IP / Tailscale Online Co-Op**.
 
 > [!NOTE]
 > Looking for detailed Real Guitar audio/interface setup and arrangement specs? See **[REAL-GUITAR.md](REAL-GUITAR.md)**.
 
-## ✨ What Makes FretShift Distinct
+## What Makes FretShift Distinct
 
-- **Native Per-Song Runtime Transpose (`-6 .. +6` semitones):** Shift any song in your library at runtime using `BassPitchShiftDsp` to fit your singer's vocal range. Pitched audio stems and vocal/harmony MIDI pitch targets shift cleanly while drum and crowd stems remain 100% unshifted and latency-synced—with zero duplicate song folders.
-- **Real Guitar + Smart Capo Subtraction:** Play an authentic electric or acoustic guitar alongside plastic bandmates with a 5-stage progressive learning ladder (`Beginner → Expert`). Downward key shifts automatically absorb capo positions first (`effectiveCapo = max(0, origCapo + shift)`), scoring raw zero-latency guitar input while monitoring pitch-shifted audio in real time.
-- **Persistent Player Accounts & Couch Co-op Bands:** Human player accounts (`accounts.db`) sit cleanly above hardware profiles (`profiles.json`) for 1-click couch co-op switching, dual-wielding (e.g., Real Guitar + Vocals on one account), personal Cash & Wallet Ledger, 41 Achievements, and equipable Flex Badges.
-- **Classic Band Tour, Split Career & Gear Shop:** Progress through 4 eras (**Garage → Club Van → Arena Bus → Stadium Jet**) across classic full-band and guitar tour campaigns, earning separate **Arena Tour** (plastic showmanship) and **Session Pro** (real-instrument virtuoso) career ranks under one Band roof—plus Promoter Wager Gigs and unlockable highway/gem/badge cosmetics.
+- **AAA UI v3 (Material 3 Expressive 10-Foot UI):** Built natively in Unity around a Warm Studio Obsidian (`#151417`) and Studio Gold (`#F5BC4E`) design language with GPU-SDF rounded surfaces, `Outfit` and `Plus Jakarta Sans` typography, 4-seat couch lineup dock, 206 searchable settings, and full 5-fret controller + mouse/keyboard navigation.
+- **6 Playable 3D Band Tour Venues:** Bundled URP `.yarground` stages spanning your band's rise from *The Brick & Edison Coffeehouse* and *The Underground Brick Club* to *The Grand Velvet Proscenium*, *The Obsidian Truss Arena*, *Sunset Mainstage Open-Air*, and *World Legends Night Stadium*.
+- **Real Guitar + Live ASIO Monitor + Native Runtime Transpose (`-6 .. +6` st):** Play 22-fret real guitar or bass with a 5-stage progressive learning ladder (`Beginner -> Expert`), direct ASIO live monitoring (0ms tone path + low-latency pitch shifter), automatic **Smart Capo Subtraction** (`effectiveCapo = max(0, origCapo + shift)`), and per-song **Runtime Transpose** across pitched stems and vocal MIDI targets while drums stay unshifted and sample-locked.
+- **Modular & Auto-Generated Searchable Band Tours:** Play curated classic full-band and guitar campaigns or instantly search and generate custom tours from your local library, with persistent Player Accounts (`accounts.db`), Split Career tracks (*Arena Tour* vs *Session Pro*), Achievements, and Promoter Wager Circuits.
+- **Contextual Tour-Gated Gear Shop & AI Forge:** Inspect and unlock live 3D `.yarginst` guitars, basses, and stage mics on an interactive studio turntable alongside unlockable venues, highway themes, fret gems, flex badges, and AI Forge rewards.
+- **Direct-IP, LAN & Tailscale Online Co-Op:** Host or join friends' Band Rooms with `fretshift://join/...` invite links, automatic shared song-list sync, LAN discovery, and host-replicated Band Tour progression.
 
-## 📸 In-Game Screenshots
+## In-Game Screenshots
 
-*Built natively in Unity with FretShift's 10-foot Material You dark-obsidian UI—designed for couch co-op, 5-fret controller navigation, and mouse/keyboard alike.*
+*Captured live from FretShift's AAA UI v3 (Material 3 Expressive) Unity build.*
 
 <p align="center">
-  <img alt="FretShift Main Menu Hub with Active Band Preview and Seated Couch Lineup" src="./Images/FretShift/Screen_MainMenuHub.webp" width="100%">
+  <img alt="FretShift Main Menu Hub with Active Career Card and 4-Seat Lineup Dock" src="./Images/FretShift/Screen_MainMenuHub.webp" width="100%">
   <br>
-  <em>Main Menu Hub — Active Band Era progress, quick jump into Band Tour or Quickplay, and 4-seat couch co-op lineup dock.</em>
+  <em>Main Menu Hub: Warm Studio Obsidian stage backdrop, Active Career progress card, and 4-seat local or online lineup dock.</em>
 </p>
 
-| Band Tour Hub — 5 Classic Campaigns & 33 Gigs | Promoter Wager Circuit — High-Stakes Showcases |
+| Band Tour Hub | Gear Shop Studio (Live 3D Instruments) |
 | :---: | :---: |
-| <img alt="FretShift Band Tour Hub showing classic RB and GH campaign gigs" src="./Images/FretShift/Screen_BandTourHub.webp" width="100%"> | <img alt="FretShift Promoter Wager Circuit with cash buy-in and gig modifiers" src="./Images/FretShift/Screen_WagerCircuit.webp" width="100%"> |
-| *Browse Rock Band & Guitar Hero tour campaigns, verify library readiness, swap setlists, and launch multi-song gigs.* | *Risk cash buy-ins against Rowdy Crowd, Label Scout & Fail-ON modifiers for huge Fan bursts and Forge Tokens.* |
+| <img alt="FretShift Active Band Tour Hub" src="./Images/FretShift/Screen_BandTourHub.webp" width="100%"> | <img alt="FretShift Gear Shop Studio with live 3D guitar showcase" src="./Images/FretShift/Screen_GearShopStudio.webp" width="100%"> |
+| *Track multi-era tour progress, preview venue cards, swap songs inline, and launch multi-song gigs.* | *Browse tour-gated 3D `.yarginst` guitars, basses, mics, venues, highways, gems, badges, and AI Forge.* |
 
-## 🎨 Stage Noir Visual Identity
+| Online Band Room | Unified 10-Foot Settings |
+| :---: | :---: |
+| <img alt="FretShift Online Band Room for Tailscale, LAN and Direct-IP co-op" src="./Images/FretShift/Screen_OnlineBandRoom.webp" width="100%"> | <img alt="FretShift Unified 10-Foot Settings with 206 searchable options" src="./Images/FretShift/Screen_Settings10Ft.webp" width="100%"> |
+| *Share `fretshift://join/...` links over Tailscale, LAN, or Direct IP with automatic shared song-list sync.* | *Configure audio, Real Guitar ASIO monitoring, song folders, display, presets, and DMX across 206 searchable settings.* |
 
-FretShift pairs a minimalist geometric **Highway-`F`** vector identity with our unified **Stage Noir & Anodized Precision** art direction—built around deep stage obsidian (`#070B14`–`#161E2E`), electric cyan (`#00D3FF`), spotlight gold (`#FACC15`), and virtuoso emerald (`#22C55E`).
+## Table of Contents
 
-<p align="center">
-  <img alt="FretShift Stage Noir Splash Artwork" src="./Images/FretShift/Splash_Logo.webp" width="100%">
-</p>
-
-<p align="center">
-  <img alt="FretShift Stage Noir Art Direction — Venue, Custom Guitar, Tour Van & Enamel Badge" src="./Images/FretShift/ArtDirection_Triptych.webp" width="100%">
-</p>
-
-## 📑 Table of Contents
-
-- [✨ What Makes FretShift Distinct](#-what-makes-fretshift-distinct)
-- [📸 In-Game Screenshots](#-in-game-screenshots)
-- [🎨 Stage Noir Visual Identity](#-stage-noir-visual-identity)
-- [👉 Anti-Piracy Disclaimer](#-anti-piracy-disclaimer)
-- [🔨 Building from Source](#-building-from-source)
+- [What Makes FretShift Distinct](#what-makes-fretshift-distinct)
+- [In-Game Screenshots](#in-game-screenshots)
+- [Anti-Piracy Disclaimer](#anti-piracy-disclaimer)
+- [Building from Source](#building-from-source)
   - [Setup Instructions](#setup-instructions)
   - [Linux Controller Setup](#linux-controller-setup)
   - [Unity YAML Merge Tool](#unity-yaml-merge-tool)
-- [🤝 Lineage, Upstream YARG & Credits](#-lineage-upstream-yarg--credits)
-- [🛡️ License](#-license)
-- [🧰 External Licenses](#-external-licenses)
-- [📦 External Assets and Libraries](#-external-assets-and-libraries)
+- [Lineage, Upstream YARG & Credits](#lineage-upstream-yarg--credits)
+- [License](#license)
+- [External Licenses](#external-licenses)
+- [External Assets and Libraries](#external-assets-and-libraries)
 
-## 👉 Anti-Piracy Disclaimer
+## Anti-Piracy Disclaimer
 
 > [!IMPORTANT]
-> **FretShift and upstream YARG stand firmly against all forms of piracy.** We neither support nor endorse piracy, as it is a violation of copyright law with serious legal consequences. Importable chart support—designed for community creators to share original work and for educational practice—does not justify or excuse piracy.
+> **FretShift and upstream YARG stand firmly against all forms of piracy.** We neither support nor endorse piracy, as it is a violation of copyright law with serious legal consequences. Importable chart support, designed for community creators to share original work and for educational practice, does not justify or excuse piracy.
 >
 > FretShift **does not** distribute any ripped or pirated assets or music and never will.
 
-## 🔨 Building from Source
+## Building from Source
 
 ### Branches
-- **`daily-build`** *(default)* — Primary playable integration branch combining upstream `YARC-Official/YARG:dev`, Real Guitar + Native Runtime Transpose, and Accounts / Bands / Tour / Gear Shop.
-- **`runtime-transpose`** — Clean feature branch rebased on `extralifemike/YARG:realguitar` for Real Guitar + Runtime Transpose upstreaming.
+- **`daily-build`** *(default)*: Primary playable integration branch combining upstream `YARC-Official/YARG:dev`, Real Guitar + Live ASIO Monitor + Native Runtime Transpose, AAA UI v3, 6 3D Tour Venues, Online Co-Op, and Accounts / Bands / Tour / Gear Shop.
+- **`runtime-transpose`**: Clean feature branch rebased on `extralifemike/YARG:realguitar` for Real Guitar + Runtime Transpose upstreaming.
 
 ### Setup Instructions
 
 > [!WARNING]
-> Follow every step below—missing Git LFS assets, submodules, or NuGet package restoration will prevent the Unity project from compiling or launching cleanly.
+> Follow every step below: missing Git LFS assets, submodules, or NuGet package restoration will prevent the Unity project from compiling or launching cleanly.
 
 1. Make sure you have [Blender](https://www.blender.org/) installed (required by Unity for importing `.blend` models even if you do not edit them).
 2. Install [Git](https://git-scm.com/downloads) and [Git LFS](https://git-lfs.com) (`git lfs install`).
@@ -109,7 +103,7 @@ FretShift pairs a minimalist geometric **Highway-`F`** vector identity with our 
 
    ![](Images/Contributing/unityignore.png)
 
-7. Select **NuGet → Restore Packages** from the Unity top menu bar if packages do not restore automatically on startup.
+7. Select **NuGet -> Restore Packages** from the Unity top menu bar if packages do not restore automatically on startup.
 
 ### Linux Controller Setup
 
@@ -144,7 +138,7 @@ For resolving Unity scene/prefab merge conflicts cleanly, configure `unityyamlme
     cmd = 'C:\\Program Files\\Unity\\Hub\\Editor\\6000.3.5f2\\Editor\\Data\\Tools\\UnityYAMLMerge.exe' merge -p "$BASE" "$REMOTE" "$LOCAL" "$MERGED"
 ```
 
-## 🤝 Lineage, Upstream YARG & Credits
+## Lineage, Upstream YARG & Credits
 
 FretShift is built directly on the open-source foundation created by the **YARC / YARG** team and contributors, plus the Real Guitar engine work in **extralifemike/YARG**.
 
@@ -158,11 +152,11 @@ FretShift is built directly on the open-source foundation created by the **YARC 
   [Reddit](https://reddit.com/r/yarg) ·
   [Crowdin Localization](https://crowdin.com/project/yarglocalization)
 
-## 🛡️ License
+## License
 
-FretShift (like upstream YARG) is licensed under the [GNU Lesser General Public License v3.0](https://www.gnu.org/licenses/lgpl-3.0.en.html) (or later) — see [`LICENSE`](LICENSE) for details.
+FretShift (like upstream YARG) is licensed under the [GNU Lesser General Public License v3.0](https://www.gnu.org/licenses/lgpl-3.0.en.html) (or later). See [`LICENSE`](LICENSE) for full details.
 
-## 🧰 External Licenses
+## External Licenses
 
 Libraries and assets packaged within the source tree retain their original licenses:
 
@@ -172,14 +166,14 @@ Libraries and assets packaged within the source tree retain their original licen
 | [Unity Standalone File Browser](https://github.com/gkngkc/UnityStandaloneFileBrowser) | [MIT](https://github.com/gkngkc/UnityStandaloneFileBrowser/blob/master/LICENSE.txt) |
 | [Discord GameSDK](https://discord.com/developers/docs/game-sdk/sdk-starter-guide) | Licenseless |
 | [Lucide](https://lucide.dev/) | [ISC](https://lucide.dev/license) |
-| [Unbounded](https://fonts.google.com/specimen/Unbounded), [Barlow](https://fonts.google.com/specimen/Barlow), [Noto Sans Japanese](https://fonts.google.com/noto/specimen/Noto+Sans+JP), [Red Hat Display](https://fonts.google.com/specimen/Red+Hat+Display), and [Noto Sans Symbols 2](https://fonts.google.com/noto/specimen/Noto+Sans+Symbols+2) | [Open Font License](https://scripts.sil.org/cms/scripts/page.php?site_id=nrsi&id=OFL) |
+| [Outfit](https://fonts.google.com/specimen/Outfit), [Plus Jakarta Sans](https://fonts.google.com/specimen/Plus+Jakarta+Sans), [Inter](https://fonts.google.com/specimen/Inter), [JetBrains Mono](https://fonts.google.com/specimen/JetBrains+Mono), [Unbounded](https://fonts.google.com/specimen/Unbounded), [Barlow](https://fonts.google.com/specimen/Barlow), [Noto Sans Japanese](https://fonts.google.com/noto/specimen/Noto+Sans+JP), [Red Hat Display](https://fonts.google.com/specimen/Red+Hat+Display), and [Noto Sans Symbols 2](https://fonts.google.com/noto/specimen/Noto+Sans+Symbols+2) | [Open Font License](https://scripts.sil.org/cms/scripts/page.php?site_id=nrsi&id=OFL) |
 | [PolyHaven](https://polyhaven.com/) | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | [BASS](https://www.un4seen.com/) | [Proprietary](https://www.un4seen.com/) (free for non-commercial use) |
 | [Haukcode.sACN](https://github.com/HakanL/Haukcode.sACN) | [MIT](https://github.com/HakanL/Haukcode.sACN/blob/master/LICENSE) |
 | [aperitif chatter.wav by soundslikewillem](https://freesound.org/s/449550/) | [Attribution NonCommercial 4.0](https://creativecommons.org/licenses/by-nc/4.0/) |
 | [Crowd after Encore.wav by soundslikewillem](https://freesound.org/s/193064/) | [Attribution NonCommercial 4.0](https://creativecommons.org/licenses/by-nc/4.0/) |
 
-## 📦 External Assets and Libraries
+## External Assets and Libraries
 
 Additional libraries installed via NuGet, Unity Package Manager, or Git submodules:
 

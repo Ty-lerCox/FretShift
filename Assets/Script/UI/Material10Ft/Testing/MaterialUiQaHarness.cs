@@ -63,6 +63,17 @@ namespace YARG.UI.Material10Ft.Testing
                 return;
             }
 
+            string? brandingCaptureDir = GetArg("-ui-capture-branding-dir");
+            if (!string.IsNullOrWhiteSpace(brandingCaptureDir))
+            {
+                _started = true;
+                var bHost = new GameObject("MaterialUiBrandingCapture");
+                DontDestroyOnLoad(bHost);
+                var bHarness = bHost.AddComponent<MaterialUiQaHarness>();
+                bHarness.RunBrandingCaptureAsync(brandingCaptureDir!).Forget();
+                return;
+            }
+
             string? captureDir = GetArg("-ui-capture-dir");
             if (string.IsNullOrWhiteSpace(captureDir))
             {
@@ -74,6 +85,71 @@ namespace YARG.UI.Material10Ft.Testing
             DontDestroyOnLoad(host);
             var harness = host.AddComponent<MaterialUiQaHarness>();
             harness.RunAsync(captureDir!).Forget();
+        }
+
+        private async UniTaskVoid RunBrandingCaptureAsync(string captureDir)
+        {
+            int exitCode = 0;
+            try
+            {
+                Directory.CreateDirectory(captureDir);
+                YargLogger.LogInfo($"[MaterialUiQaHarness] Branding capture -> {captureDir}");
+
+                await UniTask.WaitUntil(() =>
+                    MenuManager.Instance != null &&
+                    !LoadingScreen.IsActive &&
+                    AccountContainer.IsInitialized);
+
+                for (int i = 0; i < 6; i++)
+                {
+                    await UniTask.Delay(120);
+                    if (DialogManager.Instance != null && DialogManager.Instance.IsDialogShowing)
+                    {
+                        DialogManager.Instance.ClearDialog();
+                    }
+                }
+
+                ToastManager.Instance?.ClearAllActiveToastsImmediate();
+
+                // 1. Live V3 Main Menu Hub (verifying unified Studio Gold Highway-F brand mark & footer)
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.MainMenu);
+                await UniTask.Delay(250);
+                await CaptureScreenAsync(Path.Combine(captureDir, "03_main_menu_v3_branding.png"));
+
+                // 2. Startup Splash / Loading Screen
+                if (LoadingScreen.Instance != null)
+                {
+                    LoadingScreen.Instance.gameObject.SetActive(true);
+                    LoadingScreen.Instance.LoadingPhrase.text = "Updating Song Sources and Genres...";
+                    LoadingScreen.Instance.SubPhrase.text = "Song Sources, Genres";
+                    await UniTask.Delay(320);
+                    await CaptureScreenAsync(Path.Combine(captureDir, "01_loading_startup_splash.png"));
+
+                    // 3. Song-Scanning Loading Screen
+                    LoadingScreen.Instance.LoadingPhrase.text = "Scanning songs...";
+                    LoadingScreen.Instance.SubPhrase.text = "Indexing library folders and Real Guitar arrangements";
+                    await UniTask.Delay(420);
+                    await CaptureScreenAsync(Path.Combine(captureDir, "02_loading_song_scan.png"));
+
+                    LoadingScreen.Instance.gameObject.SetActive(false);
+                }
+
+                YargLogger.LogInfo("[MaterialUiQaHarness] Branding capture complete.");
+            }
+            catch (Exception ex)
+            {
+                exitCode = 1;
+                YargLogger.LogException(ex, "[MaterialUiQaHarness] Branding capture failed.");
+            }
+            finally
+            {
+                await UniTask.Delay(150);
+#if UNITY_EDITOR
+                UnityEditor.EditorApplication.isPlaying = false;
+#else
+                Application.Quit(exitCode);
+#endif
+            }
         }
 
         private async UniTaskVoid RunAsync(string captureDir)

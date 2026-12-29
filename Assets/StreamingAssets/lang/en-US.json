@@ -302,7 +302,7 @@
             "NoFailScore": "Score saving disabled: No fail was toggled.",
             "ResumeAfterFailInvalidate": "Score saving disabled: Resuming after failure invalidated score.",
             "TooManyPauses": "Score saving disabled: Too many pauses.",
-            "ProfileLoadWarning": "{0} profile(s) could not be loaded by this version of YARG. They are kept and will be retried after an update, or can be removed from the profile list.",
+            "ProfileLoadWarning": "{0} profile(s) could not be loaded by this version of FretShift. They are kept and will be retried after an update, or can be removed from the profile list.",
             "SettingsReset": "Some settings couldn't be read and were reset. Old file backed up.",
             "SettingsNotSaved": "Settings couldn't be read or backed up, so changes won't be saved.",
             "UnsupportedDevice": "Automatic profile creation is not supported for {0}!"
@@ -310,8 +310,8 @@
         "Dialog": {
             "DontShowAgain": "Don't Show Again",
             "AntiPiracy": {
-                "Title": "YARG Anti-Piracy Statement",
-                "Description": "<b>YARG stands firmly against all forms of piracy.</b> We neither support nor endorse piracy, as it is a violation of copyright law with serious legal consequences. Our platform's importable content—designed for creators to share their work and for educational purposes—does not justify or excuse piracy.\n\nYARG itself <b>does not</b> use any ripped/pirated assets or music and never will. By using YARG, users agree not to promote or endorse piracy in any way through our platform. Upholding these principles ensures a community that respects copyright, creativity, and legal standards.\n\nYARG stands for \"Yet Another Rhythm Game\" and NOT for pirates.",
+                "Title": "FretShift Anti-Piracy Statement",
+                "Description": "<b>FretShift and upstream YARG stand firmly against all forms of piracy.</b> We neither support nor endorse piracy, as it is a violation of copyright law with serious legal consequences. Our platform's importable content, designed for creators to share their work and for educational practice, does not justify or excuse piracy.\n\nFretShift itself <b>does not</b> distribute any ripped or pirated assets or music and never will. By using FretShift, users agree not to promote or endorse piracy in any way through our platform. Upholding these principles ensures a community that respects copyright, creativity, and legal standards.",
                 "Confirm": "I Understand"
             },
             "BadSongs": {
@@ -337,7 +337,7 @@
             },
             "FlashingLights": {
                 "Title": "Flashing Lights Warning",
-                "Description": "<b>YARG contains flashing lights and patterns that may trigger seizures,</b> even in people with no history of epilepsy. If you feel dizzy, disoriented, or notice changes in your vision or muscle twitching, stop playing immediately and seek medical advice.\n\nReduce Flashing Lights tones down flashing in venues, but does not remove all of it. You can change this at any time in the Graphics settings.",
+                "Description": "<b>FretShift contains flashing lights and patterns that may trigger seizures,</b> even in people with no history of epilepsy. If you feel dizzy, disoriented, or notice changes in your vision or muscle twitching, stop playing immediately and seek medical advice.\n\nReduce Flashing Lights tones down flashing in venues, but does not remove all of it. You can change this at any time in the Graphics settings.",
                 "Confirm": "I Understand"
             },
             "FriendlyBindingDialog": {
