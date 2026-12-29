@@ -33,6 +33,7 @@ namespace YARG.Gameplay.HUD
         private TopHeaderBar _header = null!;
         private readonly PauseKeyShiftController _keyShift = new();
         private static readonly LiveVocalMixerState _vocalMixer = new();
+        private static readonly LiveGuitarMonitorState _guitarMixer = new();
 
         // Left Practice / Song Info Pane
         private TextMeshProUGUI _leftKicker = null!;
@@ -45,6 +46,15 @@ namespace YARG.Gameplay.HUD
         private Image _muteSingerBtnBg = null!;
         private TextMeshProUGUI _muteSingerBtnTxt = null!;
         private TextMeshProUGUI _masterValTxt = null!;
+
+        // Live Real Guitar Monitor Strip (Zero Song Restart! Shown whenever Real Guitar is active)
+        private RectTransform _guitarMonitorWell = null!;
+        private Image _guitarVolBg = null!;
+        private TextMeshProUGUI _guitarVolTxt = null!;
+        private Image _muteGuitarBtnBg = null!;
+        private TextMeshProUGUI _muteGuitarBtnTxt = null!;
+        private Image _guitarToneBtnBg = null!;
+        private TextMeshProUGUI _guitarToneBtnTxt = null!;
 
         // Runtime Key Shift + Smart Capo Live Instruction Banner
         private TextMeshProUGUI _keyShiftStatusTxt = null!;
@@ -92,6 +102,7 @@ namespace YARG.Gameplay.HUD
             if (SettingsManager.Settings != null)
             {
                 _vocalMixer.SyncFromCurrent(SettingsManager.Settings.VocalsVolume.Value);
+                _guitarMixer.SyncFromCurrent(SettingsManager.Settings.RealGuitarVolume.Value);
             }
             _pauseSpine?.SetFocusedIndex(0, notify: false, scrollToFocused: false);
         }
@@ -378,6 +389,78 @@ namespace YARG.Gameplay.HUD
             var mpTxt = MaterialLayout.CreateText(mPlus, "+", 19f, MaterialTokens.EmeraldMint, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(mpTxt, height: 20f, flexW: 0f, flexH: 0f);
             MaterialLayout.MakeInteractive(mPlus, () => StepLiveMasterVolume(1));
+
+            // 3. Live Real Guitar Monitor Strip (Shown whenever >= 1 Real Guitar player is active; 0 song restart!)
+            _guitarMonitorWell = MaterialLayout.CreatePanel(
+                parent,
+                "LiveGuitarMonitorWell",
+                MaterialTokens.BgWell,
+                radius: 14,
+                borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.34f),
+                borderThickness: 1);
+            MaterialLayout.SetLayout(_guitarMonitorWell, height: 74f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(_guitarMonitorWell, spacing: 12f, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleLeft);
+
+            var gtrZone = MaterialLayout.CreateChild(_guitarMonitorWell, "GuitarMonVolZone");
+            MaterialLayout.SetLayout(gtrZone, flexW: 1.35f, flexH: 1f, minW: 0f);
+            MaterialLayout.AddVLayout(gtrZone, spacing: 4f, padding: new RectOffset(0, 0, 8, 8), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+
+            var gtrLbl = MaterialLayout.CreateText(gtrZone, "GUITAR MON VOL (LIVE · 0 RESTART)", 11f, MaterialTokens.EmeraldMint, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            gtrLbl.characterSpacing = 1.0f;
+            MaterialLayout.SetLayout(gtrLbl, height: 14f, flexW: 1f, flexH: 0f);
+
+            var gtrCtrls = MaterialLayout.CreateChild(gtrZone, "GuitarMonCtrls");
+            MaterialLayout.SetLayout(gtrCtrls, height: 34f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(gtrCtrls, spacing: 6f, align: TextAnchor.MiddleLeft);
+
+            var gMinus = MaterialLayout.CreatePanel(gtrCtrls, "GtrMonMinus", MaterialTokens.BgElevated, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.42f), borderThickness: 1, raycastTarget: true);
+            MaterialLayout.SetLayout(gMinus, width: 34f, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(gMinus, align: TextAnchor.MiddleCenter);
+            var gmTxt = MaterialLayout.CreateText(gMinus, "-", 19f, MaterialTokens.EmeraldMint, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(gmTxt, height: 20f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(gMinus, () => StepLiveGuitarMonitorVolume(-1));
+
+            var gValPill = MaterialLayout.CreatePanel(gtrCtrls, "GtrMonValPill", MaterialTokens.BgTonal, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.34f), borderThickness: 1);
+            _guitarVolBg = gValPill.GetComponent<Image>();
+            MaterialLayout.SetLayout(gValPill, width: 68f, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(gValPill, align: TextAnchor.MiddleCenter);
+            _guitarVolTxt = MaterialLayout.CreateText(gValPill, "80%", 14.5f, MaterialTokens.EmeraldBright, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            MaterialLayout.SetLayout(_guitarVolTxt, height: 20f, flexW: 0f, flexH: 0f);
+
+            var gPlus = MaterialLayout.CreatePanel(gtrCtrls, "GtrMonPlus", MaterialTokens.BgElevated, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.42f), borderThickness: 1, raycastTarget: true);
+            MaterialLayout.SetLayout(gPlus, width: 34f, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(gPlus, align: TextAnchor.MiddleCenter);
+            var gpTxt = MaterialLayout.CreateText(gPlus, "+", 19f, MaterialTokens.EmeraldMint, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(gpTxt, height: 20f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(gPlus, () => StepLiveGuitarMonitorVolume(1));
+
+            var muteGtrBtn = MaterialLayout.CreatePanel(gtrCtrls, "ToggleHearGuitarBtn", MaterialTokens.BgElevated, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.48f), borderThickness: 1, raycastTarget: true);
+            _muteGuitarBtnBg = muteGtrBtn.GetComponent<Image>();
+            MaterialLayout.SetLayout(muteGtrBtn, height: 32f, flexW: 1f, flexH: 0f, minW: 108f);
+            MaterialLayout.AddHLayout(muteGtrBtn, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
+            _muteGuitarBtnTxt = MaterialLayout.CreateText(muteGtrBtn, "MUTE GUITAR", 12.5f, MaterialTokens.EmeraldBright, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            MaterialLayout.SetLayout(_muteGuitarBtnTxt, height: 18f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(muteGtrBtn, ToggleLiveHearGuitar);
+
+            var gDiv = MaterialLayout.CreatePanel(_guitarMonitorWell, "GuitarMonDivider", MaterialTokens.Hairline, radius: 1);
+            MaterialLayout.SetLayout(gDiv, width: 1f, height: 48f, flexW: 0f, flexH: 0f);
+
+            var toneZone = MaterialLayout.CreateChild(_guitarMonitorWell, "GuitarToneZone");
+            MaterialLayout.SetLayout(toneZone, flexW: 0.90f, flexH: 1f, minW: 0f);
+            MaterialLayout.AddVLayout(toneZone, spacing: 4f, padding: new RectOffset(2, 0, 8, 8), align: TextAnchor.MiddleRight, expandWidth: true, expandHeight: false);
+
+            var toneLbl = MaterialLayout.CreateText(toneZone, "AMP TONE (0 MS)", 11f, MaterialTokens.Cyan, FontWeight.Bold, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
+            toneLbl.characterSpacing = 1.0f;
+            MaterialLayout.SetLayout(toneLbl, height: 14f, flexW: 1f, flexH: 0f);
+
+            var toneBtn = MaterialLayout.CreatePanel(toneZone, "CycleGuitarToneBtn", MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.16f), radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.45f), borderThickness: 1, raycastTarget: true);
+            _guitarToneBtnBg = toneBtn.GetComponent<Image>();
+            MaterialLayout.SetLayout(toneBtn, height: 32f, flexW: 1f, flexH: 0f, minW: 138f);
+            MaterialLayout.AddHLayout(toneBtn, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
+            _guitarToneBtnTxt = MaterialLayout.CreateText(toneBtn, "TONE: CLEAN AMP", 12.5f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            MaterialLayout.SetLayout(_guitarToneBtnTxt, height: 18f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(toneBtn, CycleLiveGuitarTone);
+            _guitarMonitorWell.gameObject.SetActive(false);
         }
 
         protected override void RefreshScreen()
@@ -429,6 +512,9 @@ namespace YARG.Gameplay.HUD
             _muteSingerBtnBg.color = vocMuted ? MaterialTokens.Amber : MaterialTokens.BgElevated;
 
             _masterValTxt.text = $"{Mathf.RoundToInt(mstVol * 100f)}%";
+
+            // Live Real Guitar Monitor Strip Bindings
+            BindLiveGuitarMonitorStrip();
 
             _keyShiftStatusTxt.text = _keyShift.FormatCurrentVsPendingSummary();
             _keyShiftStatusTxt.color = hasPendingKey ? MaterialTokens.Gold : MaterialTokens.TextBright;
@@ -756,6 +842,139 @@ namespace YARG.Gameplay.HUD
             float next = _vocalMixer.StepMasterVolume(cur, deltaSteps);
             SettingsManager.Settings.MasterMusicVolume.Value = next;
             GlobalAudioHandler.SetMasterVolume(next);
+            SettingsManager.SaveSettings();
+            RefreshScreen();
+        }
+
+        private bool HasActiveRealGuitarPlayer(out ProGuitarPlayer? firstRgPlayer)
+        {
+            firstRgPlayer = FindActiveProGuitarPlayer();
+            if (firstRgPlayer != null)
+            {
+                return true;
+            }
+
+            return PlayerContainer.Players.Any(p => !p.Profile.IsBot && p.Profile.GameMode == GameMode.ProGuitar);
+        }
+
+        private bool ResolveCurrentHearGuitar(ProGuitarPlayer? rgPlayer)
+        {
+            if (rgPlayer != null)
+            {
+                return rgPlayer.IsHearingGuitar;
+            }
+
+            return SettingsManager.Settings?.RealGuitarHearGuitar?.Value ?? false;
+        }
+
+        private void BindLiveGuitarMonitorStrip()
+        {
+            bool showGuitarStrip = HasActiveRealGuitarPlayer(out var rgPlayer);
+            _guitarMonitorWell.gameObject.SetActive(showGuitarStrip);
+            if (!showGuitarStrip || SettingsManager.Settings == null)
+            {
+                return;
+            }
+
+            bool hearGuitar = ResolveCurrentHearGuitar(rgPlayer);
+            float gtrVol = SettingsManager.Settings.RealGuitarVolume.Value;
+            var tone = SettingsManager.Settings.RealGuitarMonitorTone.Value;
+            bool audible = LiveGuitarMonitorState.IsAudible(hearGuitar, gtrVol);
+
+            _guitarVolTxt.text = LiveGuitarMonitorState.FormatVolumePill(hearGuitar, gtrVol);
+            _guitarVolTxt.color = audible ? MaterialTokens.EmeraldBright : MaterialTokens.CrimsonSoft;
+            _guitarVolBg.color = audible
+                ? MaterialTokens.BgTonal
+                : MaterialTokens.WithAlpha(MaterialTokens.Crimson, 0.20f);
+
+            _muteGuitarBtnTxt.text = LiveGuitarMonitorState.FormatToggleButtonLabel(hearGuitar, gtrVol);
+            _muteGuitarBtnTxt.color = audible ? MaterialTokens.EmeraldBright : MaterialTokens.CyanDarkText;
+            _muteGuitarBtnBg.color = audible ? MaterialTokens.BgElevated : MaterialTokens.Amber;
+
+            _guitarToneBtnTxt.text = LiveGuitarMonitorState.FormatToneChip(tone);
+            bool isCrunch = tone == RealGuitarMonitorTone.Crunch;
+            _guitarToneBtnTxt.color = isCrunch ? MaterialTokens.Gold : MaterialTokens.Cyan;
+            _guitarToneBtnBg.color = isCrunch
+                ? MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.18f)
+                : MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.16f);
+        }
+
+        private void ApplyLiveGuitarMonitorState(bool hearGuitar, float volume)
+        {
+            if (SettingsManager.Settings == null)
+            {
+                return;
+            }
+
+            float clamped = Mathf.Clamp(volume, 0f, LiveGuitarMonitorState.MAX_VOLUME);
+            SettingsManager.Settings.RealGuitarVolume.Value = clamped;
+            SettingsManager.Settings.RealGuitarHearGuitar.Value = hearGuitar;
+
+            if (GameplayManager?.Players != null)
+            {
+                for (int i = 0; i < GameplayManager.Players.Count; i++)
+                {
+                    if (GameplayManager.Players[i] is ProGuitarPlayer pg && !pg.IsBot)
+                    {
+                        pg.SetMonitorVolume(clamped);
+                        pg.SetHearGuitar(hearGuitar);
+                    }
+                }
+            }
+
+            SettingsManager.SaveSettings();
+            RefreshScreen();
+        }
+
+        private void StepLiveGuitarMonitorVolume(int deltaSteps)
+        {
+            if (SettingsManager.Settings == null)
+            {
+                return;
+            }
+
+            HasActiveRealGuitarPlayer(out var rgPlayer);
+            bool curHear = ResolveCurrentHearGuitar(rgPlayer);
+            float curVol = SettingsManager.Settings.RealGuitarVolume.Value;
+            var (nextHear, nextVol) = _guitarMixer.StepVolume(curHear, curVol, deltaSteps);
+            ApplyLiveGuitarMonitorState(nextHear, nextVol);
+        }
+
+        private void ToggleLiveHearGuitar()
+        {
+            if (SettingsManager.Settings == null)
+            {
+                return;
+            }
+
+            HasActiveRealGuitarPlayer(out var rgPlayer);
+            bool curHear = ResolveCurrentHearGuitar(rgPlayer);
+            float curVol = SettingsManager.Settings.RealGuitarVolume.Value;
+            var (nextHear, nextVol) = _guitarMixer.ToggleHearGuitar(curHear, curVol);
+            ApplyLiveGuitarMonitorState(nextHear, nextVol);
+        }
+
+        private void CycleLiveGuitarTone()
+        {
+            if (SettingsManager.Settings == null)
+            {
+                return;
+            }
+
+            var nextTone = LiveGuitarMonitorState.CycleTone(SettingsManager.Settings.RealGuitarMonitorTone.Value);
+            SettingsManager.Settings.RealGuitarMonitorTone.Value = nextTone;
+
+            if (GameplayManager?.Players != null)
+            {
+                for (int i = 0; i < GameplayManager.Players.Count; i++)
+                {
+                    if (GameplayManager.Players[i] is ProGuitarPlayer pg && !pg.IsBot)
+                    {
+                        pg.SetMonitorTone(nextTone);
+                    }
+                }
+            }
+
             SettingsManager.SaveSettings();
             RefreshScreen();
         }

@@ -119,6 +119,7 @@ namespace YARG.Audio.BASS
 
         public override PushStream CreatePushStream(int sampleRate, int channelCount)
         {
+            _output?.Device.Use();
             var stream = BassPushStream.Create(sampleRate, channelCount);
             if (stream == null)
             {
@@ -126,7 +127,8 @@ namespace YARG.Audio.BASS
                     $"Failed to create BASS push stream: {Bass.LastError}");
             }
 
-            _router.AddPushStream(stream, null);
+            var outputChannel = CreateOutputChannel(SettingsManager.Settings?.OutputChannelDefault.Value ?? 0);
+            _router.AddPushStream(stream, outputChannel);
             return stream;
         }
 

@@ -2922,11 +2922,21 @@
             },
             "RealGuitarHearGuitar": {
                 "Name": "Hear My Guitar",
-                "Description": "Plays your guitar through the same speakers as YARG while you play Real Guitar. Off: the cable is only used to check your notes, and you hear just the song. Applies from the next song."
+                "Description": "Plays your guitar live through the same speakers or ASIO headphones as YARG while you play Real Guitar. Can also be toggled live mid-song from the Pause HUD."
             },
             "RealGuitarAutoMonitorTransposed": {
                 "Name": "Auto-Hear Guitar When Shifted",
                 "Description": "Automatically plays your pitch-shifted guitar through the speakers whenever Key Shift or Virtual Standard E Tuning shifts your guitar pitch, even if Hear My Guitar is off."
+            },
+            "RealGuitarMonitorTone": {
+                "Name": "Real Guitar Monitor Tone",
+                "Description": "Zero-latency preamp makeup gain and amp voicing for live Real Guitar monitoring. Clean Amp boosts quiet pickup DI with warm cabinet rolloff; Crunch adds rock overdrive; Acoustic adds body and sparkle; Dry provides clean transparent boost.",
+                "Dropdown": {
+                    "Dry": "Dry (Clean Boost)",
+                    "CleanAmp": "Clean Amp",
+                    "Crunch": "Crunch",
+                    "Acoustic": "Acoustic"
+                }
             },
             "RealGuitarKeepStandardTuning": {
                 "Name": "Keep Standard E Tuning (Virtual Drop)",

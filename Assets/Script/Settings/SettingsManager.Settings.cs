@@ -659,8 +659,18 @@ namespace YARG.Settings
             /// <summary>Opt-in Smart Capo Auto-Drop (off by default = Keep Original Capo / Pure Digital Transpose like a drop pedal)</summary>
             public ToggleSetting RealGuitarSmartCapoSubtraction { get; } = new(false);
 
-            /// <summary>How loud you hear your own guitar in Real Guitar</summary>
-            public VolumeSetting RealGuitarVolume { get; } = new(0.8f);
+            /// <summary>Zero-latency preamp makeup gain and amp voicing preset for live Real Guitar monitoring</summary>
+            public DropdownSetting<RealGuitarMonitorTone> RealGuitarMonitorTone { get; } =
+                new(YARG.Settings.RealGuitarMonitorTone.CleanAmp)
+                {
+                    YARG.Settings.RealGuitarMonitorTone.Dry,
+                    YARG.Settings.RealGuitarMonitorTone.CleanAmp,
+                    YARG.Settings.RealGuitarMonitorTone.Crunch,
+                    YARG.Settings.RealGuitarMonitorTone.Acoustic,
+                };
+
+            /// <summary>How loud you hear your own guitar in Real Guitar (up to 200%)</summary>
+            public VolumeSetting RealGuitarVolume { get; } = new(0.8f, 2f);
 
             /// <summary>How loud Real Guitar's miss sound is, on top of SFX Volume (2 by default, up to 3x)</summary>
             public VolumeSetting RealGuitarMissVolume { get; } = new(2f, 3f);

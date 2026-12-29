@@ -279,6 +279,19 @@ namespace YARG.Gameplay.Player
         /// <summary>The guitar listener, or null if this player isn't heard (bot, replay or no input).</summary>
         public RealGuitarListener Listener => _listener;
 
+        /// <summary>True when live Real Guitar monitoring is currently enabled on this player's listener.</summary>
+        public bool IsHearingGuitar =>
+            _listener != null ? _listener.HearGuitar : (SettingsManager.Settings?.RealGuitarHearGuitar?.Value ?? false);
+
+        /// <summary>Toggles live guitar monitoring ON/OFF immediately mid-song with zero song restart.</summary>
+        public void SetHearGuitar(bool hear) => _listener?.SetHearGuitar(hear);
+
+        /// <summary>Updates live guitar monitor volume (0..2.0) immediately mid-song with zero song restart.</summary>
+        public void SetMonitorVolume(float volume) => _listener?.SetMonitorVolume(volume);
+
+        /// <summary>Updates live guitar monitor preamp/tone preset immediately mid-song with zero song restart.</summary>
+        public void SetMonitorTone(RealGuitarMonitorTone tone) => _listener?.SetMonitorTone(tone);
+
         /// <summary>The audio input the guitar is heard on (for remembering what it was last tuned to).</summary>
         public string InputName => _listener?.DeviceName ?? string.Empty;
 

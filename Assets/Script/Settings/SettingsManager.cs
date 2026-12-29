@@ -131,9 +131,10 @@ namespace YARG.Settings
                 nameof(Settings.RealGuitarWasapiChannel),
                 nameof(Settings.RealGuitarHearGuitar),
                 nameof(Settings.RealGuitarAutoMonitorTransposed),
+                nameof(Settings.RealGuitarMonitorTone),
+                nameof(Settings.RealGuitarVolume),
                 nameof(Settings.RealGuitarKeepStandardTuning),
                 nameof(Settings.RealGuitarSmartCapoSubtraction),
-                nameof(Settings.RealGuitarVolume),
                 nameof(Settings.RealGuitarMissVolume),
 
                 new HeaderMetadata("RealGuitarHighway"),

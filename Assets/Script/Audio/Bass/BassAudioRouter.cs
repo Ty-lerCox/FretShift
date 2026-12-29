@@ -16,7 +16,8 @@ namespace YARG.Audio.BASS
     {
         private readonly HashSet<BassMonitor>  _monitors = new();
         private readonly HashSet<BassSong>     _songs    = new();
-        private readonly List<BassPushStream>  _pushStreams = new();
+        private readonly List<(BassPushStream Stream, OutputChannel? Channel)> _pushStreams = new();
+        private readonly object                _pushStreamsLock = new();
         // Songs are added and removed from song-scan worker threads (length probing loads audio)
         // while the main thread enumerates them. Guards _songs and _finishedReadAheadStats.
         private readonly object                _songsLock = new();
@@ -49,12 +50,15 @@ namespace YARG.Audio.BASS
             }
 
             _monitors.Clear();
-            foreach (var stream in _pushStreams)
+            lock (_pushStreamsLock)
             {
-                stream.Disposed -= OnPushStreamDisposed;
-            }
+                foreach (var (stream, _) in _pushStreams)
+                {
+                    stream.Disposed -= OnPushStreamDisposed;
+                }
 
-            _pushStreams.Clear();
+                _pushStreams.Clear();
+            }
         }
 
         public bool Connect(BassOutput output, int deviceId)
@@ -97,47 +101,63 @@ namespace YARG.Audio.BASS
 
         internal void AddPushStream(BassPushStream stream, OutputChannel? outputChannel)
         {
-            if (_pushStreams.Contains(stream))
+            lock (_pushStreamsLock)
             {
-                YargLogger.LogFormatError("Push stream {0} is already registered", stream.Handle);
-                return;
-            }
+                for (int i = 0; i < _pushStreams.Count; i++)
+                {
+                    if (ReferenceEquals(_pushStreams[i].Stream, stream))
+                    {
+                        YargLogger.LogFormatError("Push stream {0} is already registered", stream.Handle);
+                        return;
+                    }
+                }
 
-            if (_output != null && !AttachPushStream(stream, outputChannel))
-            {
-                stream.Dispose();
-                return;
-            }
+                if (_output != null && !AttachPushStream(stream, outputChannel))
+                {
+                    stream.Dispose();
+                    return;
+                }
 
-            _pushStreams.Add(stream);
-            stream.Disposed += OnPushStreamDisposed;
+                _pushStreams.Add((stream, outputChannel));
+                stream.Disposed += OnPushStreamDisposed;
+            }
         }
 
         internal void RemovePushStream(BassPushStream stream)
         {
-            if (!_pushStreams.Remove(stream))
+            lock (_pushStreamsLock)
             {
-                return;
-            }
+                int idx = _pushStreams.FindIndex(entry => ReferenceEquals(entry.Stream, stream));
+                if (idx < 0)
+                {
+                    return;
+                }
 
-            stream.Disposed -= OnPushStreamDisposed;
-            if (_output != null)
-            {
-                _output.DetachPushStream(stream);
+                _pushStreams.RemoveAt(idx);
+                stream.Disposed -= OnPushStreamDisposed;
+                if (_output != null)
+                {
+                    _output.DetachPushStream(stream);
+                }
             }
         }
 
         private void OnPushStreamDisposed(BassPushStream stream)
         {
-            if (!_pushStreams.Remove(stream))
+            lock (_pushStreamsLock)
             {
-                return;
-            }
+                int idx = _pushStreams.FindIndex(entry => ReferenceEquals(entry.Stream, stream));
+                if (idx < 0)
+                {
+                    return;
+                }
 
-            stream.Disposed -= OnPushStreamDisposed;
-            if (_output != null)
-            {
-                _output.DetachPushStream(stream);
+                _pushStreams.RemoveAt(idx);
+                stream.Disposed -= OnPushStreamDisposed;
+                if (_output != null)
+                {
+                    _output.DetachPushStream(stream);
+                }
             }
         }
 
@@ -148,32 +168,38 @@ namespace YARG.Audio.BASS
 
         private bool AttachPushStreams(BassOutput output)
         {
-            if (_pushStreams.Count == 0)
+            lock (_pushStreamsLock)
             {
+                if (_pushStreams.Count == 0)
+                {
+                    return true;
+                }
+
+                foreach (var (stream, channel) in _pushStreams)
+                {
+                    if (!AttachPushStream(stream, channel))
+                    {
+                        return false;
+                    }
+                }
+
                 return true;
             }
-
-            foreach (var stream in _pushStreams)
-            {
-                if (!AttachPushStream(stream, null))
-                {
-                    return false;
-                }
-            }
-
-            return true;
         }
 
         private void DetachPushStreams()
         {
-            if (_output == null)
+            lock (_pushStreamsLock)
             {
-                return;
-            }
+                if (_output == null)
+                {
+                    return;
+                }
 
-            foreach (var stream in _pushStreams)
-            {
-                _output.DetachPushStream(stream);
+                foreach (var (stream, _) in _pushStreams)
+                {
+                    _output.DetachPushStream(stream);
+                }
             }
         }
 

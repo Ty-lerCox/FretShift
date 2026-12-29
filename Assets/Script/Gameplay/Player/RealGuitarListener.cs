@@ -42,10 +42,12 @@ namespace YARG.Gameplay.Player
         // polled; a larger buffer doesn't make it later). 20 ms was too tight: audio was lost between polls.
         private const float EXCLUSIVE_BUFFER_SECONDS = 0.05f;
         private const float EXCLUSIVE_PERIOD_SECONDS = 0.005f;
-        private const double MONITOR_MAX_QUEUE = 0.03; // seconds of guitar waiting to play; more is dropped
+        private const double MONITOR_MAX_QUEUE = 0.018;    // ~18 ms max push queue headroom on ASIO / routed output
+        private const double MONITOR_TARGET_CUSHION = 0.006; // ~6 ms smooth cushion when draining clock drift
 
         private bool _exclusive;
         private readonly RealGuitarInputs.Choice _choice;
+        private readonly int _mainThreadId;
 
         // ASIO opened for input only, by this listener
         private volatile int _asioDevice = -1;
@@ -74,20 +76,23 @@ namespace YARG.Gameplay.Player
         private int _channels = 1;
         private float[] _interleaved = Array.Empty<float>();
         private float[] _mono = Array.Empty<float>();
-        private float[] _shiftedMono = Array.Empty<float>();
+        private float[] _monitorScratch = Array.Empty<float>();
+        private float[] _routedDrainScratch = Array.Empty<float>();
         private int _monitorStream;          // fallback: through YARG's sound system
-        private GuitarMonitor? _guitarMonitor; // preferred: its own low-delay connection to the speakers
+        private GuitarMonitor? _guitarMonitor; // preferred on shared Windows output: its own low-delay connection
 
         // Multi-channel WASAPI extraction (e.g. Scarlett Solo Input 2 = Right channel)
         private readonly RealGuitarWasapiChannelMode _wasapiChannelMode;
         private float[] _channelPeaks = Array.Empty<float>();
         private int _autoSelectedChannel = -1;
 
-        // Real-time pitch-shifted guitar monitor DSP (monitor-only; note detector ALWAYS receives raw unshifted _mono!)
+        // Real-time low-latency (~12.7 ms) pitch-shifted & tone-shaped guitar monitor DSP
+        // (monitor-only; note detector ALWAYS receives raw unshifted _mono!)
         private readonly int _monitorPitchShiftSemitones;
         private readonly object _shiftLock = new();
-        private int _monitorShiftStream;
-        private BassPitchShiftDsp? _monitorPitchShiftDsp;
+        private LowLatencyGuitarPitchShifter? _monitorPitchShifter;
+        private readonly GuitarMonitorToneProcessor _toneProcessor = new();
+        private volatile RealGuitarMonitorTone _monitorTone = RealGuitarMonitorTone.CleanAmp;
         private bool _wasShiftActive;
 
         private volatile bool _stop;
@@ -116,11 +121,13 @@ namespace YARG.Gameplay.Player
 
         public RealGuitarListener(bool exclusive, int monitorPitchShiftSemitones = 0)
         {
+            _mainThreadId = Thread.CurrentThread.ManagedThreadId;
             _exclusive = exclusive;
             _monitorPitchShiftSemitones = Math.Clamp(monitorPitchShiftSemitones, -12, 12);
             bool userHearGuitar = SettingsManager.Settings?.RealGuitarHearGuitar?.Value ?? false;
             bool autoMonitorTransposed = SettingsManager.Settings?.RealGuitarAutoMonitorTransposed?.Value ?? true;
             _hearGuitar = userHearGuitar || (_monitorPitchShiftSemitones != 0 && autoMonitorTransposed);
+            _monitorTone = SettingsManager.Settings?.RealGuitarMonitorTone?.Value ?? RealGuitarMonitorTone.CleanAmp;
             _wasapiChannelMode = SettingsManager.Settings?.RealGuitarWasapiChannel?.Value
                 ?? RealGuitarWasapiChannelMode.Auto;
             _choice = RealGuitarInputs.Parse(SettingsManager.Settings?.RealGuitarInput?.Value);
@@ -135,9 +142,10 @@ namespace YARG.Gameplay.Player
                 }
             }
 
-            // Created here, on the game's thread, so it plays on YARG's output device
+            // Created here, on the game's thread, so it plays on YARG's output device.
+            // Never create the legacy shared _monitorStream when routing directly into YARG's ASIO/WASAPI mixer.
             HookVolumeCallbacks();
-            if (_hearGuitar)
+            if (_hearGuitar && !GuitarMonitorRoutingPolicy.ShouldRouteDirectlyToOutputMixer(OutputName, out _))
             {
                 StartMonitor();
             }
@@ -270,19 +278,20 @@ namespace YARG.Gameplay.Player
                 Bass.ChannelSetAttribute(_monitorStream, ChannelAttribute.Frequency, frequency);
             }
             _openedFrequency = frequency;
+            _sampleRate = frequency;
+            _toneProcessor.Configure(frequency);
             InitializeMonitorPitchShift(frequency);
-            if ((_hearGuitar || _tuning) && _guitarMonitor == null)
+            _opened = true;
+            if ((_hearGuitar || _tuning) && _guitarMonitor == null && _routedMonitor == null)
             {
                 OpenGuitarMonitor();
             }
             StartDetection();
-            _opened = true;
             YargLogger.LogInfo("Real guitar: opened " + description);
             Interlocked.Exchange(ref _blocks, 0);
             _peak = 0f;
             _check?.Dispose();
             _check = new Timer(_ => CheckDelivery(), null, CHECK_MS, Timeout.Infinite);
-            _sampleRate = frequency;
             _lastSamples = Interlocked.Read(ref _samplesIn);
             _rateLog?.Dispose();
             _rateLog = new Timer(_ => LogRate(), null, 5000, 5000);
@@ -297,40 +306,26 @@ namespace YARG.Gameplay.Player
 
             lock (_shiftLock)
             {
-                if (_stop || _monitorShiftStream != 0)
+                if (_stop || _monitorPitchShifter != null)
                 {
                     return;
                 }
 
-                int stream = Bass.CreateStream(frequency, 1, BassFlags.Float | BassFlags.Decode, StreamProcedureType.Push);
-                if (stream == 0)
+                var shifter = new LowLatencyGuitarPitchShifter();
+                if (!shifter.Configure(frequency))
                 {
-                    YargLogger.LogFormatError("Real guitar: failed to create monitor pitch-shift stream ({0} Hz): {1}",
-                        frequency, Bass.LastError);
-                    return;
-                }
-
-                var dsp = BassPitchShiftDsp.Attach(stream);
-                if (dsp == null)
-                {
-                    YargLogger.LogError("Real guitar: failed to attach BassPitchShiftDsp to monitor stream; monitoring unshifted");
-                    Bass.StreamFree(stream);
+                    YargLogger.LogFormatError("Real guitar: failed to configure low-latency monitor pitch shifter ({0} Hz)",
+                        frequency);
                     return;
                 }
 
                 float ratio = MathF.Pow(2f, _monitorPitchShiftSemitones / 12f);
-                if (!dsp.SetRatio(ratio))
-                {
-                    YargLogger.LogError("Real guitar: failed to set monitor pitch-shift ratio; monitoring unshifted");
-                    dsp.Dispose();
-                    Bass.StreamFree(stream);
-                    return;
-                }
+                shifter.SetRatio(ratio);
+                shifter.Reset();
 
-                _monitorShiftStream = stream;
-                _monitorPitchShiftDsp = dsp;
-                YargLogger.LogFormatInfo("Real guitar: monitor pitch shift ready ({0:+0;-0} st, ratio {1:0.0000}, DSP latency {2:0.1} ms)",
-                    _monitorPitchShiftSemitones, ratio, dsp.LatencySeconds * 1000.0);
+                _monitorPitchShifter = shifter;
+                YargLogger.LogFormatInfo("Real guitar: monitor pitch shift ready ({0:+0;-0} st, ratio {1:0.0000}, DSP latency {2:0.0} ms)",
+                    _monitorPitchShiftSemitones, ratio, shifter.LatencyMilliseconds);
             }
         }
 
@@ -338,13 +333,7 @@ namespace YARG.Gameplay.Player
         {
             lock (_shiftLock)
             {
-                _monitorPitchShiftDsp?.Dispose();
-                _monitorPitchShiftDsp = null;
-                if (_monitorShiftStream != 0)
-                {
-                    Bass.StreamFree(_monitorShiftStream);
-                    _monitorShiftStream = 0;
-                }
+                _monitorPitchShifter = null;
             }
         }
 
@@ -689,42 +678,64 @@ namespace YARG.Gameplay.Player
                 if (_mono.Length < frames) _mono = new float[frames];
                 ExtractMono(frames);
 
-                // Monitor audio: during tuning always play RAW unshifted guitar so tuning matches the strings;
-                // during gameplay with a non-zero monitor shift, run BassPitchShiftDsp on monitor output ONLY
-                // while _detector continues receiving RAW unshifted _mono (0 ms extra detection latency!).
-                float[] monitorBuffer = _mono;
-                int monitorFrames = frames;
-                bool wantMonitor = _hearGuitar || _tuning;
-                bool wantShift = !_tuning && _hearGuitar && _monitorPitchShiftSemitones != 0;
-                if (wantMonitor && wantShift)
+                // Monitor audio: during tuning always play unshifted clean guitar so tuning matches the strings;
+                // during gameplay, condition & tone-shape ONLY _monitorScratch (with low-latency ~12.7 ms WSOLA
+                // pitch shift when transposed) while _detector ALWAYS receives RAW untouched _mono!
+                bool isTuning = _tuning;
+                bool wantMonitor = _hearGuitar || isTuning;
+                bool wantShift = !isTuning && _hearGuitar && _monitorPitchShiftSemitones != 0;
+                if (wantMonitor && frames > 0)
                 {
-                    monitorFrames = ProcessMonitorPitchShift(frames, out monitorBuffer);
+                    if (_monitorScratch.Length < frames)
+                    {
+                        _monitorScratch = new float[frames];
+                    }
+
+                    int rate = _openedFrequency > 0 ? _openedFrequency : _sampleRate;
+                    if (rate > 0 && _toneProcessor.SampleRate != rate)
+                    {
+                        _toneProcessor.Configure(rate);
+                    }
+
+                    var monitorSpan = _monitorScratch.AsSpan(0, frames);
+                    _toneProcessor.ProcessInputConditioning(_mono.AsSpan(0, frames), monitorSpan);
+
+                    int monitorFrames = frames;
+                    if (wantShift)
+                    {
+                        monitorFrames = ProcessMonitorPitchShift(frames, _monitorScratch);
+                    }
+                    else if (_wasShiftActive)
+                    {
+                        _wasShiftActive = false;
+                    }
+
+                    if (monitorFrames > 0)
+                    {
+                        _toneProcessor.ProcessAmpAndSafety(_monitorScratch.AsSpan(0, monitorFrames), _monitorTone, isTuning);
+
+                        var guitarMonitor = _guitarMonitor;
+                        if (guitarMonitor != null)
+                        {
+                            guitarMonitor.Write(_monitorScratch, monitorFrames);
+                        }
+                        else
+                        {
+                            var routed = _routedMonitor;
+                            if (routed != null)
+                            {
+                                PushRouted(routed, _monitorScratch, monitorFrames);
+                            }
+                            else
+                            {
+                                PushMonitor(_monitorScratch, monitorFrames);
+                            }
+                        }
+                    }
                 }
                 else if (_wasShiftActive)
                 {
                     _wasShiftActive = false;
-                }
-
-                var guitarMonitor = _guitarMonitor;
-                if (guitarMonitor != null)
-                {
-                    // Heard all the time with Hear My Guitar on, otherwise only while tuning
-                    if (wantMonitor && monitorFrames > 0)
-                    {
-                        guitarMonitor.Write(monitorBuffer, monitorFrames);
-                    }
-                }
-                else if (wantMonitor && monitorFrames > 0)
-                {
-                    var routed = _routedMonitor;
-                    if (routed != null)
-                    {
-                        PushRouted(routed, monitorBuffer, monitorFrames);
-                    }
-                    else
-                    {
-                        PushMonitor(monitorBuffer, monitorFrames);
-                    }
                 }
 
                 // Note detection runs on its own thread: done here, a slow chord analysis held up the cable's
@@ -931,55 +942,39 @@ namespace YARG.Gameplay.Player
             }
         }
 
-        private int ProcessMonitorPitchShift(int frames, out float[] output)
+        private int ProcessMonitorPitchShift(int frames, float[] monitorBuffer)
         {
             lock (_shiftLock)
             {
-                if (_monitorShiftStream == 0 || _monitorPitchShiftDsp == null || frames <= 0)
+                if (_monitorPitchShifter == null || frames <= 0)
                 {
-                    output = _mono;
                     return frames;
                 }
 
                 if (!_wasShiftActive)
                 {
                     _wasShiftActive = true;
-                    _monitorPitchShiftDsp.RequestReset();
+                    _monitorPitchShifter.Reset();
                 }
 
-                if (_shiftedMono.Length < frames)
-                {
-                    _shiftedMono = new float[frames];
-                }
-
-                int bytes = frames * sizeof(float);
-                if (Bass.StreamPutData(_monitorShiftStream, _mono, bytes) < 0)
-                {
-                    output = _mono;
-                    return frames;
-                }
-
-                int readBytes = Bass.ChannelGetData(_monitorShiftStream, _shiftedMono, bytes);
-                if (readBytes <= 0)
-                {
-                    output = _mono;
-                    return 0;
-                }
-
-                output = _shiftedMono;
-                return readBytes / sizeof(float);
+                _monitorPitchShifter.Process(monitorBuffer, frames);
+                return frames;
             }
         }
 
         // Hearing yourself: the guitar is played back through YARG's output as it arrives,
         // scaled cleanly by MasterMusicVolume so Master Volume = 5% lowers monitored guitar to 5% too!
-        private static float MonitorVolume => SettingsManager.Settings?.RealGuitarVolume?.Value ?? 0.8f;
+        private static float MonitorVolume =>
+            Math.Clamp(SettingsManager.Settings?.RealGuitarVolume?.Value ?? 0.8f, 0f, LiveGuitarMonitorState.MAX_VOLUME);
         private static float MasterVolume => Math.Clamp(SettingsManager.Settings?.MasterMusicVolume?.Value ?? 1f, 0f, 1f);
 
         // "Hear My Guitar" (or auto-enabled when runtime transpose shifts the guitar monitor).
-        // Read once in the constructor so changing it applies from the next song on.
-        private readonly bool _hearGuitar;
+        // Live-mutable so toggling in the Pause HUD opens/mutes guitar monitoring immediately with zero song restart!
+        private volatile bool _hearGuitar;
         private bool _volumeCallbacksHooked;
+
+        public bool HearGuitar => _hearGuitar;
+        public RealGuitarMonitorTone MonitorTone => _monitorTone;
 
         private static string? OutputName => SettingsManager.Settings?.OutputDevice?.Value;
 
@@ -992,6 +987,8 @@ namespace YARG.Gameplay.Player
 
             SettingsManager.Settings.MasterMusicVolume.OnChange += OnMasterOrGuitarVolumeChanged;
             SettingsManager.Settings.RealGuitarVolume.OnChange += OnMasterOrGuitarVolumeChanged;
+            SettingsManager.Settings.RealGuitarHearGuitar.OnChange += OnHearGuitarSettingChanged;
+            SettingsManager.Settings.RealGuitarMonitorTone.OnChange += OnMonitorToneSettingChanged;
             _volumeCallbacksHooked = true;
         }
 
@@ -1004,14 +1001,54 @@ namespace YARG.Gameplay.Player
 
             SettingsManager.Settings.MasterMusicVolume.OnChange -= OnMasterOrGuitarVolumeChanged;
             SettingsManager.Settings.RealGuitarVolume.OnChange -= OnMasterOrGuitarVolumeChanged;
+            SettingsManager.Settings.RealGuitarHearGuitar.OnChange -= OnHearGuitarSettingChanged;
+            SettingsManager.Settings.RealGuitarMonitorTone.OnChange -= OnMonitorToneSettingChanged;
             _volumeCallbacksHooked = false;
+        }
+
+        private void OnHearGuitarSettingChanged(bool hear) => SetHearGuitar(hear);
+
+        private void OnMonitorToneSettingChanged(RealGuitarMonitorTone tone) => SetMonitorTone(tone);
+
+        public void SetHearGuitar(bool hear)
+        {
+            _hearGuitar = hear;
+            if (hear)
+            {
+                if (_opened && _guitarMonitor == null && _routedMonitor == null)
+                {
+                    OpenGuitarMonitor();
+                }
+            }
+            else if (!_tuning)
+            {
+                _routedMonitor?.Clear();
+                int stream = _monitorStream;
+                if (stream != 0)
+                {
+                    Bass.ChannelSetPosition(stream, 0, PositionFlags.Bytes);
+                }
+            }
+        }
+
+        public void SetMonitorVolume(float volume)
+        {
+            float clamped = Math.Clamp(volume, 0f, LiveGuitarMonitorState.MAX_VOLUME);
+            ApplyMonitorVolume(clamped, MasterVolume);
+        }
+
+        public void SetMonitorTone(RealGuitarMonitorTone tone)
+        {
+            _monitorTone = tone;
         }
 
         private void OnMasterOrGuitarVolumeChanged(float _)
         {
-            float guitarVol = MonitorVolume;
-            float masterVol = MasterVolume;
+            ApplyMonitorVolume(MonitorVolume, MasterVolume);
+        }
 
+        private void ApplyMonitorVolume(float guitarVol, float masterVol)
+        {
             var gm = _guitarMonitor;
             if (gm != null)
             {
@@ -1083,11 +1120,27 @@ namespace YARG.Gameplay.Player
 
         private int _openedFrequency;
         private volatile bool _monitorFellBack;
-        // Fallback playback: mixed into YARG's own sound output
+        private volatile bool _routedMonitorQueued;
+        // Direct mixer playback: mixed directly into YARG's active output mixer (mandatory on ASIO / WASAPI Exclusive)
         private volatile PushStream? _routedMonitor;
 
-        private void CreateRoutedMonitor()
+        private void QueueCreateRoutedMonitor(bool isAsio)
         {
+            if (Thread.CurrentThread.ManagedThreadId == _mainThreadId)
+            {
+                CreateRoutedMonitor(isAsio);
+            }
+            else
+            {
+                YARG.UnityMainThreadCallback.QueueEvent(() => CreateRoutedMonitor(isAsio));
+            }
+        }
+
+        private void CreateRoutedMonitor() => CreateRoutedMonitor(GuitarMonitorRoutingPolicy.IsAsioOutput(OutputName));
+
+        private void CreateRoutedMonitor(bool isAsio)
+        {
+            _routedMonitorQueued = false;
             if (_stop || _routedMonitor != null || _openedFrequency <= 0)
             {
                 return;
@@ -1097,53 +1150,116 @@ namespace YARG.Gameplay.Player
                 var stream = GlobalAudioHandler.CreatePushStream(_openedFrequency, 1);
                 stream.SetVolume(MonitorVolume);
                 _routedMonitor = stream;
-                YargLogger.LogFormatInfo("Real guitar: playing the guitar back through YARG's own sound output ({0} Hz)",
-                    _openedFrequency);
+
+                if (_monitorStream != 0)
+                {
+                    Bass.ChannelStop(_monitorStream);
+                    Bass.StreamFree(_monitorStream);
+                    _monitorStream = 0;
+                }
+
+                if (isAsio)
+                {
+                    YargLogger.LogFormatInfo("Real guitar: routing monitor directly into ASIO output mixer ({0} Hz)",
+                        _openedFrequency);
+                }
+                else
+                {
+                    YargLogger.LogFormatInfo("Real guitar: playing the guitar back through YARG's own sound output ({0} Hz)",
+                        _openedFrequency);
+                }
             }
             catch (Exception exception)
             {
-                YargLogger.LogException(exception, "Real guitar: couldn't play the guitar back through YARG's sound either");
+                YargLogger.LogException(exception, "Real guitar: couldn't play the guitar back through YARG's sound output");
             }
         }
 
         private unsafe void PushRouted(PushStream stream, float[] buffer, int frames)
         {
-            int queued = Bass.StreamPutData(stream.Handle, IntPtr.Zero, 0);
-            if (queued >= 0 && queued > MONITOR_MAX_QUEUE * _openedFrequency * sizeof(float))
+            if (frames <= 0)
             {
-                return; // behind: skip a block rather than let the delay grow
+                return;
             }
+
+            int rate = _openedFrequency > 0 ? _openedFrequency : 48000;
+            int incomingBytes = frames * sizeof(float);
+            int maxQueueBytes = Math.Max(incomingBytes * 2, (int) (MONITOR_MAX_QUEUE * rate) * sizeof(float));
+            int cushionBytes = Math.Max(sizeof(float), (int) (MONITOR_TARGET_CUSHION * rate) * sizeof(float));
+
+            int queuedBytes = Bass.StreamPutData(stream.Handle, IntPtr.Zero, 0);
+            if (queuedBytes >= 0 && queuedBytes + incomingBytes > maxQueueBytes)
+            {
+                // Smooth drop-to-cushion so clock drift or pause stalls never build up latency
+                int targetBeforePush = Math.Max(0, cushionBytes - incomingBytes / 2);
+                int dropFrames = (queuedBytes - targetBeforePush) / sizeof(float);
+                if (dropFrames > 0)
+                {
+                    if (_routedDrainScratch.Length < dropFrames)
+                    {
+                        _routedDrainScratch = new float[Math.Max(dropFrames, 2048)];
+                    }
+
+                    int drained = Bass.ChannelGetData(stream.Handle, _routedDrainScratch, dropFrames * sizeof(float));
+                    if (drained < 0)
+                    {
+                        stream.Clear();
+                    }
+                }
+            }
+
             fixed (float* samples = buffer)
             {
-                stream.Push((IntPtr) samples, frames * sizeof(float));
+                stream.Push((IntPtr) samples, incomingBytes);
             }
         }
         private readonly object _monitorLock = new();
 
-        /// <summary>Opens the guitar's own low-delay connection to the speakers.</summary>
+        /// <summary>Opens live guitar monitoring: routes directly into YARG's output mixer on ASIO / WASAPI Exclusive.</summary>
         private void OpenGuitarMonitor()
         {
             lock (_monitorLock)
             {
-                // Not wanted any more (tuning ended before this ran), already open, or already fallen back
-                if (_guitarMonitor != null || _monitorFellBack || _openedFrequency <= 0 || _stop || (!_hearGuitar && !_tuning))
+                // Not wanted any more (tuning ended before this ran), already open, or already queued
+                if (_guitarMonitor != null || _routedMonitor != null || _routedMonitorQueued ||
+                    _openedFrequency <= 0 || _stop || (!_hearGuitar && !_tuning))
                 {
                     return;
                 }
-                _guitarMonitor = GuitarMonitor.Open(_openedFrequency, MonitorVolume, OutputName, MasterVolume);
+
+                string? outputName = OutputName;
+                if (GuitarMonitorRoutingPolicy.ShouldRouteDirectlyToOutputMixer(outputName, out bool isAsio))
+                {
+                    // ASIO (e.g. "ASIO: Focusrite USB ASIO") & WASAPI Exclusive own the hardware directly:
+                    // NEVER open a separate Windows WASAPI Shared GuitarMonitor (which produces silence).
+                    _monitorFellBack = true;
+                    _routedMonitorQueued = true;
+                    QueueCreateRoutedMonitor(isAsio);
+                    return;
+                }
+
+                if (_monitorFellBack)
+                {
+                    _routedMonitorQueued = true;
+                    QueueCreateRoutedMonitor(isAsio: false);
+                    return;
+                }
+
+                _guitarMonitor = GuitarMonitor.Open(_openedFrequency, MonitorVolume, outputName, MasterVolume);
                 if (_guitarMonitor == null)
                 {
-                    // Its own connection to the speakers couldn't be opened (for example the speakers are already
-                    // held by YARG's sound): mix the guitar into YARG's own sound output instead (set up on the
-                    // game's thread, like YARG's other sounds), and don't keep retrying
+                    // Its own connection to the speakers couldn't be opened: mix into YARG's output mixer instead
                     _monitorFellBack = true;
-                    YARG.UnityMainThreadCallback.QueueEvent(CreateRoutedMonitor);
+                    _routedMonitorQueued = true;
+                    QueueCreateRoutedMonitor(isAsio: false);
                     return;
                 }
                 if (_guitarMonitor != null && _monitorStream != 0)
                 {
                     // Not needed: the guitar plays through its own connection
                     Bass.ChannelStop(_monitorStream);
+                    Bass.StreamFree(_monitorStream);
+                    _monitorStream = 0;
                 }
                 if (_guitarMonitor != null && !_hearGuitar)
                 {
@@ -1186,7 +1302,7 @@ namespace YARG.Gameplay.Player
 
             // Hear the guitar while tuning, even with Hear My Guitar off (if the input is open already; otherwise
             // it's opened with the input)
-            if (_opened && _guitarMonitor == null)
+            if (_opened && _guitarMonitor == null && _routedMonitor == null)
             {
                 Task.Run(OpenGuitarMonitor);
             }

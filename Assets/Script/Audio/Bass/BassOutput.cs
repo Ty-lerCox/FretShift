@@ -175,7 +175,30 @@ namespace YARG.Audio.BASS
         /// </summary>
         public bool AttachPushStream(BassPushStream stream, OutputChannel? outputChannel)
         {
-            return AddToOutputMixer(stream.Handle, outputChannel);
+            if (outputChannel != null)
+            {
+                var flags = BassFlags.MixerChanDownMix | BassFlags.MixerChanNoRampin;
+                if (outputChannel is BassOutputChannel bassOutputChannel)
+                {
+                    flags |= bassOutputChannel.Flags;
+                }
+
+                if (BassMix.MixerAddChannel(OutputMixerHandle, stream.Handle, flags) || Bass.LastError == Errors.Already)
+                {
+                    return true;
+                }
+
+                // Fall back to default front stereo mix if the configured speaker pair exceeds this device's channels
+                if (Bass.LastError == Errors.Speaker)
+                {
+                    return AddToOutputMixer(stream.Handle, null, BassFlags.MixerChanNoRampin);
+                }
+
+                YargLogger.LogFormatError("Failed to add source to output mixer: {0}", Bass.LastError);
+                return false;
+            }
+
+            return AddToOutputMixer(stream.Handle, null, BassFlags.MixerChanNoRampin);
         }
 
         public void DetachPushStream(BassPushStream stream)
