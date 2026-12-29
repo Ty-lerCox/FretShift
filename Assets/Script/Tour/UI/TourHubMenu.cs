@@ -89,6 +89,7 @@ namespace YARG.Tour.UI
         private StrumSpineList _catalogSpine = null!;
 
         // 03C Right Detail Stage
+        private BadgePill _catOriginPill = null!;
         private TextMeshProUGUI _catDetailKicker = null!;
         private TextMeshProUGUI _catDetailTitle = null!;
         private TextMeshProUGUI _catPayoutTxt = null!;
@@ -402,11 +403,18 @@ namespace YARG.Tour.UI
 
             var idCol = MaterialLayout.CreateChild(headRow, "TourIdCol");
             MaterialLayout.SetLayout(idCol, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(idCol, spacing: 3f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(idCol, spacing: 4f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
-            _catDetailKicker = MaterialLayout.CreateText(idCol, string.Empty, 12.5f, MaterialTokens.Cyan, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            var kickerRow = MaterialLayout.CreateChild(idCol, "TourKickerRow");
+            MaterialLayout.SetLayout(kickerRow, height: 22f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(kickerRow, spacing: 10f, align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: false);
+
+            _catOriginPill = new BadgePill(fontSize: 11f, padX: 10, padY: 3, radius: 8, weight: FontWeight.Heavy);
+            _catOriginPill.Mount(kickerRow);
+
+            _catDetailKicker = MaterialLayout.CreateText(kickerRow, string.Empty, 12.5f, MaterialTokens.Cyan, FontWeight.Bold, uppercase: true, allowOverflow: true);
             _catDetailKicker.characterSpacing = 1.4f;
-            MaterialLayout.SetLayout(_catDetailKicker, height: 17f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(_catDetailKicker, height: 18f, flexW: 1f, flexH: 0f);
 
             _catDetailTitle = MaterialLayout.CreateText(idCol, string.Empty, 36f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true);
             _catDetailTitle.characterSpacing = 0.6f;
@@ -900,11 +908,15 @@ namespace YARG.Tour.UI
                     ? MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.16f)
                     : null;
 
+                string originTag = tour.IsDynamic
+                    ? "<color=#38BDF8><b>AUTO-GENERATED</b></color>"
+                    : "<color=#FACC15><b>CURATED</b></color>";
+
                 rows.Add(new SpineRowProps
                 {
                     Id = tour.Id,
                     Title = tour.Name,
-                    Subtitle = $"{catLabel} {dot} {tour.GigCount} {(tour.IsDynamic ? "Progressive" : "Curated")} Gigs",
+                    Subtitle = $"{originTag} {dot} {catLabel} {dot} {tour.GigCount} Gigs",
                     RightCueText = cueText,
                     RightCueColor = cueCol,
                     RightCueBg = cueBg,
@@ -945,6 +957,7 @@ namespace YARG.Tour.UI
 
             if (tour == null)
             {
+                _catOriginPill.SetVisible(false);
                 _catDetailKicker.text = "TOUR CATALOG";
                 _catDetailTitle.text = "NO TOURS AVAILABLE";
                 _catPayoutTxt.text = string.Empty;
@@ -958,6 +971,13 @@ namespace YARG.Tour.UI
             long totalCash = tour.CompletionBonusCash + tour.Gigs.Sum(g => g.BonusCash);
             long totalFans = tour.CompletionBonusFans + tour.Gigs.Sum(g => g.BonusFans);
             int totalFt = tour.CompletionForgeTokens + tour.Gigs.Sum(g => g.ForgeTokenReward);
+
+            _catOriginPill.SetVisible(true);
+            Color originCol = tour.IsDynamic ? MaterialTokens.Sky : MaterialTokens.Gold;
+            _catOriginPill.Bind(new BadgePillProps(
+                tour.IsDynamic ? "AUTO-GENERATED" : "CURATED",
+                MaterialTokens.WithAlpha(originCol, 0.18f),
+                originCol));
 
             _catDetailKicker.text = $"{FormatCategoryLabel(tour.Category).ToUpperInvariant()} {dot} {tour.BandFormat.ToUpperInvariant()} {dot} {tour.GigCount} GIGS";
             _catDetailTitle.text = tour.Name;
@@ -1113,7 +1133,7 @@ namespace YARG.Tour.UI
 
             var completedTourIds = AccountContainer.GetBandCompletedTourIds(band.Id);
             var activeExclusives = TourSessionManager.ShopCatalog.GetActiveTourExclusiveItems(
-                band, completedTourIds, tour.UnlockShopTag, BuildCompletedTourTags(completedTourIds));
+                band, completedTourIds, CombineTourTags(tour), BuildCompletedTourTags(completedTourIds));
             _activeShopCountTxt.text = $"{activeExclusives.Count} UNLOCKED";
 
             // Segmented Commitment Progress Bar (pooled, zero Destroy!)
@@ -1428,7 +1448,7 @@ namespace YARG.Tour.UI
             var band = CouchSessionService.GetActiveBand();
             var completed = band != null ? AccountContainer.GetBandCompletedTourIds(band.Id) : new HashSet<string>();
             int unlockCount = _activeTour != null
-                ? TourSessionManager.ShopCatalog.GetActiveTourExclusiveItems(band, completed, _activeTour.UnlockShopTag, BuildCompletedTourTags(completed)).Count
+                ? TourSessionManager.ShopCatalog.GetActiveTourExclusiveItems(band, completed, CombineTourTags(_activeTour), BuildCompletedTourTags(completed)).Count
                 : 0;
 
             _shell.Footer.Bind(new FretFooterProps
@@ -1967,6 +1987,15 @@ namespace YARG.Tour.UI
                 }
             }
             return string.Join($" {dot} ", names);
+        }
+
+        private static string CombineTourTags(TourDefinition? tour)
+        {
+            if (tour == null) return string.Empty;
+            if (tour.Tags == null || tour.Tags.Count == 0) return tour.UnlockShopTag ?? string.Empty;
+            return string.IsNullOrWhiteSpace(tour.UnlockShopTag)
+                ? string.Join(",", tour.Tags)
+                : $"{tour.UnlockShopTag},{string.Join(",", tour.Tags)}";
         }
 
         private static HashSet<string> BuildCompletedTourTags(HashSet<string> completedTourIds)

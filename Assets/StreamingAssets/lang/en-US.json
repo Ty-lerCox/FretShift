@@ -2438,6 +2438,10 @@
                 "Name": "Microphone Sensitivity (Db)",
                 "Description": "Adjusts your microphone's sensitivity in decibels. Lower values are more sensitive."
             },
+            "MenuMusicEnabled": {
+                "Name": "Main Menu Background Music",
+                "Description": "Plays random songs from your library in the background while browsing menus (Off by default)."
+            },
             "MusicPlayerVolume": {
                 "Name": "Music Player Volume",
                 "Description": "Adjusts the volume of the music that plays in the main menu. Set to \"0\" to disable."
@@ -2927,6 +2931,10 @@
             "RealGuitarKeepStandardTuning": {
                 "Name": "Keep Standard E Tuning (Virtual Drop)",
                 "Description": "For uniformly detuned songs (such as D-Standard or Eb-Standard), keep your electric guitar tuned to Standard E and automatically pitch-shift your guitar monitor instead of retuning."
+            },
+            "RealGuitarSmartCapoSubtraction": {
+                "Name": "Smart Capo Auto-Drop",
+                "Description": "Automatically lowers or removes the physical capo fret position when shifting a song's key downward. Turn off to keep your original capo clamped in place and shift guitar monitoring instead."
             },
             "RealGuitarWasapiChannel": {
                 "Name": "Guitar Windows Input Channel",

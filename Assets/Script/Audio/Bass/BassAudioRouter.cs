@@ -27,6 +27,7 @@ namespace YARG.Audio.BASS
         private          double               _volume         = 1;
 
         public int HeardLatencyMilliseconds => _output?.HeardLatencyMilliseconds ?? 0;
+        public double Volume => _volume;
 
         public void Dispose()
         {

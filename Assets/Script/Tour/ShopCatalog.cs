@@ -279,7 +279,19 @@ namespace YARG.Tour
 
             if (!string.IsNullOrWhiteSpace(item.RequiredTourTag) && !string.IsNullOrWhiteSpace(activeTourTag))
             {
-                if (string.Equals(item.RequiredTourTag!.Trim(), activeTourTag!.Trim(), StringComparison.OrdinalIgnoreCase))
+                string req = item.RequiredTourTag!.Trim();
+                if (activeTourTag!.IndexOf(',') >= 0)
+                {
+                    string[] parts = activeTourTag.Split(',');
+                    for (int i = 0; i < parts.Length; i++)
+                    {
+                        if (string.Equals(parts[i].Trim(), req, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return true;
+                        }
+                    }
+                }
+                else if (string.Equals(req, activeTourTag.Trim(), StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
                 }

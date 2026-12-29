@@ -9,6 +9,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using YARG.Accounts;
 using YARG.Core;
+using YARG.Core.Audio;
 using YARG.Core.Chart.RealGuitar;
 using YARG.Core.Game;
 using YARG.Core.Song;
@@ -17,7 +18,9 @@ using YARG.Menu.MusicLibrary;
 using YARG.Menu.Persistent;
 using YARG.Player;
 using YARG.Playlists;
+using YARG.Settings;
 using YARG.Song;
+using YARG.Tour;
 using YARG.UI.Material10Ft;
 
 namespace YARG.Menu.DifficultySelect
@@ -36,6 +39,7 @@ namespace YARG.Menu.DifficultySelect
         private static readonly float[] SPEED_STEPS = { 1.0f, 0.90f, 0.80f, 0.75f, 1.10f };
 
         private static float _songSpeed = 1f;
+        private static readonly LiveVocalMixerState _lobbyVocalMixer = new();
         private static readonly Dictionary<string, SongVocalPitchProfile> _vocalProfileCache = new(StringComparer.OrdinalIgnoreCase);
         private static readonly HashSet<string> _vocalProfileLoading = new(StringComparer.OrdinalIgnoreCase);
 
@@ -67,6 +71,8 @@ namespace YARG.Menu.DifficultySelect
         private TextMeshProUGUI _vocalSub = null!;
         private TextMeshProUGUI _capoVal = null!;
         private TextMeshProUGUI _capoSub = null!;
+        private Image _capoModeChipBg = null!;
+        private TextMeshProUGUI _capoModeChipTxt = null!;
         private TextMeshProUGUI _speedVal = null!;
         private TextMeshProUGUI _speedSub = null!;
 
@@ -83,6 +89,10 @@ namespace YARG.Menu.DifficultySelect
 
             var song = GlobalVariables.State.CurrentSong;
             _currentTranspose = song != null ? SongTransposeContainer.GetTransposeSemitones(song) : 0;
+            if (SettingsManager.Settings != null)
+            {
+                _lobbyVocalMixer.SyncFromCurrent(SettingsManager.Settings.VocalsVolume.Value);
+            }
             if (song != null)
             {
                 EnsureVocalProfileLoadedAsync(song).Forget();
@@ -122,7 +132,7 @@ namespace YARG.Menu.DifficultySelect
 
             MountKeyShiftTile(strip, out _keyShiftVal, out _keyShiftSub);
             MountVocalAutoFitTile(strip, out _vocalKicker, out _vocalVal, out _vocalSub, ApplyVocalAutoFit);
-            MountInfoTile(strip, "SMART CAPO SUBTRACTION", MaterialTokens.EmeraldMint, out _capoVal, out _capoSub, null);
+            MountSmartCapoTile(strip, out _capoVal, out _capoSub, out _capoModeChipBg, out _capoModeChipTxt, ToggleLobbySmartCapoMode);
             MountInfoTile(strip, "SONG SPEED [BLUE]", MaterialTokens.TextSecondary, out _speedVal, out _speedSub, CycleSongSpeed);
 
             // 2. Multi-Seat Ready Columns (flexH = 1)
@@ -213,6 +223,49 @@ namespace YARG.Menu.DifficultySelect
             MaterialLayout.MakeInteractive(tile, onClick);
         }
 
+        private static void MountSmartCapoTile(
+            RectTransform parent,
+            out TextMeshProUGUI valTxt,
+            out TextMeshProUGUI subTxt,
+            out Image modeChipBg,
+            out TextMeshProUGUI modeChipTxt,
+            Action onToggleMode)
+        {
+            var tile = MaterialLayout.CreatePanel(
+                parent,
+                "Tile_SmartCapo",
+                MaterialTokens.BgTonal,
+                radius: 14,
+                borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.34f),
+                borderThickness: 1,
+                raycastTarget: true);
+            MaterialLayout.SetLayout(tile, width: 100f, flexW: 1f, flexH: 1f);
+            MaterialLayout.AddVLayout(tile, spacing: 3f, padding: new RectOffset(14, 14, 9, 9), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+
+            var topRow = MaterialLayout.CreateChild(tile, "SmartCapoHead");
+            MaterialLayout.SetLayout(topRow, height: 18f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(topRow, spacing: 6f, align: TextAnchor.MiddleLeft);
+
+            var k = MaterialLayout.CreateText(topRow, "SMART CAPO", 11.5f, MaterialTokens.EmeraldMint, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            k.characterSpacing = 1.2f;
+            MaterialLayout.SetLayout(k, height: 16f, flexW: 1f, flexH: 0f);
+
+            var chip = MaterialLayout.CreatePanel(topRow, "CapoModeChip", MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.20f), radius: 7);
+            modeChipBg = chip.GetComponent<Image>();
+            MaterialLayout.SetLayout(chip, height: 18f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(chip, padding: new RectOffset(7, 7, 0, 0), align: TextAnchor.MiddleCenter);
+            modeChipTxt = MaterialLayout.CreateText(chip, "AUTO-DROP", 10.5f, MaterialTokens.EmeraldBright, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            MaterialLayout.SetLayout(modeChipTxt, height: 14f, flexW: 0f, flexH: 0f);
+
+            valTxt = MaterialLayout.CreateText(tile, string.Empty, 21f, MaterialTokens.EmeraldMint, FontWeight.Heavy, uppercase: true);
+            MaterialLayout.SetLayout(valTxt, height: MaterialLayout.SafeLineHeight(21f), flexW: 1f, flexH: 0f);
+
+            subTxt = MaterialLayout.CreateText(tile, string.Empty, 12.5f, MaterialTokens.TextSecondary, FontWeight.Regular);
+            MaterialLayout.SetLayout(subTxt, height: 18f, flexW: 1f, flexH: 0f);
+
+            MaterialLayout.MakeInteractive(tile, onToggleMode);
+        }
+
         private static void MountInfoTile(
             RectTransform parent,
             string kicker,
@@ -264,12 +317,25 @@ namespace YARG.Menu.DifficultySelect
                 ? $"{song.Name.Original}  —  {song.Artist.Original}" + (validYear > 0 ? $" ({validYear})" : string.Empty)
                 : "PRE-SONG LOBBY";
 
+            float guideVocVol = SettingsManager.Settings?.VocalsVolume?.Value ?? 1f;
+            bool guideMuted = LiveVocalMixerState.IsMuted(guideVocVol);
+            Color guideCol = guideMuted
+                ? MaterialTokens.Amber
+                : guideVocVol < 0.95f
+                    ? MaterialTokens.Sky
+                    : MaterialTokens.EmeraldMint;
+
             _header.Bind(new TopHeaderProps
             {
                 Title = titleStr,
                 TitleFontSize = 32f,
                 RightPills = new[]
                 {
+                    new HeaderPillItem(
+                        LiveVocalMixerState.FormatGuideVocalsPill(guideVocVol),
+                        guideCol,
+                        MaterialTokens.WithAlpha(guideCol, 0.16f),
+                        CycleLobbyGuideVocals),
                     new HeaderPillItem(
                         $"1-CLICK READY {dot} {readyCount} / {Math.Max(1, _humanPlayers.Count)} READY",
                         MaterialTokens.EmeraldBright,
@@ -310,6 +376,12 @@ namespace YARG.Menu.DifficultySelect
             bool hasVocals = song != null && (song.HasInstrument(Instrument.Vocals) || song.HasInstrument(Instrument.Harmony));
             BindVocalAutoFitTile(song, hasVocals, dot);
 
+            bool keepStandard = SettingsManager.Settings?.RealGuitarKeepStandardTuning?.Value ?? true;
+            bool smartCapo = SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? true;
+            _capoModeChipTxt.text = smartCapo ? "AUTO-DROP" : "KEEP CAPO ON";
+            _capoModeChipTxt.color = smartCapo ? MaterialTokens.EmeraldBright : MaterialTokens.CyanDarkText;
+            _capoModeChipBg.color = smartCapo ? MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.22f) : MaterialTokens.Gold;
+
             var link = song?.TryLoadRealGuitarLink();
             if (link != null)
             {
@@ -332,16 +404,29 @@ namespace YARG.Menu.DifficultySelect
                     arr = null;
                 }
 
-                var plan = RealGuitarTranspose.ComputeForArrangement(arr, _currentTranspose);
-                _capoVal.text = plan.EffectiveCapo == 0
-                    ? "NO CAPO -> PLAY OPEN"
-                    : $"CAPO FRET {plan.EffectiveCapo}";
-                _capoSub.text = $"Chart Capo {plan.OriginalCapo} + {_currentTranspose:+#;-#;0} st -> Monitor {plan.GuitarMonitorShift:+#;-#;0} st";
+                var plan = RealGuitarTranspose.ComputeForArrangement(arr, _currentTranspose, keepStandard, smartCapo);
+                if (!smartCapo && plan.OriginalCapo > 0)
+                {
+                    _capoVal.text = $"KEEP CAPO FRET {plan.OriginalCapo}";
+                    _capoVal.color = MaterialTokens.Gold;
+                    _capoSub.text = $"Capo unchanged {dot} Monitor {plan.GuitarMonitorShift:+#;-#;0} st";
+                }
+                else
+                {
+                    _capoVal.text = plan.EffectiveCapo == 0
+                        ? "NO CAPO -> PLAY OPEN"
+                        : $"CAPO FRET {plan.EffectiveCapo}";
+                    _capoVal.color = MaterialTokens.EmeraldMint;
+                    _capoSub.text = $"Chart Capo {plan.OriginalCapo} + {_currentTranspose:+#;-#;0} st -> Monitor {plan.GuitarMonitorShift:+#;-#;0} st";
+                }
             }
             else
             {
                 _capoVal.text = _currentTranspose == 0 ? "STANDARD E · DIRECT" : $"MONITOR {_currentTranspose:+#;-#;0} ST";
-                _capoSub.text = "Virtual tuning & Real Guitar DSP ready";
+                _capoVal.color = smartCapo ? MaterialTokens.EmeraldMint : MaterialTokens.Gold;
+                _capoSub.text = smartCapo
+                    ? $"Smart Capo: Auto-Drop {dot} Click to toggle"
+                    : $"Keep Original Capo ON {dot} Click to toggle";
             }
 
             int spdPct = Mathf.RoundToInt(_songSpeed * 100f);
@@ -812,6 +897,37 @@ namespace YARG.Menu.DifficultySelect
         {
             int idx = Array.FindIndex(SPEED_STEPS, s => Mathf.Approximately(s, _songSpeed));
             _songSpeed = SPEED_STEPS[(idx + 1) % SPEED_STEPS.Length];
+            RefreshScreen();
+        }
+
+        private void CycleLobbyGuideVocals()
+        {
+            if (SettingsManager.Settings == null)
+            {
+                return;
+            }
+
+            float cur = SettingsManager.Settings.VocalsVolume.Value;
+            float next = _lobbyVocalMixer.CycleLobbyGuideVocalsPreset(cur);
+            SettingsManager.Settings.VocalsVolume.Value = next;
+            GlobalAudioHandler.SetVolumeSetting(SongStem.Vocals, next);
+            SettingsManager.SaveSettings();
+            RefreshScreen();
+        }
+
+        private void ToggleLobbySmartCapoMode()
+        {
+            if (SettingsManager.Settings == null)
+            {
+                return;
+            }
+
+            bool next = !SettingsManager.Settings.RealGuitarSmartCapoSubtraction.Value;
+            SettingsManager.Settings.RealGuitarSmartCapoSubtraction.Value = next;
+            SettingsManager.SaveSettings();
+            ToastManager.ToastInformation(next
+                ? "Smart Capo: AUTO-DROP enabled (lowers capo fret first on negative key shifts)"
+                : "Smart Capo: KEEP CAPO ON (keeps original capo clamped, shifts guitar monitor)");
             RefreshScreen();
         }
 

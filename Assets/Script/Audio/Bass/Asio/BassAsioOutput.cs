@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using ManagedBass;
 using ManagedBass.Asio;
+using YARG.Audio.BASS.Effects;
 using YARG.Core.Audio;
 using YARG.Core.Logging;
 
@@ -22,6 +23,7 @@ namespace YARG.Audio.BASS.Asio
         private readonly BassAsioMics        _microphones;
         private readonly BassAudioRouter     _router;
         private          BassAsioDriver      _driver;
+        private          BassGainDsp?        _masterGainDsp;
         private          int                 _latencyFrames;
         private          double              _volume = 1;
 
@@ -31,6 +33,7 @@ namespace YARG.Audio.BASS.Asio
             _asioDeviceIndex = asioDeviceIndex;
             _router = router;
             _microphones = microphones;
+            _volume = Math.Clamp(router.Volume, 0.0, 1.0);
             _driver = new BassAsioDriver(asioDeviceIndex, RequestRestart);
         }
 
@@ -194,8 +197,26 @@ namespace YARG.Audio.BASS.Asio
 
         public override void SetVolume(double volume)
         {
-            _volume = volume;
-            if (OutputMixerHandle != 0 && !_driver.SetOutputVolume(volume))
+            double clamped = Math.Clamp(volume, 0.0, 1.0);
+            _volume = clamped;
+            if (OutputMixerHandle == 0)
+            {
+                return;
+            }
+
+            // Scale OutputMixerHandle directly in floating-point DSP so MasterMusicVolume = 5% is
+            // guaranteed 5% across all joined ASIO hardware channels (e.g. Focusrite USB ASIO) and
+            // across driver input re-activations, without double-attenuating hardware channel gain.
+            if (_masterGainDsp != null)
+            {
+                if (!_masterGainDsp.SetGain((float) clamped))
+                {
+                    YargLogger.LogError("Failed to update ASIO output mixer master gain DSP");
+                }
+                return;
+            }
+
+            if (!_driver.SetOutputVolume(clamped))
             {
                 YargLogger.LogError("Failed to set ASIO output volume");
             }
@@ -242,6 +263,9 @@ namespace YARG.Audio.BASS.Asio
                 return false;
             }
 
+            _masterGainDsp?.Dispose();
+            _masterGainDsp = BassGainDsp.Attach(OutputMixerHandle, (float) Math.Clamp(_volume, 0.0, 1.0), int.MinValue);
+
             for (int channel = 0; channel < _driver.InputCount; channel++)
             {
                 var input = BassAsioInput.Create(_driver.DriverId, _driver.DriverName, channel, SampleRate,
@@ -260,7 +284,8 @@ namespace YARG.Audio.BASS.Asio
                 return false;
             }
 
-            if (!_driver.SetOutputVolume(_volume))
+            double driverGain = _masterGainDsp != null ? 1.0 : Math.Clamp(_volume, 0.0, 1.0);
+            if (!_driver.SetOutputVolume(driverGain))
             {
                 YargLogger.LogError("Failed to set ASIO output volume");
                 return false;
@@ -277,6 +302,8 @@ namespace YARG.Audio.BASS.Asio
             }
 
             _inputs.Clear();
+            _masterGainDsp?.Dispose();
+            _masterGainDsp = null;
             FreeOutputGraph();
         }
 

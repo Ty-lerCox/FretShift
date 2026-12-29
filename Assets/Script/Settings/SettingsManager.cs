@@ -114,6 +114,7 @@ namespace YARG.Settings
                 nameof(Settings.DrumSfxVolume),
                 nameof(Settings.VenueSfxVolume),
                 nameof(Settings.PreviewVolume),
+                nameof(Settings.MenuMusicEnabled),
                 nameof(Settings.MusicPlayerVolume),
                 nameof(Settings.VocalMonitoring),
                 nameof(Settings.VocalReverb),
@@ -131,6 +132,7 @@ namespace YARG.Settings
                 nameof(Settings.RealGuitarHearGuitar),
                 nameof(Settings.RealGuitarAutoMonitorTransposed),
                 nameof(Settings.RealGuitarKeepStandardTuning),
+                nameof(Settings.RealGuitarSmartCapoSubtraction),
                 nameof(Settings.RealGuitarVolume),
                 nameof(Settings.RealGuitarMissVolume),
 

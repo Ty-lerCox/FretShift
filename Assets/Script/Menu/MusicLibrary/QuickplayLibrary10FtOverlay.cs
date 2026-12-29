@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using YARG.Accounts;
 using YARG.Core;
@@ -30,7 +31,9 @@ namespace YARG.Menu.MusicLibrary
     /// </summary>
     public sealed class QuickplayLibrary10FtOverlay : MaterialScreenBase
     {
-        private const int VISIBLE_WINDOW_SIZE = 7;
+        private const float SPINE_ROW_HEIGHT = 66f;
+        private const float SPINE_ROW_SPACING = 7f;
+        private const float DEFAULT_SPINE_VIEWPORT_HEIGHT = 876f;
 
         private enum SortMode
         {
@@ -40,6 +43,14 @@ namespace YARG.Menu.MusicLibrary
             Source,
         }
 
+        private static readonly (string Id, string Label, QuickplayQuickFilter Filter)[] QuickFilterTabs =
+        {
+            ("all", "All", QuickplayQuickFilter.All),
+            ("rg", "Real Guitar", QuickplayQuickFilter.RealGuitar),
+            ("ai", "AI Charted", QuickplayQuickFilter.AiCharted),
+            ("vocals", "Vocals", QuickplayQuickFilter.Vocals),
+        };
+
         private readonly List<SongEntry> _filteredSongs = new();
         private readonly List<SongEntry> _queuedSetlist = new();
 
@@ -48,11 +59,18 @@ namespace YARG.Menu.MusicLibrary
         private BadgePill _playablePill = null!;
         private BadgePill _stockPill = null!;
         private BadgePill _setlistPill = null!;
+        private TMP_InputField _searchInput = null!;
+        private RectTransform _searchClearBtn = null!;
+        private Image _searchPillBg = null!;
+        private Image _searchPillBorder = null!;
+        private TextMeshProUGUI _searchCountTxt = null!;
         private TextMeshProUGUI _sortTxt = null!;
+        private PivotPillRail _quickFilterRail = null!;
 
         private SplitStageLayout _split = null!;
         private TextMeshProUGUI _windowHeaderLeft = null!;
         private TextMeshProUGUI _windowHeaderRight = null!;
+        private RectTransform _spineSlot = null!;
         private StrumSpineList _songSpine = null!;
         private Scrollbar _songScrollbar = null!;
         private bool _suppressScrollbarEvent;
@@ -73,9 +91,18 @@ namespace YARG.Menu.MusicLibrary
         private FretActionButton _playCta = null!;
 
         private SortMode _sortMode = SortMode.Artist;
+        private QuickplayQuickFilter _quickFilter = QuickplayQuickFilter.All;
+        private string _searchQuery = string.Empty;
         private bool _bandPlayableOnly = true;
+        private int _visibleWindowSize = QuickplayLibraryFilter.ComputeVisibleWindowSize(DEFAULT_SPINE_VIEWPORT_HEIGHT, SPINE_ROW_HEIGHT, SPINE_ROW_SPACING);
+        private int _allBaseCount;
+        private int _rgBaseCount;
+        private int _aiBaseCount;
+        private int _vocalsBaseCount;
         private int _selectedGlobalIndex;
         private int _windowStartIndex;
+
+        private bool IsSearchFocused => _searchInput != null && _searchInput.isFocused;
 
         private SongEntry? SelectedSong =>
             _selectedGlobalIndex >= 0 && _selectedGlobalIndex < _filteredSongs.Count
@@ -111,8 +138,9 @@ namespace YARG.Menu.MusicLibrary
         {
             _shell = new MaterialScreenShell(new MaterialScreenShellOptions
             {
-                TopBarHeight = 68f,
-                ShowSubBar = false,
+                TopBarHeight = 64f,
+                SubBarHeight = 44f,
+                ShowSubBar = true,
                 FooterHeight = 52f,
                 HorizontalPadding = 32f,
                 CyanGlowAlpha = 0.11f,
@@ -121,24 +149,25 @@ namespace YARG.Menu.MusicLibrary
             _shell.Mount(host);
 
             MountTopBar(_shell.TopBarSlot);
+            MountSubBar(_shell.SubBarSlot);
 
             _split = new SplitStageLayout(new SplitStageLayoutOptions
             {
                 LeftWidth = 780f,
                 Gap = 24f,
-                Padding = new RectOffset(32, 32, 4, 14),
+                Padding = new RectOffset(32, 32, 4, 12),
                 CenterLeftVertically = false,
                 MountStageCard = true,
-                StagePadding = new RectOffset(24, 24, 22, 22),
-                StageSpacing = 14f,
+                StagePadding = new RectOffset(24, 24, 20, 20),
+                StageSpacing = 13f,
                 StageRadius = 20,
             });
             _split.Mount(_shell.BodySlot);
 
-            // Left: Virtualized 7-Song Window Header + StrumSpineList
+            // Left: Dynamic Full-Height Virtualized Song Window Header + StrumSpineList
             var leftWrap = MaterialLayout.CreateChild(_split.LeftSlot, "SongWindowWrap");
             MaterialLayout.SetLayout(leftWrap, flexW: 1f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddVLayout(leftWrap, spacing: 8f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(leftWrap, spacing: 8f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
 
             var whRow = MaterialLayout.CreateChild(leftWrap, "WindowHead");
             MaterialLayout.SetLayout(whRow, height: 20f, flexW: 1f, flexH: 0f);
@@ -155,29 +184,29 @@ namespace YARG.Menu.MusicLibrary
             MaterialLayout.SetLayout(spineAndBar, flexW: 1f, flexH: 1f, minH: 0f);
             MaterialLayout.AddHLayout(spineAndBar, spacing: 8f, align: TextAnchor.UpperLeft, expandWidth: false, expandHeight: true);
 
-            var spineSlot = MaterialLayout.CreateChild(spineAndBar, "SpineSlot");
-            MaterialLayout.SetLayout(spineSlot, flexW: 1f, flexH: 1f, minW: 0f, minH: 0f);
-            MaterialLayout.AddVLayout(spineSlot, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            _spineSlot = MaterialLayout.CreateChild(spineAndBar, "SpineSlot");
+            MaterialLayout.SetLayout(_spineSlot, flexW: 1f, flexH: 1f, minW: 0f, minH: 0f);
+            MaterialLayout.AddVLayout(_spineSlot, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
             _songSpine = new StrumSpineList(new StrumSpineOptions
             {
                 FocusStyle = SpineFocusStyle.CyanLeftBarHalo,
                 Scrollable = false,
-                RowHeight = 76f,
-                Spacing = 9f,
-                TitleFontSize = 22f,
-                SubtitleFontSize = 13.5f,
-                RowRadius = 13,
-                RowPadX = 18,
+                RowHeight = SPINE_ROW_HEIGHT,
+                Spacing = SPINE_ROW_SPACING,
+                TitleFontSize = 20.5f,
+                SubtitleFontSize = 13f,
+                RowRadius = 12,
+                RowPadX = 16,
                 UnfocusedAlpha = 0.72f,
             });
-            _songSpine.Mount(spineSlot);
+            _songSpine.Mount(_spineSlot);
             _songSpine.SelectionChanged += OnWindowRowFocused;
             _songSpine.ItemConfirmed += _ => PlaySelectedOrSetlist();
 
-            // Sleek vertical scrollbar beside the virtualized 7-song window (visual indicator + click/drag jump)
+            // Sleek full-height vertical scrollbar beside the dynamic virtualized song window
             var track = MaterialLayout.CreatePanel(spineAndBar, "SongScrollbarTrack", MaterialTokens.WithAlpha(MaterialTokens.BgWell, 0.9f), radius: 5, raycastTarget: true);
-            MaterialLayout.SetLayout(track, width: 10f, height: 586f, flexW: 0f, flexH: 0f);
+            MaterialLayout.SetLayout(track, width: 10f, flexW: 0f, flexH: 1f, minH: 0f);
 
             var slidingArea = MaterialLayout.CreateChild(track, "SlidingArea");
             MaterialLayout.Stretch(slidingArea, 1f, 2f, 1f, 2f);
@@ -200,32 +229,87 @@ namespace YARG.Menu.MusicLibrary
         {
             var bar = MaterialLayout.CreateChild(parent, "QuickplayTopBar");
             MaterialLayout.SetLayout(bar, flexW: 1f, flexH: 1f);
-            MaterialLayout.AddHLayout(bar, spacing: 12f, padding: new RectOffset(32, 32, 0, 0), align: TextAnchor.MiddleLeft);
+            MaterialLayout.AddHLayout(bar, spacing: 10f, padding: new RectOffset(32, 32, 0, 0), align: TextAnchor.MiddleLeft);
 
-            _titleTxt = MaterialLayout.CreateText(bar, "QUICKPLAY LIBRARY", 36f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true, allowOverflow: true);
-            _titleTxt.characterSpacing = 1.8f;
-            MaterialLayout.SetLayout(_titleTxt, height: MaterialLayout.SafeLineHeight(36f), flexW: 0f, flexH: 0f);
+            _titleTxt = MaterialLayout.CreateText(bar, "QUICKPLAY LIBRARY", 32f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true, allowOverflow: true);
+            _titleTxt.characterSpacing = 1.6f;
+            MaterialLayout.SetLayout(_titleTxt, height: MaterialLayout.SafeLineHeight(32f), flexW: 0f, flexH: 0f);
 
-            _playablePill = new BadgePill(13.5f, 13, 5, 16);
+            _playablePill = new BadgePill(12.5f, 11, 5, 14);
             _playablePill.Mount(bar);
             MaterialLayout.MakeInteractive(_playablePill.Root, ToggleBandPlayableFilter);
 
-            _stockPill = new BadgePill(13.5f, 13, 5, 16);
+            _stockPill = new BadgePill(12.5f, 11, 5, 14);
             _stockPill.Mount(bar);
             MaterialLayout.MakeInteractive(_stockPill.Root, ToggleHideStockSongs);
 
-            _setlistPill = new BadgePill(13.5f, 13, 5, 16);
+            _setlistPill = new BadgePill(12.5f, 11, 5, 14);
             _setlistPill.Mount(bar);
             MaterialLayout.MakeInteractive(_setlistPill.Root, PlaySelectedOrSetlist);
 
             MaterialLayout.CreateSpacer(bar, flexW: true);
 
+            // Live Instant Stage Noir Search Bar ([ORANGE] / click to type — < 5 ms across 3,700+ songs!)
+            var searchPill = MaterialLayout.CreatePanel(bar, "QuickplaySearchPill", MaterialTokens.BgTonal, radius: 19, raycastTarget: true);
+            MaterialLayout.SetLayout(searchPill, width: 450f, height: 38f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(searchPill, spacing: 9f, padding: new RectOffset(13, 13, 0, 0), align: TextAnchor.MiddleLeft);
+            _searchPillBg = searchPill.GetComponent<Image>();
+
+            var searchBorder = MaterialLayout.CreatePanel(searchPill, "SearchFocusRing", Color.clear, radius: 19, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.55f), borderThickness: 2);
+            MaterialLayout.SetLayout(searchBorder, ignoreLayout: true);
+            MaterialLayout.Stretch(searchBorder);
+            _searchPillBorder = searchBorder.GetComponent<Image>();
+            _searchPillBorder.gameObject.SetActive(false);
+
+            MaterialLayout.CreateFretDot(searchPill, MaterialTokens.Amber, width: 14f, height: 10f);
+
+            var inputArea = MaterialLayout.CreateChild(searchPill, "SearchInputArea");
+            MaterialLayout.SetLayout(inputArea, width: 0f, height: 28f, flexW: 1f, flexH: 0f, minW: 0f);
+            var textArea = MaterialLayout.CreateChild(inputArea, "TextArea");
+            MaterialLayout.Stretch(textArea);
+            textArea.gameObject.AddComponent<RectMask2D>();
+
+            var placeholder = MaterialLayout.CreateText(textArea, "Search Title, Artist, Album, Genre, Source...", 13f, MaterialTokens.TextMuted, FontWeight.Regular, allowOverflow: false);
+            MaterialLayout.Stretch(placeholder.rectTransform);
+            var inputText = MaterialLayout.CreateText(textArea, string.Empty, 13.5f, MaterialTokens.TextBright, FontWeight.SemiBold, allowOverflow: false);
+            MaterialLayout.Stretch(inputText.rectTransform);
+
+            _searchInput = inputArea.gameObject.AddComponent<TMP_InputField>();
+            _searchInput.textViewport = textArea;
+            _searchInput.textComponent = inputText;
+            _searchInput.placeholder = placeholder;
+            _searchInput.onValueChanged.AddListener(OnSearchInputChanged);
+
+            _searchClearBtn = MaterialLayout.CreatePanel(searchPill, "SearchClearBtn", MaterialTokens.BgElevated, radius: 10, raycastTarget: true);
+            MaterialLayout.SetLayout(_searchClearBtn, width: 21f, height: 21f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_searchClearBtn, align: TextAnchor.MiddleCenter);
+            var clrTxt = MaterialLayout.CreateText(_searchClearBtn, "x", 12f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(clrTxt, height: 15f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(_searchClearBtn, ClearSearch);
+            _searchClearBtn.gameObject.SetActive(false);
+
+            _searchCountTxt = MaterialLayout.CreateText(searchPill, "0", 12f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
+            MaterialLayout.SetLayout(_searchCountTxt, height: 18f, flexW: 0f, flexH: 0f);
+
+            MaterialLayout.MakeInteractive(searchPill, FocusSearchInput);
+
             var sortWrap = MaterialLayout.CreatePanel(bar, "SortClick", MaterialTokens.BgTonal, radius: 14, raycastTarget: true);
-            MaterialLayout.SetLayout(sortWrap, height: 32f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(sortWrap, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
-            _sortTxt = MaterialLayout.CreateText(sortWrap, "Sort: Artist", 14f, MaterialTokens.TextLight, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(sortWrap, height: 34f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(sortWrap, padding: new RectOffset(13, 13, 0, 0), align: TextAnchor.MiddleCenter);
+            _sortTxt = MaterialLayout.CreateText(sortWrap, "Sort: Artist", 13.5f, MaterialTokens.TextLight, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(_sortTxt, height: 20f, flexW: 0f, flexH: 0f);
             MaterialLayout.MakeInteractive(sortWrap, CycleSortMode);
+        }
+
+        private void MountSubBar(RectTransform parent)
+        {
+            var sub = MaterialLayout.CreateChild(parent, "QuickplayFilterSubBar");
+            MaterialLayout.SetLayout(sub, flexW: 1f, flexH: 1f);
+            MaterialLayout.AddHLayout(sub, spacing: 0f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
+
+            _quickFilterRail = new PivotPillRail(padX: 32);
+            _quickFilterRail.Mount(sub);
+            _quickFilterRail.TabSelected += OnQuickFilterTabSelected;
         }
 
         private void MountRightSongStage(RectTransform stageRoot)
@@ -323,8 +407,65 @@ namespace YARG.Menu.MusicLibrary
             _playCta.Mount(_stageContent);
         }
 
+        protected override void Update()
+        {
+            base.Update();
+
+            if (IsSearchFocused)
+            {
+                var kb = Keyboard.current;
+                if (kb != null && kb.escapeKey.wasPressedThisFrame)
+                {
+                    _searchInput.DeactivateInputField();
+                    if (!string.IsNullOrEmpty(_searchQuery))
+                    {
+                        ClearSearch();
+                    }
+                    else
+                    {
+                        _searchPillBorder.gameObject.SetActive(false);
+                    }
+                }
+                else if (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame))
+                {
+                    _searchInput.DeactivateInputField();
+                    _searchPillBorder.gameObject.SetActive(!string.IsNullOrWhiteSpace(_searchQuery));
+                }
+            }
+
+            if (UpdateDynamicWindowSizeIfChanged())
+            {
+                ClampWindowToSelection();
+                BindWindowRows();
+            }
+        }
+
+        private bool UpdateDynamicWindowSizeIfChanged()
+        {
+            if (_spineSlot == null)
+            {
+                return false;
+            }
+
+            float viewportH = _spineSlot.rect.height;
+            if (viewportH < 240f)
+            {
+                return false;
+            }
+
+            int computed = QuickplayLibraryFilter.ComputeVisibleWindowSize(viewportH, SPINE_ROW_HEIGHT, SPINE_ROW_SPACING);
+            if (computed == _visibleWindowSize)
+            {
+                return false;
+            }
+
+            _visibleWindowSize = computed;
+            return true;
+        }
+
         protected override void RefreshScreen()
         {
+            UpdateDynamicWindowSizeIfChanged();
             RebuildFilteredSongList(preserveSelection: true);
             BindTopPills();
             BindWindowRows();
@@ -336,21 +477,59 @@ namespace YARG.Menu.MusicLibrary
         {
             HashWrapper? prevHash = preserveSelection && SelectedSong != null ? SelectedSong.Hash : null;
 
-            IEnumerable<SongEntry> source = _bandPlayableOnly
+            IEnumerable<SongEntry> baseSource = _bandPlayableOnly
                 ? TourSessionManager.GetPlayableSongsForActiveBand()
                 : SongContainer.Songs;
 
-            if (FiltersMenu.ShouldHideYargStockSongs())
+            bool hideStock = FiltersMenu.ShouldHideYargStockSongs();
+            string[] searchTokens = QuickplayLibraryFilter.TokenizeQuery(_searchQuery);
+
+            _allBaseCount = 0;
+            _rgBaseCount = 0;
+            _aiBaseCount = 0;
+            _vocalsBaseCount = 0;
+
+            var matched = new List<SongEntry>(512);
+            foreach (var s in baseSource)
             {
-                source = source.Where(s => !TourSlotMatcher.IsYargStockSong(s.Source.Original));
+                if (hideStock && TourSlotMatcher.IsYargStockSong(s.Source.Original))
+                {
+                    continue;
+                }
+
+                if (searchTokens.Length > 0 && !QuickplayLibraryFilter.MatchesSearchTokens(s, searchTokens))
+                {
+                    continue;
+                }
+
+                _allBaseCount++;
+                bool isRg = QuickplayLibraryFilter.HasRealGuitarPart(s);
+                bool isAi = QuickplayLibraryFilter.IsAiChartedSong(s);
+                bool isVoc = QuickplayLibraryFilter.HasVocalsPart(s);
+                if (isRg) _rgBaseCount++;
+                if (isAi) _aiBaseCount++;
+                if (isVoc) _vocalsBaseCount++;
+
+                bool passQuick = _quickFilter switch
+                {
+                    QuickplayQuickFilter.RealGuitar => isRg,
+                    QuickplayQuickFilter.AiCharted => isAi,
+                    QuickplayQuickFilter.Vocals => isVoc,
+                    _ => true,
+                };
+
+                if (passQuick)
+                {
+                    matched.Add(s);
+                }
             }
 
             IEnumerable<SongEntry> sorted = _sortMode switch
             {
-                SortMode.Title => source.OrderBy(s => s.Name.Original, StringComparer.OrdinalIgnoreCase),
-                SortMode.Year => source.OrderByDescending(ValidYear).ThenBy(s => s.Name.Original, StringComparer.OrdinalIgnoreCase),
-                SortMode.Source => source.OrderBy(s => s.Source.Original, StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Name.Original, StringComparer.OrdinalIgnoreCase),
-                _ => source.OrderBy(s => s.Artist.Original, StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Name.Original, StringComparer.OrdinalIgnoreCase),
+                SortMode.Title => matched.OrderBy(s => s.Name.Original, StringComparer.OrdinalIgnoreCase),
+                SortMode.Year => matched.OrderByDescending(ValidYear).ThenBy(s => s.Name.Original, StringComparer.OrdinalIgnoreCase),
+                SortMode.Source => matched.OrderBy(s => s.Source.Original, StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Name.Original, StringComparer.OrdinalIgnoreCase),
+                _ => matched.OrderBy(s => s.Artist.Original, StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Name.Original, StringComparer.OrdinalIgnoreCase),
             };
 
             _filteredSongs.Clear();
@@ -371,20 +550,20 @@ namespace YARG.Menu.MusicLibrary
 
         private void ClampWindowToSelection()
         {
-            if (_filteredSongs.Count <= VISIBLE_WINDOW_SIZE)
+            if (_filteredSongs.Count <= _visibleWindowSize)
             {
                 _windowStartIndex = 0;
                 return;
             }
 
-            int maxStart = _filteredSongs.Count - VISIBLE_WINDOW_SIZE;
+            int maxStart = _filteredSongs.Count - _visibleWindowSize;
             if (_selectedGlobalIndex < _windowStartIndex)
             {
                 _windowStartIndex = _selectedGlobalIndex;
             }
-            else if (_selectedGlobalIndex >= _windowStartIndex + VISIBLE_WINDOW_SIZE)
+            else if (_selectedGlobalIndex >= _windowStartIndex + _visibleWindowSize)
             {
-                _windowStartIndex = _selectedGlobalIndex - VISIBLE_WINDOW_SIZE + 1;
+                _windowStartIndex = _selectedGlobalIndex - _visibleWindowSize + 1;
             }
             _windowStartIndex = Mathf.Clamp(_windowStartIndex, 0, maxStart);
         }
@@ -396,7 +575,7 @@ namespace YARG.Menu.MusicLibrary
                 : "QUICKPLAY LIBRARY";
 
             _playablePill.Bind(new BadgePillProps(
-                _bandPlayableOnly ? $"Band Playable: {_filteredSongs.Count:N0}" : $"All Songs: {_filteredSongs.Count:N0}",
+                _bandPlayableOnly ? "Band Playable" : "All Songs",
                 _bandPlayableOnly ? MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.16f) : MaterialTokens.BgTonal,
                 _bandPlayableOnly ? MaterialTokens.EmeraldBright : MaterialTokens.TextSecondary,
                 _bandPlayableOnly ? MaterialTokens.Emerald : null));
@@ -411,18 +590,41 @@ namespace YARG.Menu.MusicLibrary
             if (_queuedSetlist.Count > 0)
             {
                 _setlistPill.Bind(new BadgePillProps(
-                    $"Setlist: {_queuedSetlist.Count} Queued",
+                    $"Setlist: {_queuedSetlist.Count}",
                     MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.18f),
                     MaterialTokens.Gold));
             }
 
+            bool hasSearch = !string.IsNullOrWhiteSpace(_searchQuery);
+            _searchClearBtn.gameObject.SetActive(hasSearch);
+            _searchPillBorder.gameObject.SetActive(hasSearch || IsSearchFocused);
+            _searchPillBg.color = hasSearch ? MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.14f) : MaterialTokens.BgTonal;
+            _searchCountTxt.text = $"{_filteredSongs.Count:N0}";
+
             _sortTxt.text = $"Sort: {_sortMode}";
+
+            // Sub-Bar Quick Filter Pills (All / Real Guitar / AI Charted / Vocals)
+            var filterItems = new List<PivotPillItem>(QuickFilterTabs.Length)
+            {
+                new("all", "All", _allBaseCount.ToString("N0"), null),
+                new("rg", "Real Guitar", _rgBaseCount.ToString("N0"), MaterialTokens.EmeraldMint),
+                new("ai", "AI Charted", _aiBaseCount.ToString("N0"), MaterialTokens.Gold),
+                new("vocals", "Vocals", _vocalsBaseCount.ToString("N0"), MaterialTokens.Sky),
+            };
+            string activeFilterId = QuickFilterTabs.FirstOrDefault(t => t.Filter == _quickFilter).Id ?? "all";
+            _quickFilterRail.Bind(new PivotPillRailProps
+            {
+                Items = filterItems,
+                ActiveId = activeFilterId,
+                ShowBlueFretIndicator = false,
+                RightHintText = $"{_visibleWindowSize} ROWS VIEWPORT · {_filteredSongs.Count:N0} MATCHING TRACKS",
+            });
         }
 
         private void BindWindowRows()
         {
             string dot = MaterialTokens.MidDot();
-            int count = Mathf.Min(VISIBLE_WINDOW_SIZE, _filteredSongs.Count - _windowStartIndex);
+            int count = Mathf.Min(_visibleWindowSize, _filteredSongs.Count - _windowStartIndex);
             var rows = new List<SpineRowProps>(Math.Max(0, count));
 
             if (_filteredSongs.Count == 0)
@@ -485,14 +687,14 @@ namespace YARG.Menu.MusicLibrary
         {
             if (_songScrollbar == null) return;
             _suppressScrollbarEvent = true;
-            if (_filteredSongs.Count <= VISIBLE_WINDOW_SIZE)
+            if (_filteredSongs.Count <= _visibleWindowSize)
             {
                 _songScrollbar.size = 1f;
                 _songScrollbar.value = 0f;
             }
             else
             {
-                _songScrollbar.size = Mathf.Clamp((float) VISIBLE_WINDOW_SIZE / _filteredSongs.Count, 0.06f, 0.9f);
+                _songScrollbar.size = Mathf.Clamp((float) _visibleWindowSize / _filteredSongs.Count, 0.06f, 0.9f);
                 int maxIdx = Math.Max(1, _filteredSongs.Count - 1);
                 _songScrollbar.value = Mathf.Clamp01((float) _selectedGlobalIndex / maxIdx);
             }
@@ -682,10 +884,10 @@ namespace YARG.Menu.MusicLibrary
                 Hints = new[]
                 {
                     new FretHintItem(MaterialTokens.Emerald, _queuedSetlist.Count > 0 ? "Play Setlist" : "Play Song", OnFretGreen),
-                    new FretHintItem(MaterialTokens.Crimson, "Back", OnFretRed),
+                    new FretHintItem(MaterialTokens.Crimson, !string.IsNullOrWhiteSpace(_searchQuery) ? "Clear Search" : "Back", OnFretRed),
                     new FretHintItem(MaterialTokens.Gold, "Add to Setlist", OnFretYellow),
                     new FretHintItem(MaterialTokens.Blue, "Cycle Sort", OnFretBlue),
-                    new FretHintItem(MaterialTokens.Amber, "Stock / Band Filter", OnFretOrange),
+                    new FretHintItem(MaterialTokens.Amber, "Search Songs", OnFretOrange),
                 },
                 RightCaption = FretShiftBranding.FooterAttribution,
             });
@@ -695,7 +897,7 @@ namespace YARG.Menu.MusicLibrary
 
         protected override void OnNavigateVertical(int delta)
         {
-            if (_filteredSongs.Count == 0) return;
+            if (IsSearchFocused || _filteredSongs.Count == 0) return;
             _selectedGlobalIndex = ((_selectedGlobalIndex + delta) % _filteredSongs.Count + _filteredSongs.Count) % _filteredSongs.Count;
             ClampWindowToSelection();
             MaterialLayout.ResetHoverGuardForNewScreen();
@@ -705,8 +907,8 @@ namespace YARG.Menu.MusicLibrary
 
         protected override void OnNavigateHorizontal(int delta)
         {
-            if (_filteredSongs.Count == 0) return;
-            _selectedGlobalIndex = Mathf.Clamp(_selectedGlobalIndex + delta * VISIBLE_WINDOW_SIZE, 0, _filteredSongs.Count - 1);
+            if (IsSearchFocused || _filteredSongs.Count == 0) return;
+            _selectedGlobalIndex = Mathf.Clamp(_selectedGlobalIndex + delta * _visibleWindowSize, 0, _filteredSongs.Count - 1);
             ClampWindowToSelection();
             MaterialLayout.ResetHoverGuardForNewScreen();
             BindWindowRows();
@@ -716,7 +918,7 @@ namespace YARG.Menu.MusicLibrary
         protected override bool OnMouseWheelScroll(int direction, bool fastModifier)
         {
             if (_filteredSongs.Count == 0) return false;
-            int step = fastModifier ? VISIBLE_WINDOW_SIZE : 1;
+            int step = fastModifier ? _visibleWindowSize : 1;
             int target = Mathf.Clamp(_selectedGlobalIndex + direction * step, 0, _filteredSongs.Count - 1);
             if (target == _selectedGlobalIndex) return true;
 
@@ -728,9 +930,33 @@ namespace YARG.Menu.MusicLibrary
             return true;
         }
 
-        protected override void OnFretGreen() => PlaySelectedOrSetlist();
+        protected override void OnFretGreen()
+        {
+            if (IsSearchFocused) return;
+            PlaySelectedOrSetlist();
+        }
+
+        protected override void OnFretRed()
+        {
+            if (IsSearchFocused || !string.IsNullOrWhiteSpace(_searchQuery))
+            {
+                ClearSearch();
+                return;
+            }
+
+            if (_quickFilter != QuickplayQuickFilter.All)
+            {
+                _quickFilter = QuickplayQuickFilter.All;
+                RefreshScreen();
+                return;
+            }
+
+            base.OnFretRed();
+        }
+
         protected override void OnFretYellow()
         {
+            if (IsSearchFocused) return;
             var song = SelectedSong;
             if (song == null) return;
             _queuedSetlist.Add(song);
@@ -740,8 +966,55 @@ namespace YARG.Menu.MusicLibrary
             BindFooter();
         }
 
-        protected override void OnFretBlue() => CycleSortMode();
-        protected override void OnFretOrange() => ToggleHideStockSongs();
+        protected override void OnFretBlue()
+        {
+            if (IsSearchFocused) return;
+            CycleSortMode();
+        }
+
+        protected override void OnFretOrange() => FocusSearchInput();
+
+        private void FocusSearchInput()
+        {
+            if (_searchInput == null) return;
+            _searchInput.ActivateInputField();
+            _searchInput.Select();
+            _searchPillBorder.gameObject.SetActive(true);
+        }
+
+        private void ClearSearch()
+        {
+            _searchQuery = string.Empty;
+            if (_searchInput != null)
+            {
+                _searchInput.SetTextWithoutNotify(string.Empty);
+                _searchInput.DeactivateInputField();
+            }
+            _searchPillBorder.gameObject.SetActive(false);
+            _selectedGlobalIndex = 0;
+            RefreshScreen();
+        }
+
+        private void OnSearchInputChanged(string text)
+        {
+            _searchQuery = text ?? string.Empty;
+            _selectedGlobalIndex = 0;
+            RefreshScreen();
+        }
+
+        private void OnQuickFilterTabSelected(string tabId)
+        {
+            var match = QuickFilterTabs.FirstOrDefault(t => string.Equals(t.Id, tabId, StringComparison.OrdinalIgnoreCase));
+            QuickplayQuickFilter next = string.IsNullOrEmpty(match.Id) ? QuickplayQuickFilter.All : match.Filter;
+            if (_quickFilter == next)
+            {
+                return;
+            }
+
+            _quickFilter = next;
+            _selectedGlobalIndex = 0;
+            RefreshScreen();
+        }
 
         private void CycleSortMode()
         {

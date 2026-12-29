@@ -91,8 +91,13 @@ namespace YARG.Menu.Persistent
             _scheme = scheme;
             _verticalDirectionsModifier = scheme.VerticalDirectionsModifier;
 
-            // Show/hide music player
-            if (GlobalVariables.Instance.CurrentScene is SceneIndex.Menu or SceneIndex.Content)
+            // Show/hide music player (respecting Settings.MenuMusicEnabled)
+            bool menuMusicEnabled = YARG.Settings.SettingsManager.Settings?.MenuMusicEnabled?.Value ?? false;
+            if (!menuMusicEnabled)
+            {
+                MusicPlayer.gameObject.SetActive(false);
+            }
+            else if (GlobalVariables.Instance.CurrentScene is SceneIndex.Menu or SceneIndex.Content)
             {
                 // Preserve music player state if value is not set
                 if (scheme.AllowsMusicPlayer is {} allowed)
