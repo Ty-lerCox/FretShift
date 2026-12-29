@@ -1,11 +1,16 @@
 #nullable enable
 #if UNITY_EDITOR || YARG_DEV_BUILD
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Cysharp.Threading.Tasks;
+using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 using YARG.Accounts;
+using YARG.Core;
+using YARG.Core.Game;
 using YARG.Core.Logging;
 using YARG.Core.Song;
 using YARG.Gameplay.HUD;
@@ -13,17 +18,19 @@ using YARG.Menu;
 using YARG.Menu.MusicLibrary;
 using YARG.Menu.Persistent;
 using YARG.Menu.Settings;
+using YARG.Online.UI;
 using YARG.Player;
 using YARG.Song;
 using YARG.Tour.UI;
+using YARG.UI.Material10Ft.Settings;
 
 namespace YARG.UI.Material10Ft.Testing
 {
     /// <summary>
-    /// Generalized dev-only offline visual QA harness for all 12 Material10Ft screens.
+    /// Dev-only offline visual QA harness for all 25+ FretShift AAA UI v3 (Material Design 3 Expressive) screens.
     /// Completely dormant unless <c>-ui-capture-dir &lt;path&gt;</c> is supplied on the command line.
     /// Boots into isolated persistent data, dismisses first-run popups, waits for boot toasts to fade,
-    /// renders crisp 1440x810 PNG captures for side-by-side comparison against Stitch, and quits cleanly.
+    /// renders crisp native 1920x1080 (or 4K) PNG captures across Wave 1 + Wave 2 screens, and quits cleanly.
     /// </summary>
     public sealed class MaterialUiQaHarness : MonoBehaviour
     {
@@ -56,6 +63,7 @@ namespace YARG.UI.Material10Ft.Testing
 
         private async UniTaskVoid RunAsync(string captureDir)
         {
+            int exitCode = 0;
             try
             {
                 Directory.CreateDirectory(captureDir);
@@ -75,127 +83,248 @@ namespace YARG.UI.Material10Ft.Testing
                     }
                 }
 
-                // Wait for startup "Devices found" toast to fade out so top-right header pills are unobstructed
-                await UniTask.Delay(4500);
+                // Wait for startup device toast to fade out so top-right header pills are unobstructed
+                await UniTask.Delay(4800);
 
-                if (HasArg("-ui-capture-seed") && AccountContainer.GetAllBands().Count < 3)
+                if (HasArg("-ui-capture-seed"))
                 {
-                    var active = AccountContainer.GetActiveBand();
-                    if (AccountContainer.GetAllBands().Count < 2)
+                    if (AccountContainer.GetAllAccounts().Count == 0)
                     {
-                        AccountContainer.CreateBand("Vinyl Basement");
+                        AccountContainer.CreateAccount("Lead Guitarist");
                     }
+
                     if (AccountContainer.GetAllBands().Count < 3)
                     {
-                        AccountContainer.CreateBand("Amp & Ember");
-                    }
-                    if (active != null)
-                    {
-                        AccountContainer.SetActiveBand(active.Id);
-                    }
-                }
-
-                // Seat up to 2 real non-bot profiles for realistic multi-seat Couch Lineup / Pre-Song Lobby QA captures
-                if (HasArg("-ui-capture-seed") && PlayerContainer.Players.Count == 0)
-                {
-                    foreach (var prof in PlayerContainer.Profiles.Where(p => p != null && !p.IsBot).Take(2))
-                    {
-                        if (!PlayerContainer.IsProfileTaken(prof))
+                        var active = AccountContainer.GetActiveBand();
+                        if (AccountContainer.GetAllBands().Count < 1)
                         {
-                            PlayerContainer.CreatePlayerFromProfile(prof, resolveDevices: false);
+                            active = AccountContainer.CreateBand("Midnight Static");
+                        }
+                        if (AccountContainer.GetAllBands().Count < 2)
+                        {
+                            AccountContainer.CreateBand("Vinyl Basement");
+                        }
+                        if (AccountContainer.GetAllBands().Count < 3)
+                        {
+                            AccountContainer.CreateBand("Amp & Ember");
+                        }
+                        if (active != null)
+                        {
+                            AccountContainer.SetActiveBand(active.Id);
+                        }
+                    }
+
+                    // Ensure at least 2 real non-bot profiles exist & are seated for populated 4-seat Main Menu, Pre-Song Lobby, Profiles & Couch Pause captures
+                    if (!PlayerContainer.Profiles.Any(p => p != null && !p.IsBot))
+                    {
+                        var gtrProf = new YargProfile
+                        {
+                            Name = "Lead Guitarist",
+                            GameMode = GameMode.ProGuitar,
+                            CurrentInstrument = Instrument.ProGuitar_22Fret,
+                            CurrentDifficulty = Difficulty.Expert,
+                            NoteSpeed = 6.0f,
+                        };
+                        var voxProf = new YargProfile
+                        {
+                            Name = "Studio Vocalist",
+                            GameMode = GameMode.Vocals,
+                            CurrentInstrument = Instrument.Vocals,
+                            CurrentDifficulty = Difficulty.Expert,
+                            NoteSpeed = 5.0f,
+                        };
+                        PlayerContainer.AddProfile(gtrProf);
+                        PlayerContainer.AddProfile(voxProf);
+                    }
+
+                    if (PlayerContainer.Players.Count == 0)
+                    {
+                        foreach (var prof in PlayerContainer.Profiles.Where(p => p != null && !p.IsBot).Take(2))
+                        {
+                            if (!PlayerContainer.IsProfileTaken(prof))
+                            {
+                                PlayerContainer.CreatePlayerFromProfile(prof, resolveDevices: false);
+                            }
                         }
                     }
                 }
 
-                // Zone 1 (01b-03b): 10-Foot Guitar Material Band Tour Flow
-                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.GameModes);
-                await CaptureScreenAsync(Path.Combine(captureDir, "01b_game_modes.png"));
+                SongEntry? sampleSong = SongContainer.Songs.FirstOrDefault(s => s.TryLoadRealGuitarLink() != null)
+                    ?? SongContainer.Songs.FirstOrDefault(s => string.Equals(s.Name.Original, "Say It Ain't So", StringComparison.OrdinalIgnoreCase))
+                    ?? SongContainer.Songs.FirstOrDefault();
 
+                // 1. V3-01 Main Menu Hub
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.MainMenu);
+                await CaptureScreenAsync(Path.Combine(captureDir, "v3_01_main_menu.png"));
+
+                // 2. V3-01B Game Modes Hub
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.GameModes);
+                await CaptureScreenAsync(Path.Combine(captureDir, "v3_01b_game_modes.png"));
+
+                // 3. V3-02 Band Select
                 MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.BandSelect);
-                await CaptureScreenAsync(Path.Combine(captureDir, "02b_band_select.png"));
+                await CaptureScreenAsync(Path.Combine(captureDir, "v3_02_band_select.png"));
+
+                // 4. V3-03C Band Tour Catalog & Search Browser (ensure active band starts un-committed for 03C capture)
+                var activeBand = AccountContainer.GetActiveBand();
+                if (activeBand != null && !string.IsNullOrWhiteSpace(activeBand.ActiveTourId))
+                {
+                    AccountContainer.AbandonBandActiveTour(activeBand.Id);
+                }
 
                 MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.TourHub);
-                await CaptureScreenAsync(Path.Combine(captureDir, "03b_tour_hub.png"));
+                await CaptureScreenAsync(Path.Combine(captureDir, "v3_03c_tour_catalog.png"));
 
                 var hub = MenuManager.Instance.GetComponentInChildren<TourHubMenu>(true);
                 if (hub != null)
                 {
-                    hub.CaptureSelectFilter("wager_circuit");
-                    await CaptureScreenAsync(Path.Combine(captureDir, "03b_tour_hub_wagers.png"));
+                    hub.CaptureSetSearchQuery("grunge");
+                    await CaptureScreenAsync(Path.Combine(captureDir, "v3_03c_tour_search.png"));
 
-                    hub.CaptureSelectFilter("all");
+                    // 5. V3-03D Active Tour Commitment Hub + Inline Song Swapper
+                    hub.CaptureCommitFocusedTour();
+                    await UniTask.Delay(6600); // wait for Commit toast to fade cleanly
+                    await CaptureScreenAsync(Path.Combine(captureDir, "v3_03d_active_tour_hub.png"));
+
                     hub.CaptureOpenSongPicker();
-                    await CaptureScreenAsync(Path.Combine(captureDir, "03b_tour_hub_picker.png"));
+                    await CaptureScreenAsync(Path.Combine(captureDir, "v3_03d_song_picker.png"));
                 }
 
-                // Zone 2 Phase 2 (04-06): Account Hub, Gear Shop, and Score Progression Summary
-                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.AccountHub);
-                await CaptureScreenAsync(Path.Combine(captureDir, "04_account_hub.png"));
-
-                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.GearShop);
-                await CaptureScreenAsync(Path.Combine(captureDir, "05_gear_shop.png"));
-
-                // Capture live ScoreProgressionBanner rendered in 10-Foot overlay preview
-                var scorePreviewGo = CreateScoreProgressionPreview();
-                await CaptureScreenAsync(Path.Combine(captureDir, "06_score_progression.png"));
-                if (scorePreviewGo != null) Destroy(scorePreviewGo);
-
-                // Phase 3 (07-12): Core Menus + FretShift V2-D Brand Verification
-                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.MainMenu);
-                await CaptureScreenAsync(Path.Combine(captureDir, "07_main_menu.png"));
-
+                // 6. V3-04 Quickplay Song Library
                 MusicLibraryMenu.LibraryMode = MusicLibraryMode.QuickPlay;
                 MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.MusicLibrary);
-                await CaptureScreenAsync(Path.Combine(captureDir, "08_music_library.png"));
+                await UniTask.Delay(250); // allow visible album art async loads to settle
+                await CaptureScreenAsync(Path.Combine(captureDir, "v3_04_quickplay_library.png"));
 
-                SongEntry? sampleSong = SongContainer.Songs.FirstOrDefault(s => s.TryLoadRealGuitarLink() != null)
-                    ?? SongContainer.Songs.FirstOrDefault(s => string.Equals(s.Name.Original, "Say It Ain't So", StringComparison.OrdinalIgnoreCase))
-                    ?? SongContainer.Songs.FirstOrDefault();
+                // 7. V3-04A Account & Showcase Badges Hub
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.AccountHub);
+                await CaptureScreenAsync(Path.Combine(captureDir, "v3_04a_account_badges.png"));
+
+                // 8. V3-05B Contextual Gear Shop & 3D Studio Showcase + M6 AI Forge Tab
+                GearShopMenu.RequestOpenFromActiveTour();
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.GearShop);
+                await UniTask.Delay(450); // allow 3D .yarginst studio turntable render to initialize
+                await CaptureScreenAsync(Path.Combine(captureDir, "v3_05b_gear_shop_studio.png"));
+
+                var shop = MenuManager.Instance.GetComponentInChildren<GearShopMenu>(true);
+                if (shop != null)
+                {
+                    shop.CaptureSelectFilter("AiForge");
+                    await UniTask.Delay(200);
+                    await CaptureScreenAsync(Path.Combine(captureDir, "v3_05b_ai_forge.png"));
+                }
+
+                // 9. V3-06 Celebratory 4-Player Score Summary & Progression Deck
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.MainMenu);
+                var scorePreviewGo = CreateScoreProgressionPreview();
+                await CaptureScreenAsync(Path.Combine(captureDir, "v3_06_score_summary.png"));
+                if (scorePreviewGo != null) Destroy(scorePreviewGo);
+
+                // 10. V3-08A & V3-08B Online Band Room (Step 1 Waiting + Step 2 Band Ready)
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby);
+                var onlineMenu = MenuManager.Instance.GetComponentInChildren<OnlineLobbyMenu>(true);
+                if (onlineMenu != null)
+                {
+                    onlineMenu.CaptureSetSimulatedPreviewMode(1);
+                    await CaptureScreenAsync(Path.Combine(captureDir, "v3_08a_online_waiting.png"));
+
+                    onlineMenu.CaptureSetSimulatedPreviewMode(2);
+                    await CaptureScreenAsync(Path.Combine(captureDir, "v3_08b_online_ready.png"));
+
+                    onlineMenu.CaptureSetSimulatedPreviewMode(0);
+                }
+
+                // 11. V3-09 Pre-Song Lobby (Instrument, Difficulty & Key Shift)
                 if (sampleSong != null)
                 {
                     GlobalVariables.State = PersistentState.Default;
                     GlobalVariables.State.CurrentSong = sampleSong;
                 }
                 MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.DifficultySelect);
-                await CaptureScreenAsync(Path.Combine(captureDir, "09_difficulty_lobby.png"));
+                await UniTask.Delay(250);
+                await CaptureScreenAsync(Path.Combine(captureDir, "v3_09_pre_song_lobby.png"));
 
+                // 12. V3-10 Profiles & Hardware Bindings
                 MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.ProfileList);
-                await CaptureScreenAsync(Path.Combine(captureDir, "10_profiles_bindings.png"));
+                await CaptureScreenAsync(Path.Combine(captureDir, "v3_10_profiles_bindings.png"));
 
+                // 13. V3-11A..11G Unified 10-Foot Settings Suite + Global Search
                 if (SettingsMenu.Instance != null)
                 {
                     MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.MainMenu);
                     SettingsMenu.Instance.gameObject.SetActive(true);
-                    await CaptureScreenAsync(Path.Combine(captureDir, "11_settings_calibration.png"));
+                    await UniTask.NextFrame();
 
-                    SettingsMenu.Instance.SelectTabByName("Graphics");
-                    await CaptureScreenAsync(Path.Combine(captureDir, "11b_settings_native_graphics.png"));
+                    var screen = SettingsMenu.Instance.UnifiedScreen;
+                    if (screen != null)
+                    {
+                        screen.SelectCategory(Settings10FtCatalog.CAT_GENERAL, 0, true);
+                        await CaptureScreenAsync(Path.Combine(captureDir, "v3_11a_settings_general.png"));
 
-                    SettingsMenu.Instance.SelectTabByName("SongManager");
-                    await CaptureScreenAsync(Path.Combine(captureDir, "11c_settings_native_songs.png"));
+                        screen.SelectCategory(Settings10FtCatalog.CAT_SONGS, 0, true);
+                        await CaptureScreenAsync(Path.Combine(captureDir, "v3_11b_settings_songs.png"));
 
-                    // Prove manual "Scan for New Songs" runs with LoadingContext, zero NREs, and populates songs
-                    await SongContainer.RunRefreshWithLoadingUiAsync(quick: false);
-                    YargLogger.LogInfo($"[MaterialUiQaHarness] Manual rescan completed cleanly: {SongContainer.Count} songs loaded");
+                        screen.SelectCategory(Settings10FtCatalog.CAT_SOUND, 2, true);
+                        await CaptureScreenAsync(Path.Combine(captureDir, "v3_11c_settings_audio_rg.png"));
+
+                        screen.SelectCategory(Settings10FtCatalog.CAT_GRAPHICS, 0, true);
+                        await UniTask.Delay(250); // allow live TrackPreview to warm up
+                        await CaptureScreenAsync(Path.Combine(captureDir, "v3_11d_settings_video.png"));
+
+                        screen.SelectCategory(Settings10FtCatalog.CAT_PRESETS, 2, true);
+                        await CaptureScreenAsync(Path.Combine(captureDir, "v3_11e_settings_presets.png"));
+
+                        screen.SelectCategory(Settings10FtCatalog.CAT_LIGHTING, 0, true);
+                        await CaptureScreenAsync(Path.Combine(captureDir, "v3_11f_settings_lighting.png"));
+
+                        screen.SelectCategory(Settings10FtCatalog.CAT_ADVANCED, 0, true);
+                        await CaptureScreenAsync(Path.Combine(captureDir, "v3_11g_settings_files.png"));
+
+                        screen.SelectCategory(Settings10FtCatalog.CAT_DEVICES, 0, true);
+                        await CaptureScreenAsync(Path.Combine(captureDir, "v3_11h_settings_devices.png"));
+
+                        screen.SetSearchQuery("guitar");
+                        await CaptureScreenAsync(Path.Combine(captureDir, "v3_11i_settings_search.png"));
+                        screen.ClearSearch();
+                    }
 
                     SettingsMenu.Instance.gameObject.SetActive(false);
                 }
 
-                // Capture Screen 12 (Practice Loop & Tour-Aware Pause HUD)
-                var pausePreviewGo = CreatePauseHudPreview(sampleSong);
-                await CaptureScreenAsync(Path.Combine(captureDir, "12_pause_hud.png"));
-                if (pausePreviewGo != null) Destroy(pausePreviewGo);
+                // 14. V3-12 Practice Studio & Real Guitar Drill
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.MainMenu);
+                var practiceGo = CreatePracticeStudioPreview(sampleSong);
+                await UniTask.Delay(200);
+                await CaptureScreenAsync(Path.Combine(captureDir, "v3_12_practice_studio.png"));
+                if (practiceGo != null) Destroy(practiceGo);
 
-                await UniTask.Delay(400);
-                YargLogger.LogInfo($"[MaterialUiQaHarness] Completed all UI captures in {captureDir}");
+                // 15. V3-13A..13D Unified Adaptive Pause Suite (Solo, Couch Co-Op, Online Host, Online Guest)
+                var pauseVariants = new (int Variant, string FileName)[]
+                {
+                    (1, "v3_13a_pause_solo.png"),
+                    (2, "v3_13b_pause_couch.png"),
+                    (3, "v3_13c_pause_online_host.png"),
+                    (4, "v3_13d_pause_online_guest.png"),
+                };
+                foreach (var pv in pauseVariants)
+                {
+                    var pauseGo = CreatePauseHudPreview(sampleSong, pv.Variant);
+                    await UniTask.Delay(180);
+                    await CaptureScreenAsync(Path.Combine(captureDir, pv.FileName));
+                    if (pauseGo != null) Destroy(pauseGo);
+                }
+
+                await UniTask.Delay(300);
+                YargLogger.LogInfo($"[MaterialUiQaHarness] Completed all V3 UI captures in {captureDir}");
             }
             catch (Exception ex)
             {
+                exitCode = 1;
                 YargLogger.LogException(ex, "[MaterialUiQaHarness] Capture failed");
             }
             finally
             {
-                Application.Quit(0);
+                Application.Quit(exitCode);
             }
         }
 
@@ -205,122 +334,220 @@ namespace YARG.UI.Material10Ft.Testing
             var acc = CouchSessionService.GetActiveAccount();
             if (band == null) return null;
 
+            string dot = MaterialTokens.MidDot();
             var snap = new YARG.Menu.ScoreScreen.SongProgressionSnapshot
             {
                 SongTitle = "Say It Ain't So",
                 SongArtist = "Weezer",
-                ActiveGigName = "1. Warmup Set",
+                ActiveGigName = "2. Seattle Club Showcase",
                 GigSongIndex = 2,
                 GigSongTotal = 3,
-                GigAvgStars = 5.0f,
+                GigAvgStars = 5.4f,
                 BandResult = new BandRunProgressionResult
                 {
                     BandId = band.Id,
                     BandName = band.BandName,
-                    FansEarned = 185,
-                    ArenaXpEarned = 240,
-                    SessionProXpEarned = 195,
-                    TotalFansAfter = band.TotalFans,
+                    FansEarned = 285,
+                    ArenaXpEarned = 340,
+                    SessionProXpEarned = 260,
+                    TotalFansAfter = band.TotalFans + 285,
                     PreviousEra = band.CurrentEra,
                     NewEra = band.CurrentEra,
                     PreviousArenaRank = 2,
                     NewArenaRank = 3,
-                    ArenaRankTitle = "Bar Circuit",
-                    PreviousSessionProRank = 1,
-                    NewSessionProRank = 1,
-                    SessionProRankTitle = "Bedroom Strummer",
+                    ArenaRankTitle = "Club Headliner",
+                    PreviousSessionProRank = 2,
+                    NewSessionProRank = 2,
+                    SessionProRankTitle = "Studio Regular",
                 },
-                PlayerRewards = new System.Collections.Generic.List<AccountRunRewards>
+                PlayerRewards = new List<AccountRunRewards>
                 {
                     new()
                     {
                         AccountId = acc?.Id ?? Guid.Empty,
-                        AccountName = acc?.DisplayName ?? "Player 1",
-                        SongCurrencyEarned = 340,
+                        AccountName = acc?.DisplayName ?? "Lead Guitarist",
+                        SongCurrencyEarned = 420,
                         AchievementCurrencyEarned = 500,
-                        NewBalance = acc?.CurrencyBalance ?? 840,
-                        NewlyUnlocked = new System.Collections.Generic.List<AchievementDefinition>
+                        NewBalance = (acc?.CurrencyBalance ?? 2400) + 920,
+                        NewlyUnlocked = new List<AchievementDefinition>
                         {
                             new() { Name = "First Full Combo", RewardBadgeTag = "FIRST FC" },
                         },
                     },
                 },
-                TourCompletionSummary = "Gig 2/3 On Pace (5.0* avg) · Next: In Bloom",
+                TourCompletionSummary = $"Gig 2/3 On Pace (5.4* avg) {dot} Next: In Bloom",
             };
 
             var root = new GameObject("ScoreProgressionQaPreview", typeof(RectTransform));
             root.layer = 5;
-            MaterialLayout.ConfigureOverlayCanvas(root, sortingOrder: 120);
+            MaterialLayout.ConfigureOverlayCanvas(root, sortingOrder: 135, useV3Native1080p: true);
 
             var shell = new MaterialScreenShell(new MaterialScreenShellOptions
             {
-                TopBarHeight = 76f,
+                TopBarHeight = 92f,
                 ShowSubBar = false,
-                FooterHeight = 52f,
-                HorizontalPadding = 36f,
-                CyanGlowAlpha = 0.12f,
-                GoldGlowAlpha = 0.04f,
+                FooterHeight = 58f,
+                HorizontalPadding = 68f,
+                BackdropTexture = V3AssetCache.GetScoreConcertBackdrop(),
+                BackdropAlpha = 0.42f,
+                ShowBottomFadeScrim = true,
+                CyanGlowAlpha = 0.14f,
+                GoldGlowAlpha = 0.08f,
             });
             shell.Mount(root.transform);
 
-            var header = new TopHeaderBar(padX: 36);
+            var header = new TopHeaderBar(padX: 68);
             header.Mount(shell.TopBarSlot);
             header.Bind(new TopHeaderProps
             {
-                Title = "SAY IT AIN'T SO",
-                TitleFontSize = 36f,
-                LeftChipText = "GIG SONG 2 / 3 · NEXT: IN BLOOM",
+                Title = "Say It Ain't So",
+                TitleFontSize = 38f,
+                LeftChipText = $"Weezer {dot} Gig Song 2 of 3",
                 RightStats = new[]
                 {
-                    new HeaderStatItem("BAND SCORE", "384,920", MaterialTokens.TextBright),
+                    new HeaderStatItem("BAND STARS", "5.4 Gold", MaterialTokens.Primary),
+                    new HeaderStatItem("BAND SCORE", "486,920", MaterialTokens.OnSurface),
                 },
             });
 
             var bodyPad = MaterialLayout.CreateChild(shell.BodySlot, "PreviewBody");
-            MaterialLayout.SetLayout(bodyPad, flexW: 1f, flexH: 1f);
-            MaterialLayout.AddVLayout(bodyPad, spacing: 18f, padding: new RectOffset(36, 36, 12, 16), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.SetLayout(bodyPad, flexW: 1f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddVLayout(bodyPad, spacing: 22f, padding: new RectOffset(68, 68, 12, 18), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
             var banner = new YARG.Menu.ScoreScreen.ScoreProgressionBanner();
             banner.Mount(bodyPad);
             banner.Bind(snap);
 
-            var cardsNote = MaterialLayout.CreatePanel(bodyPad, "NativeCardsPlaceholder", MaterialTokens.BgWell, radius: 16);
-            MaterialLayout.SetLayout(cardsNote, flexW: 1f, flexH: 1f);
-            MaterialLayout.AddHLayout(cardsNote, align: TextAnchor.MiddleCenter);
-            MaterialLayout.CreateText(cardsNote, "NATIVE 4-PLAYER SCORE CARDS RENDER HERE (10-FOOT PROGRESSION STRIP ACTIVE ABOVE)", 18f, MaterialTokens.TextSecondary, TMPro.FontWeight.Bold, TMPro.TextAlignmentOptions.Center, uppercase: true);
+            // 4-Column Celebratory Band Member Score Cards (matching V3-06 layout below the progression deck)
+            var cardsGrid = MaterialLayout.CreateChild(bodyPad, "ScoreCardsRow");
+            MaterialLayout.SetLayout(cardsGrid, flexW: 1f, flexH: 1f, minH: 360f);
+            MaterialLayout.AddHLayout(cardsGrid, spacing: 20f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
+
+            var samplePlayers = new (string Name, string Inst, string Acc, string Score, string Streak, bool Fc)[]
+            {
+                ("Lead Guitarist", "Real Guitar (Expert)", "99.4%", "184,520", "412 Note Streak", true),
+                ("Rhythm & Keys", "5-Fret Guitar (Expert)", "98.8%", "142,100", "318 Note Streak", false),
+                ("Pocket Groove", "Pro Drums (Hard)", "97.2%", "96,400", "204 Note Streak", false),
+                ("Lead Vocals", "Solo Vocals (Expert)", "96.5%", "63,900", "18 Phrase Streak", false),
+            };
+
+            foreach (var p in samplePlayers)
+            {
+                var card = MaterialLayout.CreateSdfSurface(
+                    cardsGrid,
+                    $"Card_{p.Name}",
+                    MaterialTokens.GlassModalLow,
+                    radius: 28f,
+                    borderColor: p.Fc ? MaterialTokens.PrimarySubtleRing : MaterialTokens.OutlineVariant,
+                    borderThickness: p.Fc ? 1.5f : 1f,
+                    shadowSoftness: 20f,
+                    shadowOffsetY: -8f,
+                    shadowAlpha: 0.42f).rectTransform;
+                MaterialLayout.SetLayout(card, width: 200f, flexW: 1f, flexH: 1f);
+                MaterialLayout.AddVLayout(card, spacing: 12f, padding: new RectOffset(24, 24, 22, 22), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+                var topRow = MaterialLayout.CreateChild(card, "Top");
+                MaterialLayout.SetLayout(topRow, height: 32f, flexW: 1f, flexH: 0f);
+                MaterialLayout.AddHLayout(topRow, spacing: 8f, align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: false);
+
+                var nameTxt = MaterialLayout.CreateDisplayText(topRow, p.Name, 21f, MaterialTokens.OnSurface, FontWeight.Bold);
+                MaterialLayout.SetLayout(nameTxt, height: 30f, flexW: 1f, flexH: 0f, minW: 80f);
+
+                if (p.Fc)
+                {
+                    var fcPill = new BadgePill(12f, 12, 4, MaterialTokens.RadiusFullPill);
+                    fcPill.Mount(topRow);
+                    fcPill.Bind(new BadgePillProps("FULL COMBO", MaterialTokens.PrimaryContainer, MaterialTokens.OnPrimaryContainer));
+                }
+
+                var instTxt = MaterialLayout.CreateText(card, p.Inst, 14f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
+                MaterialLayout.SetLayout(instTxt, height: 20f, flexW: 1f, flexH: 0f);
+
+                var starsRow = MaterialLayout.CreateSdfSurface(card, "StarsStrip", MaterialTokens.SurfaceContainer, radius: 14f).rectTransform;
+                MaterialLayout.SetLayout(starsRow, height: 42f, flexW: 1f, flexH: 0f);
+                MaterialLayout.AddHLayout(starsRow, spacing: 8f, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleLeft);
+                MaterialLayout.CreateIcon(starsRow, p.Fc ? "workspace_premium" : "star", 18f, MaterialTokens.Primary);
+                var starLbl = MaterialLayout.CreateText(starsRow, p.Fc ? "Gold Stars · 100% Overstrum Clean" : "5 Stars · Ranked Run", 13.5f, MaterialTokens.OnSurface, FontWeight.SemiBold);
+                MaterialLayout.SetLayout(starLbl, height: 20f, flexW: 1f, flexH: 0f);
+
+                MaterialLayout.CreateSpacer(card, flexH: true);
+
+                var accTxt = MaterialLayout.CreateDisplayText(card, p.Acc, 46f, p.Fc ? MaterialTokens.Primary : MaterialTokens.OnSurface, FontWeight.Heavy, allowOverflow: true);
+                MaterialLayout.SetLayout(accTxt, height: 52f, flexW: 1f, flexH: 0f);
+
+                var scoreTxt = MaterialLayout.CreateDisplayText(card, $"{p.Score} pts", 22f, MaterialTokens.OnSurface, FontWeight.Bold);
+                MaterialLayout.SetLayout(scoreTxt, height: 28f, flexW: 1f, flexH: 0f);
+
+                var streakTxt = MaterialLayout.CreateText(card, p.Streak, 14f, MaterialTokens.StageSage, FontWeight.SemiBold);
+                MaterialLayout.SetLayout(streakTxt, height: 20f, flexW: 1f, flexH: 0f);
+            }
 
             shell.Footer.Bind(new FretFooterProps
             {
                 Hints = new[]
                 {
-                    new FretHintItem(MaterialTokens.Emerald, "Continue (In Bloom)"),
-                    new FretHintItem(MaterialTokens.Crimson, "Abort Gig"),
-                    new FretHintItem(MaterialTokens.Gold, "Restart Song"),
-                    new FretHintItem(MaterialTokens.Blue, "Favorite"),
-                    new FretHintItem(MaterialTokens.Amber, "Advanced Stats"),
+                    new FretHintItem(MaterialTokens.FretGreenFill, "Next Song (In Bloom)"),
+                    new FretHintItem(MaterialTokens.FretRedFill, "Leave Gig"),
+                    new FretHintItem(MaterialTokens.FretYellowFill, "Replay Song"),
+                    new FretHintItem(MaterialTokens.FretBlueFill, "Favorite"),
+                    new FretHintItem(MaterialTokens.FretOrangeFill, "Section Breakdown"),
                 },
-                RightCaption = "FRETSHIFT · A YARG FORK",
+                RightCaption = FretShiftBranding.FooterAttribution,
             });
 
             return root;
         }
 
-        private static GameObject CreatePauseHudPreview(SongEntry? sampleSong)
+        private static GameObject CreatePracticeStudioPreview(SongEntry? sampleSong)
         {
             if (sampleSong != null)
             {
                 GlobalVariables.State.CurrentSong = sampleSong;
             }
-            GlobalVariables.State.SongSpeed = 0.75f;
+            GlobalVariables.State.SongSpeed = 0.85f;
             GlobalVariables.State.IsPractice = true;
+
+            var go = new GameObject("PracticeStudioQaPreview", typeof(RectTransform));
+            go.layer = 5;
+            go.SetActive(false);
+            go.AddComponent<PracticeStudio10FtOverlay>();
+            go.SetActive(true);
+            return go;
+        }
+
+        private static GameObject CreatePauseHudPreview(SongEntry? sampleSong, int variant)
+        {
+            if (sampleSong != null)
+            {
+                GlobalVariables.State.CurrentSong = sampleSong;
+            }
+            GlobalVariables.State.SongSpeed = variant == 1 ? 0.85f : 1.00f;
+            GlobalVariables.State.IsPractice = false;
 
             var go = new GameObject("PauseHudQaPreview", typeof(RectTransform));
             go.layer = 5;
             go.SetActive(false);
+
+            // Subtle concert backdrop behind the floating frosted Pause sheet so highway dimming is realistically represented
             var overlay = go.AddComponent<PauseHud10FtOverlay>();
-            overlay.QaTourAlertKicker = "ACTIVE WAGER · SONG 2 / 3 · $500 BUY-IN";
-            overlay.QaTourAlertName = "High-Stakes Encore Showdown";
+            overlay.QaForcedPauseVariant = variant;
+            overlay.QaForceRealGuitarCard = true;
+            overlay.QaTourAlertKicker = variant == 3 ? "ACTIVE WAGER · SONG 2 / 3" : null;
+            overlay.QaTourAlertName = variant == 3 ? "High-Stakes Encore Showdown" : null;
             go.SetActive(true);
+
+            var bgTex = V3AssetCache.GetGameplayStageBackdrop() ?? V3AssetCache.GetTourArenaBackdrop();
+            if (bgTex != null)
+            {
+                var bgRt = MaterialLayout.CreateChild(go.GetComponent<RectTransform>(), "SimulatedHighwayBackdrop");
+                MaterialLayout.Stretch(bgRt);
+                bgRt.SetAsFirstSibling();
+                var raw = bgRt.gameObject.AddComponent<RawImage>();
+                raw.texture = bgTex;
+                raw.color = new Color(0.85f, 0.85f, 0.85f, 1f);
+                raw.raycastTarget = false;
+            }
+
             return go;
         }
 
@@ -338,9 +565,19 @@ namespace YARG.UI.Material10Ft.Testing
 
             Canvas.ForceUpdateCanvases();
             await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
-            ScreenCapture.CaptureScreenshot(outputPath);
+
+            var tex = ScreenCapture.CaptureScreenshotAsTexture();
+            try
+            {
+                File.WriteAllBytes(outputPath, tex.EncodeToPNG());
+            }
+            finally
+            {
+                Destroy(tex);
+            }
+
             YargLogger.LogInfo($"[MaterialUiQaHarness] Captured {Path.GetFileName(outputPath)}");
-            await UniTask.Delay(150);
+            await UniTask.Delay(140);
         }
 
         private static string? GetArg(string name)

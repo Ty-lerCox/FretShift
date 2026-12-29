@@ -47,7 +47,10 @@ namespace YARG.Helpers.Extensions
                 _ => throw new ArgumentException("Unsupported image format"),
             };
 
-            var texture = new Texture2D(image.Width, image.Height, gfxFormat, mips);
+            // Only generate runtime mipmaps on uncompressed RGB24/RGBA32 data (DXT buffers hold mip 0 only)
+            bool canAutoMip = mips && (gfxFormat == TextureFormat.RGB24 || gfxFormat == TextureFormat.RGBA32);
+
+            var texture = new Texture2D(image.Width, image.Height, gfxFormat, canAutoMip);
             unsafe
             {
                 var data = texture.GetPixelData<byte>(0);
@@ -55,13 +58,11 @@ namespace YARG.Helpers.Extensions
                 switch (image.Format)
                 {
                     case ImageFormat.Grayscale:
-                        // Unity does not directly support Grayscale formats
                         new GrayscaleToRGBJob(image.Data, ptr)
                             .Schedule(image.Width * image.Height, 128)
                             .Complete();
                         break;
                     case ImageFormat.GrayScale_Alpha:
-                        // Unity does not directly support Grayscale formats
                         new GrayscaleAlphaToRGBAJob(image.Data, ptr)
                             .Schedule(image.Width * image.Height, 128)
                             .Complete();
@@ -77,16 +78,17 @@ namespace YARG.Helpers.Extensions
                     default:
                         Unsafe.CopyBlock(ptr, image.Data, (uint) data.Length);
                         break;
-
                 }
             }
-            texture.Apply(true, true);
+            texture.filterMode = canAutoMip ? FilterMode.Trilinear : FilterMode.Bilinear;
+            texture.anisoLevel = 8;
+            texture.Apply(canAutoMip, true);
             return texture;
         }
 
         public static Sprite ToSprite(this YARGImage image)
         {
-            var texture = image.LoadTexture(false);
+            var texture = image.LoadTexture(true);
             return Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), new Vector2(0.5f, 0.5f));
         }
 
@@ -105,7 +107,12 @@ namespace YARG.Helpers.Extensions
             _currentByImage.Remove(rawImage.GetInstanceID());
         }
 
-        public static async void LoadAlbumCover(this RawImage rawImage, SongEntry songEntry, CancellationToken cancellationToken, float alpha = 1)
+        public static async void LoadAlbumCover(
+            this RawImage rawImage,
+            SongEntry songEntry,
+            CancellationToken cancellationToken,
+            float alpha = 1f,
+            Texture fallbackTexture = null)
         {
             if (rawImage == null) return;
 
@@ -126,8 +133,6 @@ namespace YARG.Helpers.Extensions
             state.SongEntry = songEntry;
             var requestId = state.RequestId;
             using var image = await UniTask.RunOnThreadPool(songEntry.LoadAlbumData);
-            // Everything that happens after this conditional should only happen *once*
-            // There's no reason to create and destroy texture objects if they're just gonna be overriden
             if (!_currentByImage.TryGetValue(instanceId, out state) || state.RequestId != requestId || state.SongEntry != songEntry)
             {
                 return;
@@ -135,15 +140,26 @@ namespace YARG.Helpers.Extensions
 
             lock (rawImage)
             {
-                // Dispose of the old texture (prevent memory leaks)
-                UnityEngine.Object.Destroy(rawImage.texture);
+                if (rawImage.texture != null && rawImage.texture != fallbackTexture && string.IsNullOrEmpty(rawImage.texture.name))
+                {
+                    UnityEngine.Object.Destroy(rawImage.texture);
+                }
 
                 if (cancellationToken.IsCancellationRequested) return;
 
                 if (image != null)
                 {
-                    rawImage.texture = image.LoadTexture(false);
-                    rawImage.uvRect = new Rect(0f, 0f, 1f, -1f);
+                    var loaded = image.LoadTexture(true);
+                    loaded.name = string.Empty;
+                    loaded.wrapMode = TextureWrapMode.Clamp;
+                    rawImage.texture = loaded;
+                    rawImage.uvRect = new Rect(0f, 1f, 1f, -1f);
+                    rawImage.color = Color.white.WithAlpha(alpha);
+                }
+                else if (fallbackTexture != null)
+                {
+                    rawImage.texture = fallbackTexture;
+                    rawImage.uvRect = new Rect(0f, 0f, 1f, 1f);
                     rawImage.color = Color.white.WithAlpha(alpha);
                 }
                 else

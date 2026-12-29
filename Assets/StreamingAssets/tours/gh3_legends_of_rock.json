@@ -1,7 +1,7 @@
 {
   "Version": 3,
   "Id": "gh3_career",
-  "Name": "Guitar Hero III — Legends of Rock",
+  "Name": "Guitar Hero III · Legends of Rock",
   "Subtitle": "All 8 Classic Tiers capped by Through The Fire & Flames",
   "Description": "Step up to the classic 8-tier Guitar Hero III shred gauntlet from Backyard Bash to Lou's Inferno.",
   "Category": "Featured",
@@ -22,7 +22,7 @@
     {
       "Id": "gh3_tier1_starting_out",
       "CampaignId": "gh3_career",
-      "CampaignName": "Guitar Hero III — Legends of Rock",
+      "CampaignName": "Guitar Hero III · Legends of Rock",
       "BandFormat": "Guitar / Bass",
       "VenueId": "gh3_backyard_bash",
       "VenueName": "Backyard Bash",
@@ -67,7 +67,7 @@
     {
       "Id": "gh3_tier2_first_real_gig",
       "CampaignId": "gh3_career",
-      "CampaignName": "Guitar Hero III — Legends of Rock",
+      "CampaignName": "Guitar Hero III · Legends of Rock",
       "BandFormat": "Guitar / Bass",
       "VenueId": "gh3_moose_lounge",
       "VenueName": "Mitch's Moose Lounge",
@@ -116,7 +116,7 @@
     {
       "Id": "gh3_tier3_making_video",
       "CampaignId": "gh3_career",
-      "CampaignName": "Guitar Hero III — Legends of Rock",
+      "CampaignName": "Guitar Hero III · Legends of Rock",
       "BandFormat": "Guitar / Bass",
       "VenueId": "gh3_video_shoot",
       "VenueName": "Video Shoot Soundstage",
@@ -161,7 +161,7 @@
     {
       "Id": "gh3_tier4_euro_invasion",
       "CampaignId": "gh3_career",
-      "CampaignName": "Guitar Hero III — Legends of Rock",
+      "CampaignName": "Guitar Hero III · Legends of Rock",
       "BandFormat": "Guitar / Bass",
       "VenueId": "gh3_royal_odeon",
       "VenueName": "Ye Olde Royal Odeon",
@@ -210,7 +210,7 @@
     {
       "Id": "gh3_tier5_bighouse_blues",
       "CampaignId": "gh3_career",
-      "CampaignName": "Guitar Hero III — Legends of Rock",
+      "CampaignName": "Guitar Hero III · Legends of Rock",
       "BandFormat": "Guitar / Bass",
       "VenueId": "gh3_shankers_island",
       "VenueName": "Shanker's Island",
@@ -258,7 +258,7 @@
     {
       "Id": "gh3_tier6_hottest_band",
       "CampaignId": "gh3_career",
-      "CampaignName": "Guitar Hero III — Legends of Rock",
+      "CampaignName": "Guitar Hero III · Legends of Rock",
       "BandFormat": "Guitar / Bass",
       "VenueId": "gh3_desert_rock",
       "VenueName": "Desert Rock Tour",
@@ -307,7 +307,7 @@
     {
       "Id": "gh3_tier7_live_in_japan",
       "CampaignId": "gh3_career",
-      "CampaignName": "Guitar Hero III — Legends of Rock",
+      "CampaignName": "Guitar Hero III · Legends of Rock",
       "BandFormat": "Guitar / Bass",
       "VenueId": "gh3_kaiju_dome",
       "VenueName": "Kaiju Megadome",
@@ -355,7 +355,7 @@
     {
       "Id": "gh3_tier8_battle_for_soul",
       "CampaignId": "gh3_career",
-      "CampaignName": "Guitar Hero III — Legends of Rock",
+      "CampaignName": "Guitar Hero III · Legends of Rock",
       "BandFormat": "Guitar / Bass",
       "VenueId": "gh3_lous_inferno",
       "VenueName": "Lou's Inferno",

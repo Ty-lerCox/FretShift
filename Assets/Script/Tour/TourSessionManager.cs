@@ -130,13 +130,13 @@ namespace YARG.Tour
             }
             if (session.Outcomes.Count == 0)
             {
-                // Player backed out of Difficulty Select before starting song #1 — cancel cleanly & refund wager buy-in
+                // Player backed out of Difficulty Select before starting song #1 - cancel cleanly & refund wager buy-in
                 ActiveSession = null;
                 if (session.Gig.IsWager && session.Gig.WagerBuyIn > 0 && session.WagerPayerAccountId != Guid.Empty)
                 {
                     AccountContainer.RefundWagerBuyIn(session.WagerPayerAccountId, session.Gig);
                     ToastManager.ToastInformation(
-                        $"Cancelled '{session.Gig.Name}' — refunded ${session.Gig.WagerBuyIn:N0} buy-in.");
+                        $"Cancelled '{session.Gig.Name}' - refunded ${session.Gig.WagerBuyIn:N0} buy-in.");
                 }
                 else
                 {
@@ -157,7 +157,7 @@ namespace YARG.Tour
             }
 
             // HARD INVARIANT: Outside active Tour Mode (Quickplay, Practice, Replays, standalone Setlists),
-            // return basePreset 100% untouched — Forged Gear perks NEVER apply to Quickplay!
+            // return basePreset 100% untouched - Forged Gear perks NEVER apply to Quickplay!
             var session = ActiveSession;
             if (session == null)
             {
@@ -326,6 +326,15 @@ namespace YARG.Tour
         {
             var playableCandidates = BuildSongCandidates(out byHash);
             var fullCandidates = BuildFullLibraryCandidates(out _);
+            return TourSlotMatcher.RollSetlist(gig, playableCandidates, _rng, avoidPrevious, fullCandidates);
+        }
+
+        public static List<RolledGigSlot> RollSlotsForGigCached(
+            TourGigDefinition gig,
+            IReadOnlyList<TourSongCandidate> playableCandidates,
+            IReadOnlyList<TourSongCandidate> fullCandidates,
+            IReadOnlyCollection<string>? avoidPrevious = null)
+        {
             return TourSlotMatcher.RollSetlist(gig, playableCandidates, _rng, avoidPrevious, fullCandidates);
         }
 
@@ -541,7 +550,7 @@ namespace YARG.Tour
             if (done < total)
             {
                 string starText = bandStars >= 6 ? "GOLD*" : $"{bandStars}*";
-                string progressMsg = $"Gig [{done}/{total}] ({starText}, {avgHumanPercent * 100f:0}%) — {total - done} left";
+                string progressMsg = $"Gig [{done}/{total}] ({starText}, {avgHumanPercent * 100f:0}%) - {total - done} left";
                 if (!suppressToasts)
                 {
                     ToastManager.ToastInformation($"Tour {progressMsg}");
@@ -549,7 +558,7 @@ namespace YARG.Tour
                 return progressMsg;
             }
 
-            // Final song of the Tour Gig finished — settle bonuses, Tour-only perks, Forge Tokens, and Era progression!
+            // Final song of the Tour Gig finished - settle bonuses, Tour-only perks, Forge Tokens, and Era progression!
             var livePerkContext = BuildLiveSessionPerkContext(session);
             var result = AccountContainer.CompleteTourGig(
                 session.BandId,
@@ -608,7 +617,7 @@ namespace YARG.Tour
             string wagerNote = result.IsWager && result.WagerBuyIn > 0
                 ? $" (Lost ${result.WagerBuyIn:N0})"
                 : string.Empty;
-            return $"Gig Failed: {result.GigName} — {result.FailureReason}{wagerNote}";
+            return $"Gig Failed: {result.GigName} - {result.FailureReason}{wagerNote}";
         }
 
         public static void AbortActiveGig(string reason)
@@ -644,7 +653,7 @@ namespace YARG.Tour
                     ? $" | +{result.ForgeTokensAwarded} AI Forge Token(s)!"
                     : string.Empty;
                 ToastManager.ToastSuccess(
-                    $"GIG CLEARED! {result.GigName} ({result.AverageStars:0.0}* avg) — +${result.BonusCashAwardedPerAccount:N0} Cash | +{result.BonusFansAwarded:N0} Fans{tokenText}");
+                    $"GIG CLEARED! {result.GigName} ({result.AverageStars:0.0}* avg) - +${result.BonusCashAwardedPerAccount:N0} Cash | +{result.BonusFansAwarded:N0} Fans{tokenText}");
 
                 if (result.EraUpgraded)
                 {
@@ -658,7 +667,7 @@ namespace YARG.Tour
                         ? " New Tour Gear unlocked in Shop!"
                         : string.Empty;
                     ToastManager.ToastSuccess(
-                        $"TOUR COMPLETED! {result.CompletedTourName} — +${result.TourCompletionBonusCash:N0} Bonus Cash | +{result.TourCompletionBonusFans:N0} Fans!{shopUnlockNote}");
+                        $"TOUR COMPLETED! {result.CompletedTourName} - +${result.TourCompletionBonusCash:N0} Bonus Cash | +{result.TourCompletionBonusFans:N0} Fans!{shopUnlockNote}");
                 }
             }
             else
@@ -667,7 +676,7 @@ namespace YARG.Tour
                     ? $" (Forfeited ${result.WagerBuyIn:N0} Wager Buy-In)"
                     : string.Empty;
                 ToastManager.ToastWarning(
-                    $"Gig Failed: {result.GigName} — {result.FailureReason}{wagerNote}");
+                    $"Gig Failed: {result.GigName} - {result.FailureReason}{wagerNote}");
             }
         }
 

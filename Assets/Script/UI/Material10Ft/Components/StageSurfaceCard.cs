@@ -1,12 +1,11 @@
 #nullable enable
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace YARG.UI.Material10Ft
 {
     /// <summary>
-    /// Borderless Material 3 tonal surface container (#11192B stage or #090E1A nested well)
-    /// replacing legacy hairline-border box soup with calm tonal separation.
+    /// Borderless M3 Expressive tonal surface container (<c>surfaceContainerLow</c> or <c>surfaceContainer</c>)
+    /// rendered via <see cref="SdfRoundedImage"/> with optional ambient drop elevation shadow.
     /// </summary>
     public sealed class StageSurfaceCard : UiComponent
     {
@@ -15,29 +14,39 @@ namespace YARG.UI.Material10Ft
         private readonly RectOffset _padding;
         private readonly float _spacing;
         private readonly bool _expandHeight;
+        private readonly float _shadowAlpha;
 
-        private Image _bg = null!;
+        private SdfRoundedImage _bg = null!;
 
         public StageSurfaceCard(
             Color? fillColor = null,
             int radius = MaterialTokens.RadiusStage,
             RectOffset? padding = null,
-            float spacing = 16f,
-            bool expandHeight = false)
+            float spacing = 18f,
+            bool expandHeight = false,
+            float shadowAlpha = 0.42f)
         {
-            _fillColor = fillColor ?? MaterialTokens.BgTonal;
+            _fillColor = fillColor ?? MaterialTokens.SurfaceContainerLow;
             _radius = radius;
-            _padding = padding ?? new RectOffset(28, 28, 24, 24);
+            _padding = padding ?? new RectOffset(32, 32, 28, 28);
             _spacing = spacing;
             _expandHeight = expandHeight;
+            _shadowAlpha = shadowAlpha;
         }
 
         protected override RectTransform CreateRoot(Transform parent) =>
-            MaterialLayout.CreatePanel(parent, "StageSurfaceCard", _fillColor, radius: _radius);
+            MaterialLayout.CreateSdfSurface(
+                parent,
+                "StageSurfaceCard",
+                _fillColor,
+                radius: _radius,
+                shadowSoftness: _shadowAlpha > 0.01f ? 32f : 0f,
+                shadowOffsetY: -14f,
+                shadowAlpha: _shadowAlpha).rectTransform;
 
         protected override void OnMount(RectTransform root)
         {
-            _bg = root.GetComponent<Image>();
+            _bg = root.GetComponent<SdfRoundedImage>();
             MaterialLayout.AddVLayout(
                 root,
                 spacing: _spacing,

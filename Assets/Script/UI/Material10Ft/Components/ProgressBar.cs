@@ -1,7 +1,6 @@
 #nullable enable
 using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace YARG.UI.Material10Ft
 {
@@ -23,14 +22,14 @@ namespace YARG.UI.Material10Ft
             Ratio = Mathf.Clamp01(ratio);
             LeftLabel = leftLabel;
             RightLabel = rightLabel;
-            FillLeft = fillLeft ?? MaterialTokens.CyanDeep;
-            FillRight = fillRight ?? MaterialTokens.Cyan;
+            FillLeft = fillLeft ?? MaterialTokens.PrimaryGradientEnd;
+            FillRight = fillRight ?? MaterialTokens.Primary;
         }
     }
 
     /// <summary>
-    /// Reusable horizontal gradient progress bar with optional 10-foot caption row
-    /// (Fans progress, Era fill, XP fill, Achievement progress). Updates smoothly in-place.
+    /// M3 Expressive SDF pill progress bar (<c>surfaceContainerHighest</c> track + Studio Gold horizontal SDF gradient fill).
+    /// Zero low-res gradient bitmap textures; razor-sharp rounded caps at any 4K DPI scale.
     /// </summary>
     public sealed class ProgressBar : UiComponent<ProgressBarProps>
     {
@@ -41,7 +40,7 @@ namespace YARG.UI.Material10Ft
         private TextMeshProUGUI? _leftTxt;
         private TextMeshProUGUI? _rightTxt;
         private RectTransform _fillRt = null!;
-        private Image _fillImg = null!;
+        private SdfRoundedImage _fillSdf = null!;
 
         public ProgressBar(float barHeight = 10f, bool showCaptionRow = true)
         {
@@ -52,7 +51,7 @@ namespace YARG.UI.Material10Ft
         protected override void OnMount(RectTransform root)
         {
             MaterialLayout.SetLayout(root, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(root, spacing: 7f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(root, spacing: 9f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
             if (_showCaptionRow)
             {
@@ -60,29 +59,28 @@ namespace YARG.UI.Material10Ft
                 MaterialLayout.SetLayout(_captionRow, height: 22f, flexW: 1f, flexH: 0f);
                 MaterialLayout.AddHLayout(_captionRow, spacing: 10f, align: TextAnchor.MiddleLeft);
 
-                _leftTxt = MaterialLayout.CreateText(_captionRow, string.Empty, 15.5f, MaterialTokens.TextSecondary, FontWeight.Medium, allowOverflow: true);
+                _leftTxt = MaterialLayout.CreateText(_captionRow, string.Empty, 15f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold, allowOverflow: true);
                 MaterialLayout.SetLayout(_leftTxt, height: 22f, flexW: 1f, flexH: 0f);
 
-                _rightTxt = MaterialLayout.CreateText(_captionRow, string.Empty, 15.5f, MaterialTokens.TextBright, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+                _rightTxt = MaterialLayout.CreateText(_captionRow, string.Empty, 15f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
                 MaterialLayout.SetLayout(_rightTxt, height: 22f, flexW: 0f, flexH: 0f);
             }
 
-            int rad = Mathf.Max(3, Mathf.RoundToInt(_barHeight * 0.5f));
-            var track = MaterialLayout.CreatePanel(root, "Track", new Color(1f, 1f, 1f, 0.09f), radius: rad);
+            var track = MaterialLayout.CreateSdfPill(root, "Track", MaterialTokens.SurfaceContainerHighest);
             MaterialLayout.SetLayout(track, height: _barHeight, flexW: 1f, flexH: 0f);
 
-            var mask = track.gameObject.AddComponent<RectMask2D>();
-            mask.padding = Vector4.zero;
-
-            _fillRt = MaterialLayout.CreateChild(track, "Fill");
+            _fillSdf = MaterialLayout.CreateSdfSurface(
+                track.rectTransform,
+                "Fill",
+                MaterialTokens.PrimaryGradientEnd,
+                radius: MaterialTokens.RadiusFullPill,
+                gradientEndColor: MaterialTokens.Primary,
+                horizontalGradient: true);
+            _fillRt = _fillSdf.rectTransform;
             _fillRt.anchorMin = new Vector2(0f, 0f);
             _fillRt.anchorMax = new Vector2(0f, 1f);
             _fillRt.offsetMin = Vector2.zero;
             _fillRt.offsetMax = Vector2.zero;
-
-            _fillImg = _fillRt.gameObject.AddComponent<Image>();
-            _fillImg.type = Image.Type.Simple;
-            _fillImg.raycastTarget = false;
         }
 
         protected override void OnBind(ProgressBarProps props)
@@ -102,9 +100,8 @@ namespace YARG.UI.Material10Ft
             _fillRt.gameObject.SetActive(ratio > 0.002f);
             if (ratio > 0.002f)
             {
-                _fillRt.anchorMax = new Vector2(Mathf.Max(0.025f, ratio), 1f);
-                _fillImg.sprite = MaterialTokens.GetHorizontalGradientSprite(props.FillLeft, props.FillRight);
-                _fillImg.color = Color.white;
+                _fillRt.anchorMax = new Vector2(Mathf.Max(0.03f, ratio), 1f);
+                _fillSdf.SetGradient(props.FillLeft, props.FillRight, horizontal: true);
             }
         }
     }

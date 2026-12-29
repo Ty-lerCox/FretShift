@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
-using YARG.Helpers.Extensions;
 
 namespace YARG.UI.Material10Ft
 {
@@ -29,19 +28,20 @@ namespace YARG.UI.Material10Ft
         public IReadOnlyList<PivotPillItem> Items = Array.Empty<PivotPillItem>();
         public string ActiveId = string.Empty;
         public bool ShowBlueFretIndicator = true;
+        public bool InvertedActiveFill = false;
         public string? RightHintText;
     }
 
     /// <summary>
-    /// Reusable horizontal [BLUE] category / campaign pivot pill strip (46px).
-    /// Shared across Band Tour Hub (03b), Account Hub Mastery Tracks (04), and Gear Shop Categories (05).
+    /// M3 Expressive Connected Button Group category / filter pivot strip (<c>9999px 8px 8px 9999px</c>).
+    /// Shared across Quickplay Filters, Band Tour Hub Era/Category tabs, Account Hub, and Gear Shop Studio.
     /// </summary>
     public sealed class PivotPillRail : UiComponent<PivotPillRailProps>
     {
         private sealed class PillSlot
         {
             public RectTransform Root = null!;
-            public Image Bg = null!;
+            public SdfRoundedImage Bg = null!;
             public RectTransform DotRt = null!;
             public Image DotImg = null!;
             public TextMeshProUGUI LabelTxt = null!;
@@ -49,6 +49,7 @@ namespace YARG.UI.Material10Ft
         }
 
         private readonly int _padX;
+        private readonly float _pillHeight;
         private readonly List<PillSlot> _pillPool = new();
         private RectTransform _tabsHost = null!;
         private RectTransform _blueDotWrap = null!;
@@ -56,9 +57,10 @@ namespace YARG.UI.Material10Ft
 
         public event Action<string>? TabSelected;
 
-        public PivotPillRail(int padX = 36)
+        public PivotPillRail(int padX = 36, float pillHeight = 42f)
         {
             _padX = padX;
+            _pillHeight = pillHeight;
         }
 
         protected override void OnMount(RectTransform root)
@@ -66,32 +68,31 @@ namespace YARG.UI.Material10Ft
             MaterialLayout.SetLayout(root, flexW: 1f, flexH: 1f);
             MaterialLayout.AddHLayout(
                 root,
-                spacing: 10f,
+                spacing: 12f,
                 padding: new RectOffset(_padX, _padX, 0, 0),
                 align: TextAnchor.MiddleLeft);
 
-            _tabsHost = MaterialLayout.CreateChild(root, "TabsHost");
-            MaterialLayout.SetLayout(_tabsHost, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(_tabsHost, spacing: 8f, align: TextAnchor.MiddleLeft);
-
-            _blueDotWrap = MaterialLayout.CreateChild(_tabsHost, "BlueIndicator");
+            _blueDotWrap = MaterialLayout.CreateChild(root, "BlueIndicator");
             MaterialLayout.SetLayout(_blueDotWrap, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(_blueDotWrap, padding: new RectOffset(0, 6, 0, 0), align: TextAnchor.MiddleCenter);
-            MaterialLayout.CreateFretDot(_blueDotWrap, MaterialTokens.Blue, width: 18f, height: 11f);
+            MaterialLayout.AddHLayout(_blueDotWrap, padding: new RectOffset(0, 4, 0, 0), align: TextAnchor.MiddleCenter);
+            MaterialLayout.CreateFretPromptBadge(_blueDotWrap, FretPromptKind.Blue, size: 24f);
+
+            _tabsHost = MaterialLayout.CreateChild(root, "ConnectedTabsHost");
+            MaterialLayout.SetLayout(_tabsHost, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_tabsHost, spacing: 4f, align: TextAnchor.MiddleLeft);
 
             MaterialLayout.CreateSpacer(root, flexW: true);
 
             _rightHint = MaterialLayout.CreateText(
                 root,
                 string.Empty,
-                13f,
-                MaterialTokens.TextMuted,
-                FontWeight.SemiBold,
+                14f,
+                MaterialTokens.OnSurfaceVariant,
+                FontWeight.Medium,
                 TextAlignmentOptions.MidlineRight,
-                uppercase: true,
+                uppercase: false,
                 allowOverflow: true);
-            _rightHint.characterSpacing = 1.4f;
-            MaterialLayout.SetLayout(_rightHint, height: 20f, flexW: 0f, flexH: 0f);
+            MaterialLayout.SetLayout(_rightHint, height: 22f, flexW: 0f, flexH: 0f);
         }
 
         protected override void OnBind(PivotPillRailProps props)
@@ -105,21 +106,22 @@ namespace YARG.UI.Material10Ft
             while (_pillPool.Count < count)
             {
                 int slotIdx = _pillPool.Count;
-                var pill = MaterialLayout.CreatePanel(
+                var sdf = MaterialLayout.CreateSdfSurface(
                     _tabsHost,
                     $"Tab_{slotIdx}",
-                    MaterialTokens.BgChipIdle,
-                    radius: 17,
+                    MaterialTokens.SurfaceContainer,
+                    radius: MaterialTokens.RadiusFullPill,
                     raycastTarget: true);
-                MaterialLayout.SetLayout(pill, height: 34f, flexW: 0f, flexH: 0f);
-                MaterialLayout.AddHLayout(pill, spacing: 7f, padding: new RectOffset(15, 15, 0, 0), align: TextAnchor.MiddleCenter);
+                var pill = sdf.rectTransform;
+                MaterialLayout.SetLayout(pill, height: _pillHeight, flexW: 0f, flexH: 0f);
+                MaterialLayout.AddHLayout(pill, spacing: 8f, padding: new RectOffset(20, 20, 0, 0), align: TextAnchor.MiddleCenter);
 
-                var dotRt = MaterialLayout.CreateStatusDot(pill, MaterialTokens.Cyan, size: 7f);
+                var dotRt = MaterialLayout.CreateStatusDot(pill, MaterialTokens.Primary, size: 7f);
                 var lbl = MaterialLayout.CreateText(
                     pill,
                     string.Empty,
-                    14f,
-                    MaterialTokens.TextSecondary,
+                    15f,
+                    MaterialTokens.OnSurfaceVariant,
                     FontWeight.SemiBold,
                     TextAlignmentOptions.Center,
                     allowOverflow: true);
@@ -128,7 +130,7 @@ namespace YARG.UI.Material10Ft
                 var slot = new PillSlot
                 {
                     Root = pill,
-                    Bg = pill.GetComponent<Image>(),
+                    Bg = sdf,
                     DotRt = dotRt,
                     DotImg = dotRt.GetComponent<Image>(),
                     LabelTxt = lbl,
@@ -144,9 +146,25 @@ namespace YARG.UI.Material10Ft
                 {
                     var item = props.Items[i];
                     bool active = string.Equals(item.Id, props.ActiveId, StringComparison.OrdinalIgnoreCase);
-                    Color bg = active ? MaterialTokens.Cyan : MaterialTokens.BgChipIdle;
-                    Color labelColor = active ? MaterialTokens.CyanDarkText : MaterialTokens.TextSecondary;
-                    string countHex = active ? "#04131E" : "#64748B";
+
+                    ConnectedSegment seg = count == 1
+                        ? ConnectedSegment.Single
+                        : i == 0
+                            ? ConnectedSegment.Left
+                            : i == count - 1
+                                ? ConnectedSegment.Right
+                                : ConnectedSegment.Middle;
+                    slot.Bg.SetConnectedSegmentRadius(seg, MaterialTokens.RadiusConnectedInner, 9999f);
+
+                    Color bg = active
+                        ? (props.InvertedActiveFill ? MaterialTokens.FocusSurface : MaterialTokens.PrimaryContainer)
+                        : MaterialTokens.SurfaceContainer;
+                    Color labelColor = active
+                        ? (props.InvertedActiveFill ? MaterialTokens.OnFocusSurface : MaterialTokens.OnPrimaryContainer)
+                        : MaterialTokens.OnSurfaceVariant;
+                    string countHex = active
+                        ? (props.InvertedActiveFill ? "#4A453F" : "#F5BC4E")
+                        : "#8E887E";
 
                     if (!slot.Root.gameObject.activeSelf) slot.Root.gameObject.SetActive(true);
                     slot.CapturedId = item.Id;
@@ -156,7 +174,9 @@ namespace YARG.UI.Material10Ft
                     if (slot.DotRt.gameObject.activeSelf != hasDot) slot.DotRt.gameObject.SetActive(hasDot);
                     if (hasDot)
                     {
-                        slot.DotImg.color = active ? MaterialTokens.CyanDarkText : item.LeadingDotColor!.Value;
+                        slot.DotImg.color = active
+                            ? (props.InvertedActiveFill ? MaterialTokens.OnFocusSurface : MaterialTokens.Primary)
+                            : item.LeadingDotColor!.Value;
                     }
 
                     string text = !string.IsNullOrWhiteSpace(item.CountText)

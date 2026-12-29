@@ -101,6 +101,7 @@ namespace YARG.Helpers
             {
                 return;
             }
+            CommandLineArgs.EnsureInitialized();
             // Save this data as Application.* is main thread only (why Unity)
             // Guardrail: FretShift preserves full YARC/YARG save-path compatibility so accounts.db,
             // profiles.json, settings.json, and song_transpose.json never orphan if productName changes.

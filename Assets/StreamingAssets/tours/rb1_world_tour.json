@@ -1,7 +1,7 @@
 {
   "Version": 3,
   "Id": "rb1_world_tour",
-  "Name": "Rock Band 1 — World Tour",
+  "Name": "Rock Band 1 · World Tour",
   "Subtitle": "Classic 8-Gig Full Band Campaign (Warmup -> Hall of Fame)",
   "Description": "Play the iconic Rock Band 1 career setlists from Boston dive bars to the Tokyo Mega-Dome finale.",
   "Category": "Featured",
@@ -21,7 +21,7 @@
     {
       "Id": "rb1_gig1_basement_warmup",
       "CampaignId": "rb1_world_tour",
-      "CampaignName": "Rock Band 1 — World Tour",
+      "CampaignName": "Rock Band 1 · World Tour",
       "BandFormat": "Full Band",
       "VenueId": "rb1_boston_dive",
       "VenueName": "Boston Dive Bar",
@@ -59,7 +59,7 @@
     {
       "Id": "rb1_gig2_indie_showcase",
       "CampaignId": "rb1_world_tour",
-      "CampaignName": "Rock Band 1 — World Tour",
+      "CampaignName": "Rock Band 1 · World Tour",
       "BandFormat": "Full Band",
       "VenueId": "rb1_nyc_subway",
       "VenueName": "NYC Subway Club",
@@ -97,7 +97,7 @@
     {
       "Id": "rb1_gig3_apprentice_headliner",
       "CampaignId": "rb1_world_tour",
-      "CampaignName": "Rock Band 1 — World Tour",
+      "CampaignName": "Rock Band 1 · World Tour",
       "BandFormat": "Full Band",
       "VenueId": "rb1_seattle_hall",
       "VenueName": "Seattle Grunge Hall",
@@ -139,7 +139,7 @@
     {
       "Id": "rb1_gig4_classic_roadshow",
       "CampaignId": "rb1_world_tour",
-      "CampaignName": "Rock Band 1 — World Tour",
+      "CampaignName": "Rock Band 1 · World Tour",
       "BandFormat": "Full Band",
       "VenueId": "rb1_chicago_club",
       "VenueName": "Chicago House of Rock",
@@ -177,7 +177,7 @@
     {
       "Id": "rb1_gig5_moderate_headliner",
       "CampaignId": "rb1_world_tour",
-      "CampaignName": "Rock Band 1 — World Tour",
+      "CampaignName": "Rock Band 1 · World Tour",
       "BandFormat": "Full Band",
       "VenueId": "rb1_london_club",
       "VenueName": "London Underground",
@@ -227,7 +227,7 @@
     {
       "Id": "rb1_gig6_arena_breakout",
       "CampaignId": "rb1_world_tour",
-      "CampaignName": "Rock Band 1 — World Tour",
+      "CampaignName": "Rock Band 1 · World Tour",
       "BandFormat": "Full Band",
       "VenueId": "rb1_la_forum",
       "VenueName": "Los Angeles Arena",
@@ -272,7 +272,7 @@
     {
       "Id": "rb1_gig7_nightmare_set",
       "CampaignId": "rb1_world_tour",
-      "CampaignName": "Rock Band 1 — World Tour",
+      "CampaignName": "Rock Band 1 · World Tour",
       "BandFormat": "Full Band",
       "VenueId": "rb1_berlin_arena",
       "VenueName": "Berlin Festival Stage",
@@ -322,7 +322,7 @@
     {
       "Id": "rb1_gig8_hall_of_fame",
       "CampaignId": "rb1_world_tour",
-      "CampaignName": "Rock Band 1 — World Tour",
+      "CampaignName": "Rock Band 1 · World Tour",
       "BandFormat": "Full Band",
       "VenueId": "rb1_tokyo_dome",
       "VenueName": "Tokyo Mega-Dome",

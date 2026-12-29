@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -9,39 +10,74 @@ using YARG.Helpers.Extensions;
 using YARG.Menu;
 using YARG.Menu.MusicLibrary;
 using YARG.Menu.Persistent;
+using YARG.Player;
+using YARG.Song;
 using YARG.UI.Material10Ft;
 
 namespace YARG.Online.UI
 {
     /// <summary>
-    /// 10-Foot Guitar Material Screen for Online Co-Op &amp; Host-Replicated Band Tour (Phase A).
-    /// Supports Tailscale (100.64.0.0/10 &amp; MagicDNS), LAN IP (with auto-discovery beacons),
-    /// and Direct WAN IP over the identical LiteNetLib UDP transport.
+    /// FretShift AAA UI v3 Screens V3-08A &amp; V3-08B ("Online Band Room"):
+    /// Two-state guided living-room multiplayer experience:
+    /// - Step 1 of 2 (V3-08A Waiting for Friends): Giant Copy Invite Link hero action, 1-click LAN / Join Friend switch,
+    ///   and 2x2 Band Stage with inviting open seat silhouettes.
+    /// - Step 2 of 2 (V3-08B Band Ready): Unmistakable Start Band Tour + Browse Quickplay actions, shared song count,
+    ///   and 4 connected member cards.
+    /// - Progressive-disclosure Session Options drawer (Blue Fret) keeping advanced highways/5ms live audio/pause rules clean.
     /// </summary>
     public sealed class OnlineLobbyMenu : MaterialScreenBase
     {
         private MaterialScreenShell _shell = null!;
         private TopHeaderBar _header = null!;
-        private SplitStageLayout _split = null!;
+        private RectTransform _topModeHost = null!;
+
+        // Left Guided Action Column
+        private BadgePill _stepPill = null!;
+        private TextMeshProUGUI _heroHeading = null!;
+        private TextMeshProUGUI _heroCopy = null!;
         private StrumSpineList _actionSpine = null!;
 
-        private TextMeshProUGUI _statusHeadline = null!;
-        private TextMeshProUGUI _statusSub = null!;
-        private TextMeshProUGUI _endpointsBoxText = null!;
-        private TextMeshProUGUI _bandInfoTitle = null!;
-        private TextMeshProUGUI _bandInfoSub = null!;
-        private RectTransform _rosterContainer = null!;
+        // Direct Join Sub-Card (shown when Join Friend tab is active while offline)
         private GameObject _joinPanelRoot = null!;
         private TMP_InputField _addressInput = null!;
         private TMP_InputField _pinInput = null!;
 
+        // Right Band Stage Column
+        private TextMeshProUGUI _bandBannerName = null!;
+        private TextMeshProUGUI _bandBannerSub = null!;
+        private TextMeshProUGUI _bandSharedSongsVal = null!;
+        private TextMeshProUGUI _bandSharedSongsSub = null!;
+        private RectTransform _seatsGridHost = null!;
+        private TextMeshProUGUI _reassureLeftTxt = null!;
+        private TextMeshProUGUI _reassureRightTxt = null!;
+
+        // Progressive-Disclosure Session Options Drawer (Blue Fret)
+        private GameObject _optionsModalBackdrop = null!;
+        private StrumSpineList _optionsSpine = null!;
+        private readonly List<Action> _optionsActions = new();
+
         private readonly List<(string Id, Action Handler)> _spineActions = new();
+        private bool _joinModeTab;
+        private bool _optionsDrawerOpen;
+
+#if UNITY_EDITOR || YARG_DEV_BUILD
+        private int _qaPreviewState; // 0 = live, 1 = V3-08A waiting preview, 2 = V3-08B 4P ready preview
+        public void CaptureSetSimulatedPreviewMode(int mode)
+        {
+            _qaPreviewState = mode;
+            _optionsDrawerOpen = false;
+            _joinModeTab = false;
+            if (isActiveAndEnabled) RefreshScreen();
+        }
+#endif
 
         protected override int SortingOrder => 112;
         protected override MenuManager.Menu? AutoConfigureMenuType => MenuManager.Menu.OnlineLobby;
+        protected override bool UseV3Native1080pCanvas => true;
 
         protected override void OnScreenOpened()
         {
+            _optionsDrawerOpen = false;
             OnlineSessionManager.RefreshLocalEndpoints();
             OnlineSessionManager.SetLocalActivity(YARG.Core.Networking.Protocol.OnlinePeerActivity.InLobby);
             if (!OnlineSessionManager.IsOnline)
@@ -65,190 +101,475 @@ namespace YARG.Online.UI
         {
             _shell = new MaterialScreenShell(new MaterialScreenShellOptions
             {
-                TopBarHeight = 66f,
+                TopBarHeight = 84f,
                 ShowSubBar = false,
-                FooterHeight = 52f,
-                HorizontalPadding = 32f,
-                CyanGlowAlpha = 0.16f,
-                GoldGlowAlpha = 0.04f,
+                FooterHeight = 58f,
+                HorizontalPadding = 68f,
+                BackdropTexture = V3AssetCache.GetOnlineStageBackdrop(),
+                BackdropAlpha = 0.28f,
+                ShowBottomFadeScrim = true,
+                CyanGlowAlpha = 0.14f,
+                GoldGlowAlpha = 0.06f,
             });
             _shell.Mount(host);
 
-            _header = new TopHeaderBar(padX: 32);
+            _header = new TopHeaderBar(padX: 68);
             _header.Mount(_shell.TopBarSlot);
 
-            _split = new SplitStageLayout(new SplitStageLayoutOptions
-            {
-                LeftWidth = 460f,
-                Gap = 26f,
-                Padding = new RectOffset(32, 32, 6, 18),
-                CenterLeftVertically = false,
-                MountStageCard = true,
-                StagePadding = new RectOffset(28, 28, 22, 22),
-                StageSpacing = 14f,
-                StageRadius = 20,
-            });
-            _split.Mount(_shell.BodySlot);
+            // Overlay connected Host Room / Join Friend switch on top-right of TopBarSlot
+            _topModeHost = MaterialLayout.CreateChild(_shell.TopBarSlot, "TopModeSwitchHost");
+            _topModeHost.anchorMin = new Vector2(1f, 0.5f);
+            _topModeHost.anchorMax = new Vector2(1f, 0.5f);
+            _topModeHost.pivot = new Vector2(1f, 0.5f);
+            _topModeHost.anchoredPosition = new Vector2(-68f, 0f);
+            MaterialLayout.SetLayout(_topModeHost, ignoreLayout: true);
+            MaterialLayout.AddHLayout(_topModeHost, align: TextAnchor.MiddleRight, expandWidth: false, expandHeight: false);
+            var topModeFitter = _topModeHost.gameObject.AddComponent<ContentSizeFitter>();
+            topModeFitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            topModeFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            // Main 2-Column Split (560px Left Guided Action Column | Right 2x2 Band Stage)
+            var mainSplit = MaterialLayout.CreateChild(_shell.BodySlot, "OnlineMainSplit");
+            MaterialLayout.SetLayout(mainSplit, flexW: 1f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddHLayout(
+                mainSplit,
+                spacing: 42f,
+                padding: new RectOffset(68, 68, 12, 18),
+                align: TextAnchor.MiddleLeft,
+                expandWidth: false,
+                expandHeight: true);
+
+            BuildLeftActionColumn(mainSplit);
+            BuildRightBandStage(mainSplit);
+            BuildSessionOptionsDrawer(host);
+        }
+
+        private void BuildLeftActionColumn(RectTransform parent)
+        {
+            var left = MaterialLayout.CreateChild(parent, "LeftActionCol");
+            MaterialLayout.SetLayout(left, width: 560f, flexW: 0f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddVLayout(left, spacing: 14f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+            _stepPill = new BadgePill(fontSize: 13.5f, padX: 16, padY: 7, radius: MaterialTokens.RadiusFullPill, weight: FontWeight.Bold);
+            _stepPill.Mount(left);
+
+            _heroHeading = MaterialLayout.CreateDisplayText(left, "Your Room Is Open", 50f, MaterialTokens.OnSurface, FontWeight.Heavy);
+            MaterialLayout.SetLayout(_heroHeading, height: MaterialLayout.SafeLineHeight(50f), flexW: 1f, flexH: 0f);
+
+            _heroCopy = MaterialLayout.CreateText(
+                left,
+                "Copy your invite link and send it in Discord or Steam. As soon as your friends click or paste it, they appear right on stage.",
+                17.5f,
+                MaterialTokens.OnSurfaceVariant,
+                FontWeight.Medium,
+                wrap: true);
+            MaterialLayout.SetLayout(_heroCopy, flexW: 1f, flexH: 0f, minH: 48f);
+
+            // Optional Direct Join Input Card (shown only when Join a Friend mode is selected while offline)
+            var joinWell = MaterialLayout.CreateSdfSurface(
+                left,
+                "DirectJoinPanel",
+                MaterialTokens.SurfaceContainerLow,
+                radius: 26f,
+                borderColor: MaterialTokens.OutlineVariant,
+                borderThickness: 1f).rectTransform;
+            MaterialLayout.SetLayout(joinWell, height: 118f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(joinWell, spacing: 10f, padding: new RectOffset(20, 20, 16, 16), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            _joinPanelRoot = joinWell.gameObject;
+
+            var joinLabel = MaterialLayout.CreateText(joinWell, "Join by Invite Link, Tailscale IP, or LAN IP", 13.5f, MaterialTokens.Primary, FontWeight.Bold);
+            MaterialLayout.SetLayout(joinLabel, height: 18f, flexW: 1f, flexH: 0f);
+
+            var inputRow = MaterialLayout.CreateChild(joinWell, "JoinInputRow");
+            MaterialLayout.SetLayout(inputRow, height: 48f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(inputRow, spacing: 10f, align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: true);
+
+            _addressInput = CreateStyledInputField(inputRow, "fretshift://... or 100.x.y.z:27777", flexW: 1f);
+            _pinInput = CreateStyledInputField(inputRow, "PIN", width: 112f, flexW: 0f);
+
+            var connectBtn = new FretActionButton(height: 48f, fontSize: 16.5f, padX: 22, expandWidth: false);
+            connectBtn.Mount(inputRow);
+            connectBtn.Bind(new FretActionButtonProps("Connect", FretButtonVariant.PrimaryCyan, null, TryConnectFromInputs));
 
             _actionSpine = new StrumSpineList(new StrumSpineOptions
             {
                 FocusStyle = SpineFocusStyle.SolidCyanPill,
                 Scrollable = true,
-                RowHeight = 76f,
-                FocusedRowHeight = 92f,
-                Spacing = 10f,
+                RowHeight = 82f,
+                FocusedRowHeight = 96f,
+                Spacing = 11f,
                 TitleFontSize = 22f,
-                FocusedTitleFontSize = 25f,
-                SubtitleFontSize = 13.5f,
+                FocusedTitleFontSize = 26f,
+                SubtitleFontSize = 14f,
+                RowRadius = 26,
+                FocusedRowRadius = 30,
+                RowPadX = 24,
+                ShowFocusGoldArrowCta = true,
             });
-            _actionSpine.Mount(_split.LeftSlot);
+            _actionSpine.Mount(left);
             _actionSpine.ItemConfirmed += OnSpineConfirmed;
+        }
 
-            var stageRoot = _split.StageCard!.Root;
+        private void BuildRightBandStage(RectTransform parent)
+        {
+            var right = MaterialLayout.CreateChild(parent, "RightBandStageCol");
+            MaterialLayout.SetLayout(right, flexW: 1f, flexH: 1f, minW: 520f, minH: 0f);
+            MaterialLayout.AddVLayout(right, spacing: 16f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
-            // 1. Connection & Endpoint Status Block
-            _statusHeadline = MaterialLayout.CreateText(stageRoot, "ONLINE CO-OP BAND LOBBY", 28f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true);
-            MaterialLayout.SetLayout(_statusHeadline, height: MaterialLayout.SafeLineHeight(28f), flexW: 1f, flexH: 0f);
+            // 1. Host Band Header Strip
+            var bandStrip = MaterialLayout.CreateSdfSurface(right, "HostBandStrip", MaterialTokens.SurfaceContainerLow, radius: 26f).rectTransform;
+            MaterialLayout.SetLayout(bandStrip, height: 88f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(bandStrip, spacing: 16f, padding: new RectOffset(26, 26, 16, 16), align: TextAnchor.MiddleLeft);
 
-            _statusSub = MaterialLayout.CreateText(stageRoot, string.Empty, 15f, MaterialTokens.TextSecondary, FontWeight.Medium);
-            MaterialLayout.SetLayout(_statusSub, height: 22f, flexW: 1f, flexH: 0f);
+            var iconBox = MaterialLayout.CreateSdfSurface(bandStrip, "BandIcon", MaterialTokens.PrimaryContainer, radius: 16f).rectTransform;
+            MaterialLayout.SetLayout(iconBox, width: 52f, height: 52f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(iconBox, align: TextAnchor.MiddleCenter);
+            MaterialLayout.CreateIcon(iconBox, "stadium", 26f, MaterialTokens.Primary);
 
-            var epWell = MaterialLayout.CreatePanel(stageRoot, "EndpointWell", MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.10f), radius: 14, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.35f), borderThickness: 1);
-            MaterialLayout.SetLayout(epWell, height: 82f, flexW: 1f, flexH: 0f);
-            _endpointsBoxText = MaterialLayout.CreateText(epWell, string.Empty, 15f, MaterialTokens.TextLight, FontWeight.Bold, TextAlignmentOptions.MidlineLeft);
-            MaterialLayout.Stretch(_endpointsBoxText.rectTransform, 16f, 10f, 16f, 10f);
+            var bandTextCol = MaterialLayout.CreateChild(bandStrip, "BandTextCol");
+            MaterialLayout.SetLayout(bandTextCol, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(bandTextCol, spacing: 3f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
 
-            // 2. Direct Join Input Panel (visible while offline)
-            var joinWell = MaterialLayout.CreatePanel(stageRoot, "DirectJoinPanel", MaterialTokens.BgWell, radius: 14, borderColor: MaterialTokens.Hairline, borderThickness: 1);
-            MaterialLayout.SetLayout(joinWell, height: 112f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(joinWell, spacing: 8f, padding: new RectOffset(16, 16, 12, 12), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
-            _joinPanelRoot = joinWell.gameObject;
+            _bandBannerName = MaterialLayout.CreateDisplayText(bandTextCol, "Band Stage", 26f, MaterialTokens.OnSurface, FontWeight.Heavy);
+            MaterialLayout.SetLayout(_bandBannerName, height: MaterialLayout.SafeLineHeight(26f), flexW: 1f, flexH: 0f);
 
-            var joinLabel = MaterialLayout.CreateText(joinWell, "JOIN BY TAILSCALE IP / MAGICDNS / LAN IP / FRETSHIFT:// INVITE", 12.5f, MaterialTokens.Cyan, FontWeight.Bold, uppercase: true);
-            MaterialLayout.SetLayout(joinLabel, height: 18f, flexW: 1f, flexH: 0f);
+            _bandBannerSub = MaterialLayout.CreateText(bandTextCol, string.Empty, 14.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
+            MaterialLayout.SetLayout(_bandBannerSub, height: 20f, flexW: 1f, flexH: 0f);
 
-            var inputRow = MaterialLayout.CreateChild(joinWell, "JoinInputRow");
-            MaterialLayout.SetLayout(inputRow, height: 44f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(inputRow, spacing: 10f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
+            var bandMetaCol = MaterialLayout.CreateChild(bandStrip, "BandMetaCol");
+            MaterialLayout.SetLayout(bandMetaCol, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddVLayout(bandMetaCol, spacing: 2f, align: TextAnchor.MiddleRight, expandWidth: false, expandHeight: false);
 
-            _addressInput = CreateStyledInputField(inputRow, "100.x.y.z:27777 or fretshift://...", flexW: 1f);
-            _pinInput = CreateStyledInputField(inputRow, "PIN", width: 140f, flexW: 0f);
+            _bandSharedSongsVal = MaterialLayout.CreateDisplayText(bandMetaCol, string.Empty, 21f, MaterialTokens.Primary, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_bandSharedSongsVal, height: 26f, flexW: 0f, flexH: 0f);
 
-            var connectBtn = new FretActionButton(height: 44f, fontSize: 16f, padX: 20, expandWidth: false);
-            connectBtn.Mount(inputRow);
-            connectBtn.Bind(new FretActionButtonProps("CONNECT", FretButtonVariant.PrimaryCyan, MaterialTokens.Emerald, TryConnectFromInputs));
+            _bandSharedSongsSub = MaterialLayout.CreateText(bandMetaCol, string.Empty, 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_bandSharedSongsSub, height: 18f, flexW: 0f, flexH: 0f);
 
-            // 3. Replicated Host Band Overview
-            var bandWell = MaterialLayout.CreatePanel(stageRoot, "HostBandWell", MaterialTokens.BgElevated, radius: 14, borderColor: MaterialTokens.Hairline, borderThickness: 1);
-            MaterialLayout.SetLayout(bandWell, height: 84f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(bandWell, spacing: 4f, padding: new RectOffset(16, 16, 12, 12), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+            // 2. 2x2 Bandmate & Open Seat Grid
+            _seatsGridHost = MaterialLayout.CreateChild(right, "Seats2x2Grid");
+            MaterialLayout.SetLayout(_seatsGridHost, flexW: 1f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddVLayout(_seatsGridHost, spacing: 18f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
 
-            _bandInfoTitle = MaterialLayout.CreateText(bandWell, string.Empty, 20f, MaterialTokens.Gold, FontWeight.Heavy, uppercase: true);
-            MaterialLayout.SetLayout(_bandInfoTitle, height: 28f, flexW: 1f, flexH: 0f);
+            // 3. Bottom Reassurance Bar
+            var reassure = MaterialLayout.CreateSdfSurface(right, "ReassureBar", MaterialTokens.SurfaceContainerLow, radius: 22f).rectTransform;
+            MaterialLayout.SetLayout(reassure, height: 54f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(reassure, spacing: 12f, padding: new RectOffset(24, 24, 0, 0), align: TextAnchor.MiddleLeft);
 
-            _bandInfoSub = MaterialLayout.CreateText(bandWell, string.Empty, 14.5f, MaterialTokens.TextSecondary, FontWeight.Medium);
-            MaterialLayout.SetLayout(_bandInfoSub, height: 22f, flexW: 1f, flexH: 0f);
+            MaterialLayout.CreateIcon(reassure, "check_circle", 20f, MaterialTokens.StageSage);
+            _reassureLeftTxt = MaterialLayout.CreateText(
+                reassure,
+                "<b>Ready to connect:</b> Friends automatically sync your shared song list once they join.",
+                14.5f,
+                MaterialTokens.OnSurfaceVariant,
+                FontWeight.Medium);
+            MaterialLayout.SetLayout(_reassureLeftTxt, height: 22f, flexW: 1f, flexH: 0f);
 
-            // 4. Connected Peers & Bandmates Roster
-            var rosterHdr = MaterialLayout.CreateText(stageRoot, "CONNECTED PEERS & BANDMATES (MAX 4 PEERS / 8 SEATS)", 13f, MaterialTokens.EmeraldMint, FontWeight.Bold, uppercase: true);
-            MaterialLayout.SetLayout(rosterHdr, height: 18f, flexW: 1f, flexH: 0f);
+            _reassureRightTxt = MaterialLayout.CreateText(
+                reassure,
+                $"Direct UDP {NetworkEndpointDetector.DEFAULT_ONLINE_PORT} · LAN 27778",
+                14f,
+                MaterialTokens.OnSurfaceVariant,
+                FontWeight.SemiBold,
+                TextAlignmentOptions.MidlineRight,
+                allowOverflow: true);
+            MaterialLayout.SetLayout(_reassureRightTxt, height: 22f, flexW: 0f, flexH: 0f);
+        }
 
-            _rosterContainer = MaterialLayout.CreateChild(stageRoot, "RosterRows");
-            MaterialLayout.SetLayout(_rosterContainer, flexW: 1f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddVLayout(_rosterContainer, spacing: 8f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+        private void BuildSessionOptionsDrawer(RectTransform canvasHost)
+        {
+            var backdrop = MaterialLayout.CreateSdfSurface(
+                canvasHost,
+                "SessionOptionsBackdrop",
+                MaterialTokens.Hex("#0F0E10", 0.78f),
+                radius: 0f,
+                raycastTarget: true).rectTransform;
+            MaterialLayout.Stretch(backdrop);
+            MaterialLayout.SetLayout(backdrop, ignoreLayout: true);
+            MaterialLayout.MakeInteractive(backdrop, CloseOptionsDrawer);
+            _optionsModalBackdrop = backdrop.gameObject;
+
+            var card = MaterialLayout.CreateSdfSurface(
+                backdrop,
+                "SessionOptionsSheet",
+                MaterialTokens.GlassModalLow,
+                radius: 36f,
+                borderColor: MaterialTokens.OutlineVariant,
+                borderThickness: 1.5f,
+                shadowSoftness: 40f,
+                shadowOffsetY: -18f,
+                shadowAlpha: 0.65f,
+                raycastTarget: true).rectTransform;
+            card.anchorMin = new Vector2(0.5f, 0.5f);
+            card.anchorMax = new Vector2(0.5f, 0.5f);
+            card.pivot = new Vector2(0.5f, 0.5f);
+            card.sizeDelta = new Vector2(780f, 560f);
+            MaterialLayout.AddVLayout(card, spacing: 16f, padding: new RectOffset(36, 36, 32, 32), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+            var top = MaterialLayout.CreateChild(card, "DrawerTop");
+            MaterialLayout.SetLayout(top, height: 48f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(top, spacing: 14f, align: TextAnchor.MiddleLeft);
+
+            MaterialLayout.CreateIcon(top, "tune", 26f, MaterialTokens.Primary);
+            var title = MaterialLayout.CreateDisplayText(top, "Online Session Options", 30f, MaterialTokens.OnSurface, FontWeight.Heavy);
+            MaterialLayout.SetLayout(title, height: 38f, flexW: 1f, flexH: 0f);
+
+            var closeBtn = new FretActionButton(height: 44f, fontSize: 15.5f, padX: 22);
+            closeBtn.Mount(top);
+            closeBtn.Bind(new FretActionButtonProps("Done", FretButtonVariant.SecondaryTonal, null, CloseOptionsDrawer));
+
+            var sub = MaterialLayout.CreateText(
+                card,
+                "Configure live bandmate highways, 5 ms UDP Real Guitar / Vocal Mic audio streaming, and pause rules.",
+                15f,
+                MaterialTokens.OnSurfaceVariant,
+                FontWeight.Medium,
+                wrap: true);
+            MaterialLayout.SetLayout(sub, height: 24f, flexW: 1f, flexH: 0f);
+
+            _optionsSpine = new StrumSpineList(new StrumSpineOptions
+            {
+                FocusStyle = SpineFocusStyle.CyanLeftBarHalo,
+                Scrollable = false,
+                RowHeight = 76f,
+                FocusedRowHeight = 84f,
+                Spacing = 10f,
+                TitleFontSize = 20f,
+                FocusedTitleFontSize = 22f,
+                SubtitleFontSize = 13.5f,
+                RowRadius = 22,
+                FocusedRowRadius = 26,
+                RowPadX = 22,
+            });
+            _optionsSpine.Mount(card);
+            _optionsSpine.ItemConfirmed += idx =>
+            {
+                if (idx >= 0 && idx < _optionsActions.Count)
+                {
+                    _optionsActions[idx]?.Invoke();
+                }
+            };
+
+            _optionsModalBackdrop.SetActive(false);
         }
 
         protected override void RefreshScreen()
         {
             string dot = MaterialTokens.MidDot();
+            bool isOnline = OnlineSessionManager.IsOnline;
+            bool isHost = OnlineSessionManager.IsHost;
+            int peerCount = OnlineSessionManager.ConnectedPeerCount;
 
-            var rightPills = new List<HeaderPillItem>();
-            if (OnlineSessionManager.IsHost)
+#if UNITY_EDITOR || YARG_DEV_BUILD
+            if (_qaPreviewState == 1)
             {
-                int maxRtt = OnlineSessionManager.GetMaxRemoteRttMs();
-                var (qLabel, qCol) = OnlineSessionManager.GetConnectionQuality(maxRtt);
-                string rttTag = OnlineSessionManager.ConnectedPeerCount > 1 ? $" {dot} {maxRtt} ms ({qLabel})" : string.Empty;
-                rightPills.Add(new HeaderPillItem($"HOSTING {dot} PIN {OnlineSessionManager.SessionPin}{rttTag}", MaterialTokens.EmeraldBright, MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.18f), CopyBestInvite));
+                isOnline = true;
+                isHost = true;
+                peerCount = 1;
             }
-            else if (OnlineSessionManager.IsClientConnected)
+            else if (_qaPreviewState == 2)
             {
-                var (qLabel, qCol) = OnlineSessionManager.GetConnectionQuality(OnlineSessionManager.HostRttMs);
-                rightPills.Add(new HeaderPillItem($"CONNECTED {dot} {OnlineSessionManager.HostRttMs} ms {dot} {qLabel}", qCol, MaterialTokens.WithAlpha(qCol, 0.18f), null));
+                isOnline = true;
+                isHost = true;
+                peerCount = 4;
             }
-            else
-            {
-                rightPills.Add(new HeaderPillItem("OFFLINE", MaterialTokens.TextSecondary, MaterialTokens.BgTonal, null));
-            }
+#endif
+
+            bool bandReadyState = isOnline && (!isHost || peerCount > 1);
+
+            string subTitle = bandReadyState
+                ? $"{Math.Max(2, peerCount)} Bandmates Connected {dot} Ready to Play"
+                : _joinModeTab && !isOnline
+                    ? $"Join a Friend {dot} Paste Invite Link or Pick Nearby LAN Room"
+                    : $"Waiting Room {dot} Share Invite Link Before Friends Arrive";
 
             _header.Bind(new TopHeaderProps
             {
-                Title = "ONLINE CO-OP",
-                TitleFontSize = 38f,
-                LeftSubtitle = "TAILSCALE · LAN · DIRECT IP · HOST-REPLICATED BAND TOUR",
-                RightPills = rightPills,
+                Title = "Online Band Room",
+                TitleFontSize = 36f,
+                LeftSubtitle = subTitle,
+                OnBackClick = () => MenuManager.Instance?.PopMenu(),
             });
 
-            RebuildSpine();
-            RefreshRightStage();
-            BindFooter();
+            BindTopModeOrLiveStatus(isOnline, isHost, bandReadyState, dot);
+            RebuildLeftGuidedColumn(isOnline, isHost, bandReadyState, dot);
+            RebuildRightBandStage(isOnline, isHost, bandReadyState, dot);
+            if (_optionsDrawerOpen)
+            {
+                RebuildSessionOptionsRows();
+            }
+            BindFooter(isOnline, isHost, bandReadyState);
         }
 
-        private void RebuildSpine()
+        private void BindTopModeOrLiveStatus(bool isOnline, bool isHost, bool bandReadyState, string dot)
         {
-            string dot = MaterialTokens.MidDot();
-            string arrow = MaterialTokens.ArrowRight();
+            _topModeHost.DestroyChildren();
+
+            if (bandReadyState)
+            {
+                string pillTxt = isHost
+                    ? $"Room Active {dot} Direct UDP {OnlineSessionManager.HostedPort}"
+                    : $"Connected {dot} {OnlineSessionManager.HostRttMs} ms Ping";
+                var pill = MaterialLayout.CreateSdfPill(_topModeHost, "LiveRoomPill", MaterialTokens.TertiaryContainer).rectTransform;
+                MaterialLayout.SetLayout(pill, height: 46f, flexW: 0f, flexH: 0f);
+                MaterialLayout.AddHLayout(pill, spacing: 10f, padding: new RectOffset(22, 22, 0, 0), align: TextAnchor.MiddleCenter);
+                MaterialLayout.CreateStatusDot(pill, MaterialTokens.StageSage, size: 10f);
+                var t = MaterialLayout.CreateText(pill, pillTxt, 15f, MaterialTokens.StageSage, FontWeight.Bold, allowOverflow: true);
+                MaterialLayout.SetLayout(t, height: 22f, flexW: 0f, flexH: 0f);
+                return;
+            }
+
+            int lanCount = OnlineSessionManager.DiscoveredLanLobbies.Count;
+            string joinLbl = lanCount > 0 ? $"Join a Friend ({lanCount} LAN)" : "Join a Friend";
+            MaterialLayout.CreateConnectedButtonGroup(
+                _topModeHost,
+                "HostJoinSwitch",
+                new[]
+                {
+                    new ConnectedButtonItem("host", "Host Room", () =>
+                    {
+                        _joinModeTab = false;
+                        MarkDirty();
+                    }),
+                    new ConnectedButtonItem("join", joinLbl, () =>
+                    {
+                        _joinModeTab = true;
+                        if (OnlineSessionManager.IsHost && OnlineSessionManager.ConnectedPeerCount <= 1)
+                        {
+                            OnlineSessionManager.LeaveSession();
+                        }
+                        MarkDirty();
+                    }),
+                },
+                activeId: _joinModeTab && !isOnline ? "join" : "host",
+                height: 46f,
+                fontSize: 15f,
+                padX: 24);
+        }
+
+        private void RebuildLeftGuidedColumn(bool isOnline, bool isHost, bool bandReadyState, string dot)
+        {
             int prevFocus = _actionSpine.FocusedIndex;
             var rows = new List<SpineRowProps>();
             _spineActions.Clear();
 
-            void AddRow(string id, string title, string sub, string cue, Color cueCol, Action onConfirm)
+            void AddRow(string id, string icon, string title, string sub, string? cue, Color cueCol, Action onConfirm)
             {
                 _spineActions.Add((id, onConfirm));
                 rows.Add(new SpineRowProps
                 {
                     Id = id,
+                    IconName = icon,
                     Title = title,
                     Subtitle = sub,
                     RightCueText = cue,
-                    FocusedRightCueText = arrow,
                     RightCueColor = cueCol,
                 });
             }
 
-            if (!OnlineSessionManager.IsOnline)
+            bool showJoinInputs = !isOnline && _joinModeTab;
+            _joinPanelRoot.SetActive(showJoinInputs);
+
+            string optionsSummary = BuildCompactOptionsSummary(dot);
+
+            if (bandReadyState)
             {
-                var band = CouchSessionService.GetActiveBand();
-                string bandName = band?.BandName ?? "Your Active Band";
-                AddRow("host", "HOST ONLINE BAND", $"Replicate '{bandName}' over Tailscale / LAN (UDP 27777)", "HOST", MaterialTokens.EmeraldBright, () => OnlineSessionManager.StartHosting());
-                AddRow("paste_join", "PASTE INVITE & JOIN", "Auto-parse fretshift:// or Tailscale IP from clipboard", "PASTE", MaterialTokens.Cyan, PasteAndJoinFromClipboard);
-                AddRow("connect_typed", "JOIN ENTERED ADDRESS", "Connect using IP / MagicDNS & PIN typed on right", "JOIN", MaterialTokens.Gold, TryConnectFromInputs);
+                // STEP 2 OF 2: EVERYONE IS HERE (V3-08B)
+                _stepPill.Bind(new BadgePillProps($"Step 2 of 2 {dot} Everyone Is Here", MaterialTokens.TertiaryContainer, MaterialTokens.StageSage));
+                _heroHeading.text = isHost ? "Pick Where to Play" : "Ready on Stage";
+                _heroCopy.text = isHost
+                    ? "Your bandmates are connected. Launch your shared Band Tour or jump straight into any song in Quickplay."
+                    : "Connected to the Host's Band Room. Browse shared songs, check your Gear Shop unlocks, or toggle Ready.";
+
+                var activeBand = CouchSessionService.GetActiveBand();
+                var snap = OnlineSessionManager.ActiveBandSnapshot;
+                string bandName = snap?.BandName ?? activeBand?.BandName ?? "Active Band";
+                int bandEra = snap?.CurrentEra ?? activeBand?.CurrentEra ?? 1;
+
+                if (isHost)
+                {
+                    AddRow("enter_tour", "stadium", "Start Band Tour", $"{bandName} {dot} Era {bandEra} {dot} Shared Setlist", "Tour", MaterialTokens.Primary,
+                        () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.TourHub));
+                    AddRow("enter_qp", "library_music", "Browse Quickplay", $"{SongContainer.Count:N0} songs indexed with shared ownership badges", "Play", MaterialTokens.StageSage, () =>
+                    {
+                        MusicLibraryMenu.LibraryMode = MusicLibraryMode.QuickPlay;
+                        MenuManager.Instance?.PushMenu(MenuManager.Menu.MusicLibrary);
+                    });
+                    AddRow("options", "tune", "Session Options", optionsSummary, "Blue", MaterialTokens.OnSurfaceVariant, OpenOptionsDrawer);
+                    AddRow("copy_invite", "copy", "Copy Invite Link", GetDisplayInviteString(), "Copy", MaterialTokens.Primary, CopyorHostAndCopyInvite);
+                    AddRow("stop_host", "back", "Close Room", "Disconnect peers and return to offline play", "Leave", MaterialTokens.ErrorWarmCrimson, () => OnlineSessionManager.LeaveSession());
+                }
+                else
+                {
+                    AddRow("view_tour", "stadium", "View Host Band Tour", $"{bandName} {dot} Era {bandEra} progress replicated live", "Tour", MaterialTokens.Primary,
+                        () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.TourHub));
+                    AddRow("browse_qp", "library_music", "Browse & Suggest Songs", "View shared library and suggest tracks to the Host", "Suggest", MaterialTokens.StageSage, () =>
+                    {
+                        MusicLibraryMenu.LibraryMode = MusicLibraryMode.QuickPlay;
+                        MenuManager.Instance?.PushMenu(MenuManager.Menu.MusicLibrary);
+                    });
+                    AddRow("toggle_ready", "check_circle",
+                        OnlineSessionManager.LocalReady ? "Your Status: Ready" : "Your Status: Waiting",
+                        "Toggle ready status visible on every bandmate's screen",
+                        OnlineSessionManager.LocalReady ? "Ready" : "Wait",
+                        OnlineSessionManager.LocalReady ? MaterialTokens.StageSage : MaterialTokens.Primary,
+                        () => OnlineSessionManager.ToggleLocalReady());
+                    AddRow("open_shop", "storefront", "Gear Shop (Host Era)", "Shop with your personal wallet + Host Band Era unlocks", "Shop", MaterialTokens.Primary,
+                        () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.GearShop));
+
+                    if (snap != null && snap.ActiveGigIsWager && snap.ActiveGigWagerBuyIn > 0)
+                    {
+                        bool optedIn = OnlineSessionManager.Client?.OptedIntoGuestWager ?? false;
+                        AddRow("wager_opt", "casino",
+                            optedIn ? "Wager Stakes: Matched (100%)" : "Wager Stakes: Session Cut (25%)",
+                            optedIn ? "Click to refund buy-in and play risk-free" : $"Match ${snap.ActiveGigWagerBuyIn:N0} buy-in for full payout",
+                            optedIn ? "100%" : "25%",
+                            MaterialTokens.Primary,
+                            () =>
+                            {
+                                OnlineSessionManager.TryToggleGuestWagerMatch(!optedIn, out string msg);
+                                if (!string.IsNullOrEmpty(msg)) ToastManager.ToastInformation(msg);
+                                MarkDirty();
+                            });
+                    }
+
+                    AddRow("options", "tune", "Session Options", optionsSummary, "Blue", MaterialTokens.OnSurfaceVariant, OpenOptionsDrawer);
+                    AddRow("disconnect", "back", "Leave Band Room", "Disconnect cleanly (personal accounts.db stays safe)", "Leave", MaterialTokens.ErrorWarmCrimson, () => OnlineSessionManager.LeaveSession());
+                }
+            }
+            else if (showJoinInputs)
+            {
+                // JOIN A FRIEND VIEW
+                _stepPill.Bind(new BadgePillProps($"Join a Friend {dot} Direct UDP", MaterialTokens.PrimaryContainer, MaterialTokens.OnPrimaryContainer));
+                _heroHeading.text = "Join Your Band";
+                _heroCopy.text = "Paste a friend's fretshift:// invite link from Discord or Steam, or click any discovered LAN room below.";
+
+                AddRow("paste_join", "copy", "Paste Invite & Join", "Auto-connect from clipboard invite link or Tailscale IP", "1-Click", MaterialTokens.StageSage, PasteAndJoinFromClipboard);
 
                 foreach (var beacon in OnlineSessionManager.DiscoveredLanLobbies)
                 {
                     var b = beacon;
-                    AddRow($"lan_{b.EndPointAddress}_{b.HostPort}",
-                        $"LAN: {b.BandName}",
-                        $"Host: {b.HostName} {dot} Era {b.EraNumber} {dot} {b.CurrentPeers}/{b.MaxPeers} Peers",
-                        b.RequiresPin ? "PIN" : "LAN",
-                        MaterialTokens.Sky,
+                    AddRow($"lan_{b.EndPointAddress}_{b.HostPort}", "wifi_tethering",
+                        $"LAN Room: {b.BandName}",
+                        $"Host: {b.HostName} {dot} Era {b.EraNumber} {dot} {b.CurrentPeers}/{b.MaxPeers} Seated",
+                        "1-Click Join",
+                        MaterialTokens.StageSage,
                         () =>
                         {
                             _addressInput.text = $"{b.EndPointAddress}:{b.HostPort}";
                             if (!b.RequiresPin) OnlineSessionManager.JoinSession(_addressInput.text, string.Empty);
-                            else ToastManager.ToastInformation($"Filled LAN host {b.EndPointAddress}:{b.HostPort} - enter PIN & Connect.");
+                            else ToastManager.ToastInformation($"Filled LAN host {b.EndPointAddress}:{b.HostPort} - enter PIN and click Connect.");
                         });
                 }
 
-                // Saved Recent Friends / Tailscale Hosts (1-click reconnect!)
                 foreach (var saved in OnlineSessionManager.SavedHosts)
                 {
                     var s = saved;
-                    string pinHint = string.IsNullOrEmpty(s.LastPin) ? "Enter PIN" : $"PIN {s.LastPin}";
-                    AddRow($"friend_{s.EndpointKey}",
-                        $"RECENT: {s.BandName}",
-                        $"Host: {s.HostName} {dot} {s.EndpointKey} {dot} {pinHint}",
-                        "REJOIN",
-                        MaterialTokens.EmeraldBright,
+                    AddRow($"friend_{s.EndpointKey}", "groups",
+                        $"Recent: {s.BandName}",
+                        $"Host: {s.HostName} {dot} {s.EndpointKey}",
+                        "Rejoin",
+                        MaterialTokens.Primary,
                         () =>
                         {
                             _addressInput.text = s.EndpointKey;
@@ -256,315 +577,538 @@ namespace YARG.Online.UI
                             OnlineSessionManager.JoinSession(s.EndpointKey, string.IsNullOrEmpty(_pinInput.text) ? s.LastPin : _pinInput.text);
                         });
                 }
-            }
-            else if (OnlineSessionManager.IsHost)
-            {
-                var host = OnlineSessionManager.Host!;
-                AddRow("enter_tour", "OPEN BAND TOUR HUB", $"Pick Tour Gigs & Wagers ({OnlineSessionManager.ConnectedPeerCount}P shared filter)", "TOUR", MaterialTokens.EmeraldBright, () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.TourHub));
-                AddRow("enter_qp", "OPEN QUICKPLAY LIBRARY", "Browse songs with live [X/Y HAVE SONG] badges", "PLAY", MaterialTokens.Cyan, () =>
-                {
-                    MusicLibraryMenu.LibraryMode = MusicLibraryMode.QuickPlay;
-                    MenuManager.Instance?.PushMenu(MenuManager.Menu.MusicLibrary);
-                });
-                AddRow("copy_invite", "COPY INVITE CODE", OnlineSessionManager.BestInviteString, "COPY", MaterialTokens.Gold, CopyBestInvite);
-                AddRow("toggle_ready",
-                    $"YOUR STATUS: {(OnlineSessionManager.LocalReady ? "READY" : "NOT READY")}",
-                    "Toggle ready check visible to bandmates",
-                    OnlineSessionManager.LocalReady ? "READY" : "WAIT",
-                    OnlineSessionManager.LocalReady ? MaterialTokens.EmeraldBright : MaterialTokens.AmberSoft,
-                    () => OnlineSessionManager.ToggleLocalReady());
-                bool showRemoteHw = YARG.Settings.SettingsManager.Settings.ShowRemoteHighways.Value;
-                AddRow("toggle_remote_hw",
-                    $"SHOW REMOTE HIGHWAYS: {(showRemoteHw ? "ON" : "OFF")}",
-                    showRemoteHw ? "Render live scrolling highways & vocal pitch tracks for bandmates" : "Compact telemetry cards only (maximum local lane width)",
-                    showRemoteHw ? "LIVE" : "CARDS",
-                    showRemoteHw ? MaterialTokens.Cyan : MaterialTokens.TextMuted,
-                    () =>
-                    {
-                        YARG.Settings.SettingsManager.Settings.ShowRemoteHighways.Value = !showRemoteHw;
-                        YARG.Settings.SettingsManager.SaveSettings();
-                        MarkDirty();
-                    });
-                bool liveTxHost = YARG.Settings.SettingsManager.Settings.OnlineLiveAudioBroadcast.Value;
-                AddRow("toggle_live_tx_host",
-                    $"BROADCAST LIVE AUDIO: {(liveTxHost ? "ON (5MS)" : "OFF")}",
-                    liveTxHost ? "Streaming Real Guitar / Vocal Mic with Performer-Lead stagger" : "Studio Stems Only (opt-in 5 ms UDP broadcast)",
-                    liveTxHost ? "TX ON" : "OFF",
-                    liveTxHost ? MaterialTokens.EmeraldBright : MaterialTokens.TextMuted,
-                    () =>
-                    {
-                        OnlineSessionManager.ToggleLiveAudioBroadcast();
-                        MarkDirty();
-                    });
-                var listenModeHost = YARG.Settings.SettingsManager.Settings.OnlineLiveAudioListenDefault.Value;
-                AddRow("toggle_live_rx_host",
-                    $"HEAR BAND LIVE AUDIO: {OnlineSessionManager.FormatLiveAudioListenMode(listenModeHost)}",
-                    "1-click fallback to Studio Stems if ping/Wi-Fi degrades",
-                    OnlineSessionManager.FormatLiveAudioListenMode(listenModeHost),
-                    listenModeHost == YARG.Core.Networking.Protocol.LiveAudioListenMode.Off ? MaterialTokens.TextMuted : MaterialTokens.Cyan,
-                    () =>
-                    {
-                        OnlineSessionManager.CycleDefaultLiveAudioListenMode();
-                        MarkDirty();
-                    });
-                AddRow("toggle_pause",
-                    $"ALLOW CLIENT PAUSE: {(host.AllowClientPause ? "ON" : "OFF")}",
-                    "Trusted friends can pause the band (15s cooldown)",
-                    host.AllowClientPause ? "ON" : "OFF",
-                    host.AllowClientPause ? MaterialTokens.Emerald : MaterialTokens.TextMuted,
-                    () =>
-                    {
-                        host.AllowClientPause = !host.AllowClientPause;
-                        MarkDirty();
-                    });
-                AddRow("stop_host", "STOP HOSTING", "Close UDP lobby and return to offline mode", "LEAVE", MaterialTokens.Crimson, () => OnlineSessionManager.LeaveSession());
+
+                AddRow("options", "tune", "Session Options", optionsSummary, "Blue", MaterialTokens.OnSurfaceVariant, OpenOptionsDrawer);
             }
             else
             {
-                var snap = OnlineSessionManager.ActiveBandSnapshot;
-                AddRow("view_tour", "VIEW HOST BAND TOUR", snap != null ? $"Inspect '{snap.BandName}' Era {snap.CurrentEra} progress" : "Waiting for Host Band snapshot...", "TOUR", MaterialTokens.Cyan, () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.TourHub));
-                AddRow("browse_qp", "BROWSE & SUGGEST SONGS", "View [X/Y HAVE SONG] library & suggest tracks to Host", "SUGGEST", MaterialTokens.EmeraldBright, () =>
-                {
-                    MusicLibraryMenu.LibraryMode = MusicLibraryMode.QuickPlay;
-                    MenuManager.Instance?.PushMenu(MenuManager.Menu.MusicLibrary);
-                });
-                AddRow("toggle_ready",
-                    $"YOUR STATUS: {(OnlineSessionManager.LocalReady ? "READY" : "NOT READY")}",
-                    "Let the Host know when you're ready to roll",
-                    OnlineSessionManager.LocalReady ? "READY" : "WAIT",
-                    OnlineSessionManager.LocalReady ? MaterialTokens.EmeraldBright : MaterialTokens.AmberSoft,
-                    () => OnlineSessionManager.ToggleLocalReady());
-                AddRow("open_shop", "GEAR SHOP (HOST ERA)", "Shop using your local wallet + Host Band Era & tour unlocks", "SHOP", MaterialTokens.Gold, () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.GearShop));
-                bool showRemoteHwGuest = YARG.Settings.SettingsManager.Settings.ShowRemoteHighways.Value;
-                AddRow("toggle_remote_hw_guest",
-                    $"SHOW REMOTE HIGHWAYS: {(showRemoteHwGuest ? "ON" : "OFF")}",
-                    showRemoteHwGuest ? "Render live scrolling highways & vocal pitch tracks for bandmates" : "Compact telemetry cards only (maximum local lane width)",
-                    showRemoteHwGuest ? "LIVE" : "CARDS",
-                    showRemoteHwGuest ? MaterialTokens.Cyan : MaterialTokens.TextMuted,
-                    () =>
-                    {
-                        YARG.Settings.SettingsManager.Settings.ShowRemoteHighways.Value = !showRemoteHwGuest;
-                        YARG.Settings.SettingsManager.SaveSettings();
-                        MarkDirty();
-                    });
-                bool liveTxGuest = YARG.Settings.SettingsManager.Settings.OnlineLiveAudioBroadcast.Value;
-                AddRow("toggle_live_tx_guest",
-                    $"BROADCAST LIVE AUDIO: {(liveTxGuest ? "ON (5MS)" : "OFF")}",
-                    liveTxGuest ? "Streaming Real Guitar / Vocal Mic with Performer-Lead stagger" : "Studio Stems Only (opt-in 5 ms UDP broadcast)",
-                    liveTxGuest ? "TX ON" : "OFF",
-                    liveTxGuest ? MaterialTokens.EmeraldBright : MaterialTokens.TextMuted,
-                    () =>
-                    {
-                        OnlineSessionManager.ToggleLiveAudioBroadcast();
-                        MarkDirty();
-                    });
-                var listenModeGuest = YARG.Settings.SettingsManager.Settings.OnlineLiveAudioListenDefault.Value;
-                AddRow("toggle_live_rx_guest",
-                    $"HEAR BAND LIVE AUDIO: {OnlineSessionManager.FormatLiveAudioListenMode(listenModeGuest)}",
-                    "1-click fallback to Studio Stems if ping/Wi-Fi degrades",
-                    OnlineSessionManager.FormatLiveAudioListenMode(listenModeGuest),
-                    listenModeGuest == YARG.Core.Networking.Protocol.LiveAudioListenMode.Off ? MaterialTokens.TextMuted : MaterialTokens.Cyan,
-                    () =>
-                    {
-                        OnlineSessionManager.CycleDefaultLiveAudioListenMode();
-                        MarkDirty();
-                    });
+                // STEP 1 OF 2: WAITING FOR FRIENDS (V3-08A)
+                _stepPill.Bind(new BadgePillProps($"Step 1 of 2 {dot} Invite Your Band", MaterialTokens.PrimaryContainer, MaterialTokens.OnPrimaryContainer));
+                _heroHeading.text = isOnline ? "Your Room Is Open" : "Open Your Band Room";
+                _heroCopy.text = "Copy your invite link and send it in Discord or Steam. As soon as your friends click or paste it, they appear right on stage.";
 
-                if (snap != null && snap.ActiveGigIsWager && snap.ActiveGigWagerBuyIn > 0)
+                string inviteSub = GetDisplayInviteString();
+                AddRow("copy_or_host", "copy",
+                    isOnline ? "Copy Invite Link" : "Open Room & Copy Invite Link",
+                    inviteSub,
+                    "Copy",
+                    MaterialTokens.Primary,
+                    CopyorHostAndCopyInvite);
+
+                if (OnlineSessionManager.DiscoveredLanLobbies.Count > 0 && !isOnline)
                 {
-                    bool optedIn = OnlineSessionManager.Client?.OptedIntoGuestWager ?? false;
-                    AddRow("wager_opt",
-                        optedIn ? "WAGER STAKES: MATCHED (100%)" : "WAGER STAKES: SESSION CUT (25%)",
-                        optedIn ? "Click to refund buy-in & ride risk-free" : $"Match ${snap.ActiveGigWagerBuyIn:N0} buy-in for full payout",
-                        optedIn ? "100%" : "25%",
-                        optedIn ? MaterialTokens.Gold : MaterialTokens.Emerald,
+                    var b = OnlineSessionManager.DiscoveredLanLobbies[0];
+                    AddRow("lan_quick", "wifi_tethering",
+                        "Join a Nearby LAN Room",
+                        $"{b.HostName}'s Room ({b.BandName}) {dot} {b.CurrentPeers} of {b.MaxPeers} seated",
+                        "1-Click Join",
+                        MaterialTokens.StageSage,
                         () =>
                         {
-                            OnlineSessionManager.TryToggleGuestWagerMatch(!optedIn, out string msg);
-                            if (!string.IsNullOrEmpty(msg)) ToastManager.ToastInformation(msg);
+                            _addressInput.text = $"{b.EndPointAddress}:{b.HostPort}";
+                            if (!b.RequiresPin) OnlineSessionManager.JoinSession(_addressInput.text, string.Empty);
+                            else
+                            {
+                                _joinModeTab = true;
+                                MarkDirty();
+                            }
+                        });
+                }
+                else if (!isOnline)
+                {
+                    AddRow("switch_join", "groups",
+                        "Join a Friend's Room",
+                        "Paste a fretshift:// invite link or connect over Tailscale / LAN",
+                        "Join",
+                        MaterialTokens.StageSage,
+                        () =>
+                        {
+                            _joinModeTab = true;
                             MarkDirty();
                         });
                 }
+                else
+                {
+                    AddRow("enter_qp_wait", "library_music",
+                        "Browse Songs While Waiting",
+                        $"{SongContainer.Count:N0} local tracks ready on stage",
+                        "Browse",
+                        MaterialTokens.Primary,
+                        () =>
+                        {
+                            MusicLibraryMenu.LibraryMode = MusicLibraryMode.QuickPlay;
+                            MenuManager.Instance?.PushMenu(MenuManager.Menu.MusicLibrary);
+                        });
+                }
 
-                AddRow("disconnect", "DISCONNECT", "Leave Online Band (local accounts.db stays clean)", "LEAVE", MaterialTokens.Crimson, () => OnlineSessionManager.LeaveSession());
+                AddRow("options", "tune", "Session Options", optionsSummary, "Blue", MaterialTokens.OnSurfaceVariant, OpenOptionsDrawer);
+
+                if (isOnline)
+                {
+                    AddRow("close_wait_room", "back", "Close Room", "Stop hosting UDP 27777 and return to offline play", "Close", MaterialTokens.ErrorWarmCrimson, () => OnlineSessionManager.LeaveSession());
+                }
             }
 
             _actionSpine.Bind(rows);
             _actionSpine.SetFocusedIndex(Mathf.Clamp(prevFocus, 0, Math.Max(0, rows.Count - 1)), notify: false, scrollToFocused: false);
         }
 
-        private void RefreshRightStage()
+        private void RebuildRightBandStage(bool isOnline, bool isHost, bool bandReadyState, string dot)
         {
-            var ep = OnlineSessionManager.LocalEndpoints;
-            string tsStr = !string.IsNullOrWhiteSpace(ep.TailscaleIPv4) ? ep.TailscaleIPv4! : "Not detected (Start Tailscale)";
-            string lanStr = !string.IsNullOrWhiteSpace(ep.LanIPv4) ? ep.LanIPv4! : "127.0.0.1";
-
-            _joinPanelRoot.SetActive(!OnlineSessionManager.IsOnline);
-
-            if (OnlineSessionManager.IsHost)
-            {
-                _statusHeadline.text = $"HOSTING ONLINE BAND · PIN {OnlineSessionManager.SessionPin}";
-                _statusSub.text = OnlineSessionManager.ConnectedPeerCount <= 1
-                    ? "Waiting for friends - Firewall Tip: allow UDP 27777 (Gameplay) & UDP 27778 (LAN Discovery) if prompts appear."
-                    : "Share your Tailscale or LAN invite below - friends connect on the exact same UDP port.";
-                _endpointsBoxText.text =
-                    $"<color=#00D3FF>TAILSCALE:</color> {tsStr}:{OnlineSessionManager.HostedPort}    " +
-                    $"<color=#22C55E>LAN:</color> {lanStr}:{OnlineSessionManager.HostedPort}\n" +
-                    $"<color=#FACC15>INVITE:</color> {OnlineSessionManager.BestInviteString}";
-            }
-            else if (OnlineSessionManager.IsClientConnected)
-            {
-                _statusHeadline.text = "CONNECTED AS GUEST BANDMATE";
-                _statusSub.text = "Host's Band Tour is replicated live in memory - your Cash, Unlocks & Achievements save strictly locally.";
-                _endpointsBoxText.text =
-                    $"<color=#00D3FF>PING:</color> {OnlineSessionManager.HostRttMs} ms    " +
-                    $"<color=#22C55E>CLOCK SYNC:</color> {(OnlineSessionManager.Client!.ClockSync.HasSync ? $"{OnlineSessionManager.Client.ClockSync.OffsetMs:+0.0;-0.0;0.0} ms" : "Syncing...")}\n" +
-                    $"<color=#FACC15>STATUS:</color> {OnlineSessionManager.LastStatusMessage}";
-            }
-            else
-            {
-                _statusHeadline.text = "READY FOR ONLINE CO-OP";
-                _statusSub.text = "Host your Band over Tailscale or LAN, or paste a friend's invite link across all 7 instruments including Real Guitar.";
-                _endpointsBoxText.text =
-                    $"<color=#00D3FF>YOUR TAILSCALE IP:</color> {tsStr}    " +
-                    $"<color=#22C55E>YOUR LAN IP:</color> {lanStr}\n" +
-                    $"<color=#94A3B8>HOST MACHINE:</color> {ep.HostName} · Default UDP Port {NetworkEndpointDetector.DEFAULT_ONLINE_PORT}";
-            }
-
             var snap = OnlineSessionManager.ActiveBandSnapshot;
-            if (snap != null)
+            var localBand = CouchSessionService.GetActiveBand();
+            string bandName = snap?.BandName ?? localBand?.BandName ?? "Midnight Static";
+            int era = snap?.CurrentEra ?? localBand?.CurrentEra ?? 1;
+            long fans = snap?.TotalFans ?? localBand?.TotalFans ?? 0;
+
+            _bandBannerName.text = bandReadyState ? bandName : $"Band Stage {dot} {bandName}";
+            _bandBannerSub.text = bandReadyState
+                ? $"Host Band Progress Shared {dot} Era {era} {dot} {fans:N0} Fans"
+                : $"Era {era} {dot} {fans:N0} Fans {dot} Waiting for friends to drop in";
+
+            var seats = BuildStageSeatsList(isOnline);
+            int filledCount = Math.Min(4, seats.Count);
+
+            if (bandReadyState)
             {
-                string activeTourTxt = !string.IsNullOrWhiteSpace(snap.ActiveTourName)
-                    ? $"  ·  TOUR: {snap.ActiveTourName}"
-                    : string.Empty;
-                _bandInfoTitle.text = $"{snap.BandName}  ·  ERA {snap.CurrentEra}{activeTourTxt}";
-                _bandInfoSub.text = $"{snap.TotalFans:N0} Fans  ·  Arena XP {snap.ArenaXp:N0}  ·  Session Pro XP {snap.SessionProXp:N0}  ·  {snap.PassedGigIds.Count} Gigs Cleared";
+                _bandSharedSongsVal.text = $"{SongContainer.Count:N0} Songs";
+                _bandSharedSongsSub.text = $"Synced across {filledCount} bandmates";
             }
             else
             {
-                var localBand = CouchSessionService.GetActiveBand();
-                _bandInfoTitle.text = localBand != null ? $"{localBand.BandName} (LOCAL BAND)" : "NO BAND SELECTED";
-                _bandInfoSub.text = localBand != null
-                    ? $"Era {localBand.CurrentEra} · {localBand.TotalFans:N0} Fans · Will replicate automatically when you Host"
-                    : "Select or create a Band in Band Select before hosting.";
+                _bandSharedSongsVal.text = $"{Math.Max(1, filledCount)} of 4 Seated";
+                _bandSharedSongsSub.text = isOnline ? "Room open on UDP 27777" : "Ready to host";
             }
 
-            // Populate connected peers (with live Library Sync %, Activity & Ready state) + seats roster
-            _rosterContainer.DestroyChildren();
-            var peers = OnlineSessionManager.GetAllPeerSummaries();
-            var seats = OnlineSessionManager.GetAllSeats();
+            _seatsGridHost.DestroyChildren();
 
-            if (OnlineSessionManager.IsOnline && peers.Count > 0)
+            string[] emptyIcons = { "person", "person", "mic", "sports_esports" };
+            string[] emptyHints =
             {
-                for (int pIdx = 0; pIdx < peers.Count; pIdx++)
+                "Press Start on a controller or open Profiles to take Seat 1.",
+                "Share your invite link in Discord or Steam for a friend to drop right in.",
+                "Works over Tailscale, Direct IP, or local network with zero setup.",
+                "Or press Start on a second guitar or controller on your couch.",
+            };
+
+            RectTransform? pairRow = null;
+            for (int slot = 0; slot < 4; slot++)
+            {
+                if (slot % 2 == 0)
                 {
-                    var peer = peers[pIdx];
-                    var peerSeats = seats.FindAll(s => s.OwnerPeerId == peer.PeerId);
-                    bool syncDone = peer.LibrarySyncPercent >= 100;
-                    string syncStr = syncDone
-                        ? $"{peer.LibrarySongCount:N0} songs"
-                        : $"Syncing library {peer.LibrarySyncPercent}%...";
-                    string seatSummary = peerSeats.Count > 0
-                        ? string.Join(", ", peerSeats.ConvertAll(s => $"{s.Instrument} ({s.Difficulty})"))
-                        : "NO INSTRUMENT SEATED - Press [START]";
-                    string actStr = FormatPeerActivity(peer.Activity);
-                    var (qLabel, _) = OnlineSessionManager.GetConnectionQuality(peer.RttMs);
-                    string rttStr = peer.IsHost ? "HOST" : $"{peer.RttMs} ms · {qLabel}";
-
-                    var row = MaterialLayout.CreatePanel(
-                        _rosterContainer,
-                        $"PeerRow_{peer.PeerId}",
-                        MaterialTokens.BgWell,
-                        radius: 10,
-                        borderColor: peerSeats.Count == 0
-                            ? MaterialTokens.WithAlpha(MaterialTokens.Amber, 0.55f)
-                            : (peer.IsHost ? MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.40f) : MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.35f)),
-                        borderThickness: 1);
-                    MaterialLayout.SetLayout(row, height: 52f, flexW: 1f, flexH: 0f);
-                    MaterialLayout.AddHLayout(row, spacing: 10f, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleLeft);
-
-                    var leftCol = MaterialLayout.CreateChild(row, "PeerInfo");
-                    MaterialLayout.SetLayout(leftCol, flexW: 1f, flexH: 0f);
-                    MaterialLayout.AddVLayout(leftCol, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
-
-                    string badge = !string.IsNullOrEmpty(peer.EquippedBadgeId) ? $" [{peer.EquippedBadgeId}]" : string.Empty;
-                    var nameTxt = MaterialLayout.CreateText(leftCol, $"{peer.DisplayName}{badge}  ·  {actStr}", 15f, MaterialTokens.TextBright, FontWeight.Bold);
-                    MaterialLayout.SetLayout(nameTxt, height: 20f, flexW: 1f, flexH: 0f);
-
-                    var subTxt = MaterialLayout.CreateText(leftCol, $"{seatSummary}  ·  {syncStr}", 12.5f, peerSeats.Count == 0 ? MaterialTokens.AmberSoft : MaterialTokens.Cyan, FontWeight.Medium);
-                    MaterialLayout.SetLayout(subTxt, height: 17f, flexW: 1f, flexH: 0f);
-
-                    string readyStr = !syncDone ? $"{peer.LibrarySyncPercent}%" : (peer.IsReady ? "READY" : "WAIT");
-                    Color readyCol = !syncDone ? MaterialTokens.Sky : (peer.IsReady ? MaterialTokens.EmeraldBright : MaterialTokens.AmberSoft);
-                    var rdyTxt = MaterialLayout.CreateText(row, $"{readyStr} · {rttStr}", 13f, readyCol, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-                    MaterialLayout.SetLayout(rdyTxt, height: 20f, flexW: 0f, flexH: 0f);
+                    pairRow = MaterialLayout.CreateChild(_seatsGridHost, $"SeatRow_{slot / 2}");
+                    MaterialLayout.SetLayout(pairRow, flexW: 1f, flexH: 1f, minH: 180f);
+                    MaterialLayout.AddHLayout(pairRow, spacing: 18f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
                 }
-                return;
-            }
 
-            if (seats.Count == 0)
-            {
-                var emptyTxt = MaterialLayout.CreateText(_rosterContainer, "No players seated yet - join with a guitar, drums, mic, or Real Guitar in the Overshell.", 14f, MaterialTokens.TextMuted, FontWeight.Medium);
-                MaterialLayout.SetLayout(emptyTxt, height: 28f, flexW: 1f, flexH: 0f);
-                return;
-            }
-
-            for (int i = 0; i < seats.Count; i++)
-            {
-                var seat = seats[i];
-                bool isHostSeat = seat.OwnerPeerId == YARG.Core.Networking.Transport.NetPeerId.Host.Value;
-                var row = MaterialLayout.CreatePanel(_rosterContainer, $"SeatRow_{i}", MaterialTokens.BgWell, radius: 10, borderColor: isHostSeat ? MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.35f) : MaterialTokens.Hairline, borderThickness: 1);
-                MaterialLayout.SetLayout(row, height: 42f, flexW: 1f, flexH: 0f);
-                MaterialLayout.AddHLayout(row, spacing: 10f, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleLeft);
-
-                string badge = !string.IsNullOrEmpty(seat.EquippedBadgeId) ? $" [{seat.EquippedBadgeId}]" : string.Empty;
-                var nameTxt = MaterialLayout.CreateText(row, $"{seat.DisplayName}{badge}", 15.5f, MaterialTokens.TextBright, FontWeight.Bold);
-                MaterialLayout.SetLayout(nameTxt, height: 22f, flexW: 1f, flexH: 0f);
-
-                var instTxt = MaterialLayout.CreateText(row, $"{seat.Instrument} · {seat.Difficulty}", 14f, MaterialTokens.Cyan, FontWeight.Medium, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-                MaterialLayout.SetLayout(instTxt, height: 20f, flexW: 0f, flexH: 0f);
-
-                string roleTag = isHostSeat ? "HOST" : "GUEST";
-                var tagTxt = MaterialLayout.CreateText(row, roleTag, 13f, isHostSeat ? MaterialTokens.Gold : MaterialTokens.EmeraldMint, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-                MaterialLayout.SetLayout(tagTxt, width: 64f, height: 20f, flexW: 0f, flexH: 0f);
+                if (slot < seats.Count)
+                {
+                    var s = seats[slot];
+                    MountFilledSeatCard(pairRow!, s);
+                }
+                else
+                {
+                    MountOpenSeatCard(pairRow!, slot + 1, emptyIcons[slot], emptyHints[slot]);
+                }
             }
         }
 
-        private static string FormatPeerActivity(YARG.Core.Networking.Protocol.OnlinePeerActivity activity) => activity switch
+        private readonly struct StageSeatViewModel
         {
-            YARG.Core.Networking.Protocol.OnlinePeerActivity.InMainMenu => "Main Menu",
-            YARG.Core.Networking.Protocol.OnlinePeerActivity.InLobby => "Online Lobby",
-            YARG.Core.Networking.Protocol.OnlinePeerActivity.InTourHub => "Tour Hub",
-            YARG.Core.Networking.Protocol.OnlinePeerActivity.InQuickplay => "Quickplay",
-            YARG.Core.Networking.Protocol.OnlinePeerActivity.InGearShop => "Gear Shop",
-            YARG.Core.Networking.Protocol.OnlinePeerActivity.InSettings => "Settings",
-            YARG.Core.Networking.Protocol.OnlinePeerActivity.InDifficultySelect => "Pre-Song Lobby",
-            YARG.Core.Networking.Protocol.OnlinePeerActivity.InGameplay => "In Song",
-            YARG.Core.Networking.Protocol.OnlinePeerActivity.InScoreScreen => "Score Screen",
-            _ => "Online",
-        };
+            public readonly string Name;
+            public readonly string RoleLine;
+            public readonly string TopPill;
+            public readonly bool IsHost;
+            public readonly bool IsReady;
+            public readonly string FootRight;
 
-        private void BindFooter()
+            public StageSeatViewModel(string name, string roleLine, string topPill, bool isHost, bool isReady, string footRight)
+            {
+                Name = name;
+                RoleLine = roleLine;
+                TopPill = topPill;
+                IsHost = isHost;
+                IsReady = isReady;
+                FootRight = footRight;
+            }
+        }
+
+        private List<StageSeatViewModel> BuildStageSeatsList(bool isOnline)
         {
+            string dot = MaterialTokens.MidDot();
+            var list = new List<StageSeatViewModel>(4);
+
+#if UNITY_EDITOR || YARG_DEV_BUILD
+            if (_qaPreviewState == 1)
+            {
+                var localP = PlayerContainer.Players.FirstOrDefault(p => !p.Profile.IsBot);
+                string hostName = localP?.Profile.Name ?? CouchSessionService.GetActiveAccount()?.DisplayName ?? "Host Player";
+                string hostRole = localP != null ? $"{localP.Profile.CurrentInstrument} {dot} {localP.Profile.CurrentDifficulty}" : $"Real Guitar 22 {dot} Expert";
+                list.Add(new StageSeatViewModel(hostName, hostRole, "Room Host", true, true, "Local Host"));
+                return list;
+            }
+            if (_qaPreviewState == 2)
+            {
+                var localP = PlayerContainer.Players.FirstOrDefault(p => !p.Profile.IsBot);
+                string hostName = localP?.Profile.Name ?? CouchSessionService.GetActiveAccount()?.DisplayName ?? "Host Player";
+                list.Add(new StageSeatViewModel(hostName, $"Real Guitar 22 {dot} Expert", $"Host {dot} 5ms Live USB", true, true, "Local"));
+                list.Add(new StageSeatViewModel("Session Lead", $"5-Fret Lead Guitar {dot} Expert", $"14 ms {dot} Tailscale", false, true, "Remote Highway On"));
+                list.Add(new StageSeatViewModel("Studio Vox", $"Vocals {dot} Hard", $"18 ms {dot} 5ms Live Mic", false, true, "Vocal Monitor On"));
+                list.Add(new StageSeatViewModel("Backbeat Kit", $"Pro Drums {dot} Expert", $"24 ms {dot} Direct", false, true, "Remote Highway On"));
+                return list;
+            }
+#endif
+
+            var allSeats = OnlineSessionManager.GetAllSeats();
+            var peers = OnlineSessionManager.GetAllPeerSummaries();
+
+            if (allSeats.Count > 0)
+            {
+                foreach (var seat in allSeats.Take(4))
+                {
+                    bool hostSeat = seat.OwnerPeerId == YARG.Core.Networking.Transport.NetPeerId.Host.Value;
+                    var peer = peers.FirstOrDefault(p => p.PeerId == seat.OwnerPeerId);
+                    string topTag = hostSeat
+                        ? "Room Host"
+                        : peer != null
+                            ? $"{peer.RttMs} ms"
+                            : "Online";
+                    string footRight = hostSeat
+                        ? "Local Host"
+                        : (YARG.Settings.SettingsManager.Settings.ShowRemoteHighways.Value ? "Remote Highway On" : "Telemetry Card");
+                    list.Add(new StageSeatViewModel(
+                        seat.DisplayName,
+                        $"{seat.Instrument} {dot} {seat.Difficulty}",
+                        topTag,
+                        hostSeat,
+                        seat.IsReady || !isOnline,
+                        footRight));
+                }
+                return list;
+            }
+
+            foreach (var p in PlayerContainer.Players.Where(pl => !pl.Profile.IsBot).Take(4))
+            {
+                bool first = list.Count == 0;
+                list.Add(new StageSeatViewModel(
+                    p.Profile.Name,
+                    $"{p.Profile.CurrentInstrument} {dot} {p.Profile.CurrentDifficulty}",
+                    first ? "Room Host" : "Couch Seat",
+                    first,
+                    true,
+                    "Local Stage"));
+            }
+
+            if (list.Count == 0)
+            {
+                var acc = CouchSessionService.GetActiveAccount();
+                if (acc != null)
+                {
+                    list.Add(new StageSeatViewModel(
+                        acc.DisplayName,
+                        $"Press Start to pick instrument",
+                        "Room Host",
+                        true,
+                        true,
+                        "Local Host"));
+                }
+            }
+
+            return list;
+        }
+
+        private static void MountFilledSeatCard(RectTransform rowParent, StageSeatViewModel seat)
+        {
+            var card = MaterialLayout.CreateSdfSurface(
+                rowParent,
+                $"Seat_{seat.Name}",
+                MaterialTokens.SurfaceContainer,
+                radius: 30f,
+                borderColor: seat.IsHost ? MaterialTokens.PrimarySubtleRing : null,
+                borderThickness: seat.IsHost ? 1.5f : 0f,
+                shadowSoftness: 20f,
+                shadowOffsetY: -8f,
+                shadowAlpha: 0.34f).rectTransform;
+            MaterialLayout.SetLayout(card, width: 100f, flexW: 1f, flexH: 1f);
+            MaterialLayout.AddVLayout(card, spacing: 6f, padding: new RectOffset(24, 24, 22, 20), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+            var top = MaterialLayout.CreateChild(card, "Top");
+            MaterialLayout.SetLayout(top, height: 54f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(top, spacing: 12f, align: TextAnchor.MiddleLeft);
+
+            var av = MaterialLayout.CreateSdfSurface(
+                top,
+                "Avatar",
+                seat.IsHost ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainerHigh,
+                radius: 18f).rectTransform;
+            MaterialLayout.SetLayout(av, width: 54f, height: 54f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(av, align: TextAnchor.MiddleCenter);
+            string init = !string.IsNullOrWhiteSpace(seat.Name) ? seat.Name.Trim()[..1].ToUpperInvariant() : "P";
+            var avTxt = MaterialLayout.CreateDisplayText(
+                av,
+                init,
+                24f,
+                seat.IsHost ? MaterialTokens.OnPrimaryContainer : MaterialTokens.OnSurface,
+                FontWeight.Heavy,
+                TextAlignmentOptions.Center,
+                allowOverflow: true);
+            MaterialLayout.SetLayout(avTxt, flexW: 1f, flexH: 1f);
+
+            MaterialLayout.CreateSpacer(top, flexW: true);
+
+            var tagPill = new BadgePill(13f, 14, 6, MaterialTokens.RadiusFullPill, FontWeight.Bold);
+            tagPill.Mount(top);
+            tagPill.Bind(new BadgePillProps(
+                seat.TopPill,
+                seat.IsHost ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainerHigh,
+                seat.IsHost ? MaterialTokens.OnPrimaryContainer : MaterialTokens.OnSurfaceVariant));
+
+            var nameTxt = MaterialLayout.CreateDisplayText(card, seat.Name, 28f, MaterialTokens.OnSurface, FontWeight.Heavy);
+            MaterialLayout.SetLayout(nameTxt, height: MaterialLayout.SafeLineHeight(28f), flexW: 1f, flexH: 0f);
+
+            var roleTxt = MaterialLayout.CreateText(card, seat.RoleLine, 15.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
+            MaterialLayout.SetLayout(roleTxt, height: 22f, flexW: 1f, flexH: 0f);
+
+            MaterialLayout.CreateSpacer(card, flexH: true);
+            MaterialLayout.CreateDivider(card, MaterialTokens.OutlineVariant, 1f);
+
+            var foot = MaterialLayout.CreateChild(card, "Foot");
+            MaterialLayout.SetLayout(foot, height: 24f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(foot, spacing: 8f, align: TextAnchor.MiddleLeft);
+
+            Color rdyCol = seat.IsReady ? MaterialTokens.StageSage : MaterialTokens.Primary;
+            MaterialLayout.CreateIcon(foot, seat.IsReady ? "check_circle" : "tune", 17f, rdyCol);
+            var rdyTxt = MaterialLayout.CreateText(foot, seat.IsReady ? "Ready on Stage" : "Syncing...", 14.5f, rdyCol, FontWeight.SemiBold);
+            MaterialLayout.SetLayout(rdyTxt, height: 20f, flexW: 1f, flexH: 0f);
+
+            var rightTxt = MaterialLayout.CreateText(foot, seat.FootRight, 14f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(rightTxt, height: 20f, flexW: 0f, flexH: 0f);
+        }
+
+        private static void MountOpenSeatCard(RectTransform rowParent, int seatNum, string iconName, string hintText)
+        {
+            var card = MaterialLayout.CreateSdfSurface(
+                rowParent,
+                $"OpenSeat_{seatNum}",
+                MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerLow, 0.56f),
+                radius: 30f,
+                borderColor: MaterialTokens.EmptySeatDashedBorder,
+                borderThickness: 1.5f).rectTransform;
+            MaterialLayout.SetLayout(card, width: 100f, flexW: 1f, flexH: 1f);
+            MaterialLayout.AddVLayout(card, spacing: 10f, padding: new RectOffset(26, 26, 22, 22), align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: false);
+
+            MaterialLayout.CreateSpacer(card, flexH: true);
+
+            var ring = MaterialLayout.CreateSdfPill(card, "EmptyRing", MaterialTokens.SurfaceContainer).rectTransform;
+            MaterialLayout.SetLayout(ring, width: 64f, height: 64f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(ring, align: TextAnchor.MiddleCenter);
+            MaterialLayout.CreateIcon(ring, iconName, 28f, MaterialTokens.OnSurfaceVariant);
+
+            var title = MaterialLayout.CreateDisplayText(card, $"Open Seat {seatNum}", 22f, MaterialTokens.WithAlpha(MaterialTokens.OnSurface, 0.88f), FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(title, height: 28f, flexW: 1f, flexH: 0f);
+
+            var hint = MaterialLayout.CreateText(card, hintText, 14.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Regular, TextAlignmentOptions.Center, wrap: true);
+            MaterialLayout.SetLayout(hint, flexW: 1f, flexH: 0f, minH: 38f);
+
+            MaterialLayout.CreateSpacer(card, flexH: true);
+        }
+
+        private string BuildCompactOptionsSummary(string dot)
+        {
+            bool showHw = YARG.Settings.SettingsManager.Settings.ShowRemoteHighways.Value;
+            bool liveTx = YARG.Settings.SettingsManager.Settings.OnlineLiveAudioBroadcast.Value;
+            string pauseRule = OnlineSessionManager.IsHost && OnlineSessionManager.Host != null && OnlineSessionManager.Host.AllowClientPause
+                ? "Shared Pause"
+                : "Host Pause";
+            return $"{(showHw ? "Remote Highways On" : "Compact Cards")} {dot} {(liveTx ? "5ms Live Audio On" : "Studio Stems")} {dot} {pauseRule}";
+        }
+
+        private void OpenOptionsDrawer()
+        {
+            _optionsDrawerOpen = true;
+            RebuildSessionOptionsRows();
+            _optionsModalBackdrop.transform.SetAsLastSibling();
+            _optionsModalBackdrop.SetActive(true);
+            BindFooter(OnlineSessionManager.IsOnline, OnlineSessionManager.IsHost, OnlineSessionManager.IsOnline && OnlineSessionManager.ConnectedPeerCount > 1);
+        }
+
+        private void CloseOptionsDrawer()
+        {
+            _optionsDrawerOpen = false;
+            _optionsModalBackdrop.SetActive(false);
+            MarkDirty();
+        }
+
+        private void RebuildSessionOptionsRows()
+        {
+            int prev = _optionsSpine.FocusedIndex;
+            var rows = new List<SpineRowProps>();
+            _optionsActions.Clear();
+
+            bool showRemoteHw = YARG.Settings.SettingsManager.Settings.ShowRemoteHighways.Value;
+            _optionsActions.Add(() =>
+            {
+                YARG.Settings.SettingsManager.Settings.ShowRemoteHighways.Value = !showRemoteHw;
+                YARG.Settings.SettingsManager.SaveSettings();
+                RebuildSessionOptionsRows();
+            });
+            rows.Add(new SpineRowProps
+            {
+                Id = "opt_hw",
+                Title = $"Show Remote Bandmate Highways: {(showRemoteHw ? "On" : "Off")}",
+                Subtitle = showRemoteHw ? "Render live scrolling highways & vocal pitch tracks for online friends" : "Show compact top-right telemetry cards only",
+                RightCueText = showRemoteHw ? "On" : "Cards",
+                RightCueColor = showRemoteHw ? MaterialTokens.StageSage : MaterialTokens.OnSurfaceVariant,
+            });
+
+            bool liveTx = YARG.Settings.SettingsManager.Settings.OnlineLiveAudioBroadcast.Value;
+            _optionsActions.Add(() =>
+            {
+                OnlineSessionManager.ToggleLiveAudioBroadcast();
+                RebuildSessionOptionsRows();
+            });
+            rows.Add(new SpineRowProps
+            {
+                Id = "opt_tx",
+                Title = $"Broadcast 5ms Live Audio (USB Guitar & Mic): {(liveTx ? "On" : "Off")}",
+                Subtitle = "Streams real-instrument & vocal mic audio with Performer-Lead stagger",
+                RightCueText = liveTx ? "5ms Live" : "Stems",
+                RightCueColor = liveTx ? MaterialTokens.Primary : MaterialTokens.OnSurfaceVariant,
+            });
+
+            var listenMode = YARG.Settings.SettingsManager.Settings.OnlineLiveAudioListenDefault.Value;
+            _optionsActions.Add(() =>
+            {
+                OnlineSessionManager.CycleDefaultLiveAudioListenMode();
+                RebuildSessionOptionsRows();
+            });
+            rows.Add(new SpineRowProps
+            {
+                Id = "opt_rx",
+                Title = $"Hear Band Live Audio: {OnlineSessionManager.FormatLiveAudioListenMode(listenMode)}",
+                Subtitle = "Instant fallback to Studio Stems if a peer's Wi-Fi jitter increases",
+                RightCueText = OnlineSessionManager.FormatLiveAudioListenMode(listenMode),
+                RightCueColor = MaterialTokens.Primary,
+            });
+
+            if (OnlineSessionManager.IsHost && OnlineSessionManager.Host != null)
+            {
+                var host = OnlineSessionManager.Host;
+                _optionsActions.Add(() =>
+                {
+                    host.AllowClientPause = !host.AllowClientPause;
+                    RebuildSessionOptionsRows();
+                });
+                rows.Add(new SpineRowProps
+                {
+                    Id = "opt_pause",
+                    Title = $"Allow Friends to Pause Band: {(host.AllowClientPause ? "On" : "Host Only")}",
+                    Subtitle = "Trusted bandmates can trigger global pause (15s cooldown)",
+                    RightCueText = host.AllowClientPause ? "Allowed" : "Host Only",
+                    RightCueColor = host.AllowClientPause ? MaterialTokens.StageSage : MaterialTokens.OnSurfaceVariant,
+                });
+            }
+
+            _optionsActions.Add(CloseOptionsDrawer);
+            rows.Add(new SpineRowProps
+            {
+                Id = "opt_done",
+                Title = "Done · Return to Band Room",
+                Subtitle = "Settings save automatically",
+                RightCueText = "Close",
+                RightCueColor = MaterialTokens.Primary,
+            });
+
+            _optionsSpine.Bind(rows);
+            _optionsSpine.SetFocusedIndex(Mathf.Clamp(prev, 0, rows.Count - 1), notify: false, scrollToFocused: false);
+        }
+
+        private void BindFooter(bool isOnline, bool isHost, bool bandReadyState)
+        {
+            if (_optionsDrawerOpen)
+            {
+                _shell.Footer.Bind(new FretFooterProps
+                {
+                    Hints = new[]
+                    {
+                        new FretHintItem(MaterialTokens.FretGreenFill, "Toggle Option", OnFretGreen, FretPromptKind.Green),
+                        new FretHintItem(MaterialTokens.FretRedFill, "Close Options", OnFretRed, FretPromptKind.Red),
+                        new FretHintItem(MaterialTokens.FretBlueFill, "Close Options", OnFretBlue, FretPromptKind.Blue),
+                    },
+                    RightCaption = "5ms Live Audio applies strictly to Real Guitar USB/ASIO & Vocal Mics",
+                });
+                return;
+            }
+
+            string greenLabel = bandReadyState
+                ? (isHost ? "Select Action" : "Select")
+                : (_joinModeTab && !isOnline ? "Join Room" : "Copy Invite Link");
+
             _shell.Footer.Bind(new FretFooterProps
             {
                 Hints = new[]
                 {
-                    new FretHintItem(MaterialTokens.Emerald, "SELECT", OnFretGreen),
-                    new FretHintItem(MaterialTokens.Gold, OnlineSessionManager.IsHost ? "COPY INVITE" : "PASTE JOIN", OnFretYellow),
-                    new FretHintItem(MaterialTokens.Crimson, "BACK", OnFretRed),
+                    new FretHintItem(MaterialTokens.FretGreenFill, greenLabel, OnFretGreen, FretPromptKind.Green),
+                    new FretHintItem(MaterialTokens.FretRedFill, "Main Menu", OnFretRed, FretPromptKind.Red),
+                    new FretHintItem(MaterialTokens.FretYellowFill, isHost || isOnline ? "Copy Invite Link" : "Paste Invite", OnFretYellow, FretPromptKind.Yellow),
+                    new FretHintItem(MaterialTokens.FretBlueFill, "Session Options", OnFretBlue, FretPromptKind.Blue),
+                    new FretHintItem(MaterialTokens.FretOrangeFill, "Host / Join", OnFretOrange, FretPromptKind.Orange),
                 },
-                RightCaption = "FRETSHIFT ONLINE CO-OP",
+                RightCaption = bandReadyState
+                    ? "Press Blue Fret anytime for Remote Highways, 5ms Live Audio & Pause Rules"
+                    : "Once a friend joins, Start Band Tour & Quickplay unlock automatically",
             });
         }
 
-        protected override void OnNavigateVertical(int delta) => _actionSpine.MoveFocus(delta);
-        protected override void OnFretGreen() => _actionSpine.ConfirmFocused();
-        protected override void OnFretRed() => MenuManager.Instance?.PopMenu();
+        protected override void OnNavigateVertical(int delta)
+        {
+            if (_optionsDrawerOpen)
+            {
+                _optionsSpine.MoveFocus(delta);
+                return;
+            }
+            _actionSpine.MoveFocus(delta);
+        }
+
+        protected override void OnFretGreen()
+        {
+            if (_optionsDrawerOpen)
+            {
+                _optionsSpine.ConfirmFocused();
+                return;
+            }
+            _actionSpine.ConfirmFocused();
+        }
+
+        protected override void OnFretRed()
+        {
+            if (_optionsDrawerOpen)
+            {
+                CloseOptionsDrawer();
+                return;
+            }
+            MenuManager.Instance?.PopMenu();
+        }
+
         protected override void OnFretYellow()
         {
+            if (_optionsDrawerOpen) return;
             if (OnlineSessionManager.IsHost) CopyBestInvite();
-            else if (!OnlineSessionManager.IsOnline) PasteAndJoinFromClipboard();
+            else if (!OnlineSessionManager.IsOnline && _joinModeTab) PasteAndJoinFromClipboard();
+            else CopyorHostAndCopyInvite();
+        }
+
+        protected override void OnFretBlue()
+        {
+            if (_optionsDrawerOpen) CloseOptionsDrawer();
+            else OpenOptionsDrawer();
+        }
+
+        protected override void OnFretOrange()
+        {
+            if (_optionsDrawerOpen || OnlineSessionManager.IsOnline) return;
+            _joinModeTab = !_joinModeTab;
+            MarkDirty();
         }
 
         private void OnSpineConfirmed(int index)
@@ -575,12 +1119,39 @@ namespace YARG.Online.UI
             }
         }
 
+        private string GetDisplayInviteString()
+        {
+            if (OnlineSessionManager.IsHost && !string.IsNullOrWhiteSpace(OnlineSessionManager.BestInviteString))
+            {
+                return OnlineSessionManager.BestInviteString;
+            }
+
+            var ep = OnlineSessionManager.LocalEndpoints;
+            string hostIp = !string.IsNullOrWhiteSpace(ep.TailscaleIPv4)
+                ? ep.TailscaleIPv4!
+                : !string.IsNullOrWhiteSpace(ep.LanIPv4)
+                    ? ep.LanIPv4!
+                    : "127.0.0.1";
+            return $"fretshift://join/{hostIp}:{NetworkEndpointDetector.DEFAULT_ONLINE_PORT}";
+        }
+
+        private void CopyorHostAndCopyInvite()
+        {
+            if (!OnlineSessionManager.IsOnline)
+            {
+                OnlineSessionManager.StartHosting();
+            }
+            CopyBestInvite();
+            MarkDirty();
+        }
+
         private void CopyBestInvite()
         {
-            string invite = OnlineSessionManager.BestInviteString;
-            if (string.IsNullOrEmpty(invite)) return;
+            string invite = !string.IsNullOrWhiteSpace(OnlineSessionManager.BestInviteString)
+                ? OnlineSessionManager.BestInviteString
+                : GetDisplayInviteString();
             GUIUtility.systemCopyBuffer = invite;
-            ToastManager.ToastSuccess($"Copied invite: {invite}");
+            ToastManager.ToastSuccess($"Copied invite link: {invite}");
         }
 
         private void PasteAndJoinFromClipboard()
@@ -613,17 +1184,23 @@ namespace YARG.Online.UI
 
         private static TMP_InputField CreateStyledInputField(RectTransform parent, string placeholder, float width = 0f, float flexW = 1f)
         {
-            var box = MaterialLayout.CreatePanel(parent, "InputBox", MaterialTokens.BgElevated, radius: 10, borderColor: MaterialTokens.Hairline, borderThickness: 1);
-            MaterialLayout.SetLayout(box, width: width > 0 ? width : (float?) null, height: 44f, flexW: flexW, flexH: 0f);
+            var box = MaterialLayout.CreateSdfSurface(
+                parent,
+                "InputBox",
+                MaterialTokens.SurfaceContainerHigh,
+                radius: 14f,
+                borderColor: MaterialTokens.OutlineVariant,
+                borderThickness: 1f).rectTransform;
+            MaterialLayout.SetLayout(box, width: width > 0 ? width : (float?) null, height: 48f, flexW: flexW, flexH: 0f);
 
             var textArea = MaterialLayout.CreateChild(box, "TextArea");
-            MaterialLayout.Stretch(textArea, 12f, 4f, 12f, 4f);
+            MaterialLayout.Stretch(textArea, 14f, 4f, 14f, 4f);
             textArea.gameObject.AddComponent<RectMask2D>();
 
-            var ph = MaterialLayout.CreateText(textArea, placeholder, 15f, MaterialTokens.TextMuted, FontWeight.Medium);
+            var ph = MaterialLayout.CreateText(textArea, placeholder, 15f, MaterialTokens.OnSurfaceMuted, FontWeight.Medium);
             MaterialLayout.Stretch(ph.rectTransform);
 
-            var txt = MaterialLayout.CreateText(textArea, string.Empty, 15.5f, MaterialTokens.TextBright, FontWeight.Bold);
+            var txt = MaterialLayout.CreateText(textArea, string.Empty, 15.5f, MaterialTokens.OnSurface, FontWeight.Bold);
             MaterialLayout.Stretch(txt.rectTransform);
 
             var field = box.gameObject.AddComponent<TMP_InputField>();
@@ -632,8 +1209,8 @@ namespace YARG.Online.UI
             field.placeholder = ph;
             field.fontAsset = txt.font;
             field.pointSize = 15.5f;
-            field.caretColor = MaterialTokens.Cyan;
-            field.selectionColor = MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.28f);
+            field.caretColor = MaterialTokens.Primary;
+            field.selectionColor = MaterialTokens.WithAlpha(MaterialTokens.Primary, 0.28f);
             return field;
         }
     }

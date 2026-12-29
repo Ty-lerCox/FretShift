@@ -21,24 +21,27 @@ namespace YARG.UI.Material10Ft
         public readonly FretButtonVariant Variant;
         public readonly Color? FretDotColor;
         public readonly Action? OnClick;
+        public readonly string? IconName;
 
         public FretActionButtonProps(
             string label,
             FretButtonVariant variant = FretButtonVariant.PrimaryCyan,
             Color? fretDotColor = null,
-            Action? onClick = null)
+            Action? onClick = null,
+            string? iconName = null)
         {
             Label = label;
             Variant = variant;
             FretDotColor = fretDotColor;
             OnClick = onClick;
+            IconName = iconName;
         }
     }
 
     /// <summary>
-    /// Reusable 10-Foot hero CTA or secondary action button with an optional inline colored fret capsule
-    /// (e.g., [●] ENTER BAND TOUR, [●] START GIG · 4 SONGS, [●] SWAP 2 SONGS).
-    /// Auto-sizes cleanly around its label with generous padding so text never overflows.
+    /// M3 Expressive 10-Foot hero CTA or secondary stadium pill button (<c>9999px</c> SDF radius).
+    /// Primary actions render with Studio Gold (<c>#F5BC4E -> #D99226</c>) gradient, dark espresso ink,
+    /// warm gold SDF drop glow, and crisp <c>Outfit</c> ExtraBold typography.
     /// </summary>
     public sealed class FretActionButton : UiComponent<FretActionButtonProps>
     {
@@ -48,17 +51,17 @@ namespace YARG.UI.Material10Ft
         private readonly bool _expandWidth;
         private readonly float? _minWidth;
 
-        private Image _bg = null!;
-        private Image _border = null!;
-        private RectTransform _fretDot = null!;
-        private Image _fretDotImg = null!;
+        private SdfRoundedImage _bg = null!;
+        private Image _iconImg = null!;
+        private RectTransform _fretHost = null!;
         private TextMeshProUGUI _label = null!;
         private Action? _currentClick;
+        private FretPromptKind? _lastPromptKind;
 
         public FretActionButton(
-            float height = 56f,
-            float fontSize = 25f,
-            int padX = 24,
+            float height = 60f,
+            float fontSize = 22f,
+            int padX = 28,
             bool expandWidth = false,
             float? minWidth = null)
         {
@@ -70,12 +73,11 @@ namespace YARG.UI.Material10Ft
         }
 
         protected override RectTransform CreateRoot(Transform parent) =>
-            MaterialLayout.CreatePanel(parent, "FretActionButton", MaterialTokens.Cyan, radius: 14, raycastTarget: true);
+            MaterialLayout.CreateSdfPill(parent, "FretActionButton", MaterialTokens.Primary, raycastTarget: true).rectTransform;
 
         protected override void OnMount(RectTransform root)
         {
-            _bg = root.GetComponent<Image>();
-            _border = MaterialLayout.AddBorderOverlay(root, radius: 14, thickness: 1, Color.clear, "BtnBorder");
+            _bg = root.GetComponent<SdfRoundedImage>();
 
             MaterialLayout.SetLayout(
                 root,
@@ -89,19 +91,28 @@ namespace YARG.UI.Material10Ft
                 padding: new RectOffset(_padX, _padX, 0, 0),
                 align: TextAnchor.MiddleCenter);
 
-            _fretDot = MaterialLayout.CreateFretDot(root, MaterialTokens.Emerald, width: 20f, height: 13f);
-            _fretDotImg = _fretDot.GetComponent<Image>();
+            var iconRt = MaterialLayout.CreateChild(root, "LeadIcon");
+            MaterialLayout.SetLayout(iconRt, width: 24f, height: 24f, flexW: 0f, flexH: 0f);
+            _iconImg = iconRt.gameObject.AddComponent<Image>();
+            _iconImg.preserveAspect = true;
+            _iconImg.raycastTarget = false;
+            iconRt.gameObject.SetActive(false);
 
-            _label = MaterialLayout.CreateText(
+            _fretHost = MaterialLayout.CreateChild(root, "FretBadgeHost");
+            MaterialLayout.SetLayout(_fretHost, width: 24f, height: 24f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_fretHost, align: TextAnchor.MiddleCenter);
+            _fretHost.gameObject.SetActive(false);
+
+            _label = MaterialLayout.CreateDisplayText(
                 root,
                 string.Empty,
                 _fontSize,
-                MaterialTokens.CyanDarkText,
+                MaterialTokens.OnPrimary,
                 FontWeight.Heavy,
                 TextAlignmentOptions.Center,
-                uppercase: true,
+                uppercase: false,
                 allowOverflow: true);
-            _label.characterSpacing = 2.4f;
+            _label.characterSpacing = 0.2f;
             MaterialLayout.SetLayout(_label, height: MaterialLayout.SafeLineHeight(_fontSize), flexW: 0f, flexH: 0f);
 
             MaterialLayout.MakeInteractive(root, () => _currentClick?.Invoke());
@@ -112,25 +123,82 @@ namespace YARG.UI.Material10Ft
             _currentClick = props.OnClick;
             _label.text = props.Label;
 
-            var (bgCol, txtCol, borderCol) = props.Variant switch
+            switch (props.Variant)
             {
-                FretButtonVariant.PrimaryCyan => (MaterialTokens.Cyan, MaterialTokens.CyanDarkText, Color.clear),
-                FretButtonVariant.SecondaryTonal => (MaterialTokens.BgElevated, MaterialTokens.TextPrimary, Color.clear),
-                FretButtonVariant.WarningAmber => (MaterialTokens.Amber, MaterialTokens.CyanDarkText, Color.clear),
-                FretButtonVariant.DangerCrimson => (MaterialTokens.WithAlpha(MaterialTokens.Crimson, 0.22f), MaterialTokens.CrimsonSoft, MaterialTokens.WithAlpha(MaterialTokens.Crimson, 0.50f)),
-                _ => (MaterialTokens.BgElevated, MaterialTokens.TextMuted, MaterialTokens.Hairline),
-            };
+                case FretButtonVariant.PrimaryCyan:
+                    _bg.SetGradient(MaterialTokens.Primary, MaterialTokens.PrimaryGradientEnd, horizontal: false);
+                    _bg.SetBorder(0f, Color.clear);
+                    _bg.SetElevationShadow(24f, -10f, 0.30f, goldGlow: true);
+                    _label.color = MaterialTokens.OnPrimary;
+                    break;
 
-            _bg.color = bgCol;
-            _label.color = txtCol;
-            _border.color = borderCol;
-            _border.gameObject.SetActive(borderCol.a > 0.01f);
+                case FretButtonVariant.SecondaryTonal:
+                    _bg.ClearGradient();
+                    _bg.color = MaterialTokens.SurfaceContainerHigh;
+                    _bg.SetBorder(0f, Color.clear);
+                    _bg.ClearShadow();
+                    _label.color = MaterialTokens.OnSurface;
+                    break;
 
-            bool hasDot = props.FretDotColor.HasValue;
-            _fretDot.gameObject.SetActive(hasDot);
-            if (hasDot)
+                case FretButtonVariant.WarningAmber:
+                    _bg.SetGradient(MaterialTokens.FretOrangeFill, MaterialTokens.PrimaryGradientEnd, horizontal: false);
+                    _bg.SetBorder(0f, Color.clear);
+                    _bg.SetElevationShadow(20f, -8f, 0.24f, goldGlow: true);
+                    _label.color = MaterialTokens.OnPrimary;
+                    break;
+
+                case FretButtonVariant.DangerCrimson:
+                    _bg.ClearGradient();
+                    _bg.color = MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.18f);
+                    _bg.SetBorder(1.5f, MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.45f));
+                    _bg.ClearShadow();
+                    _label.color = MaterialTokens.ErrorWarmCrimson;
+                    break;
+
+                default:
+                    _bg.ClearGradient();
+                    _bg.color = MaterialTokens.SurfaceContainer;
+                    _bg.SetBorder(0f, Color.clear);
+                    _bg.ClearShadow();
+                    _label.color = MaterialTokens.OnSurfaceMuted;
+                    break;
+            }
+
+            string? resolvedIcon = props.IconName;
+            if (string.IsNullOrWhiteSpace(resolvedIcon) && props.Variant == FretButtonVariant.PrimaryCyan && !props.FretDotColor.HasValue)
             {
-                _fretDotImg.color = props.FretDotColor!.Value;
+                resolvedIcon = "play_arrow";
+            }
+
+            Sprite? iconSprite = !string.IsNullOrWhiteSpace(resolvedIcon)
+                ? V3AssetCache.GetIconSprite(resolvedIcon)
+                : null;
+
+            if (iconSprite != null)
+            {
+                _iconImg.sprite = iconSprite;
+                _iconImg.color = _label.color;
+                _iconImg.gameObject.SetActive(true);
+                _fretHost.gameObject.SetActive(false);
+            }
+            else
+            {
+                _iconImg.gameObject.SetActive(false);
+                bool hasFret = props.FretDotColor.HasValue;
+                _fretHost.gameObject.SetActive(hasFret);
+                if (hasFret)
+                {
+                    var kind = MaterialTokens.ClassifyFretColor(props.FretDotColor!.Value);
+                    if (_lastPromptKind != kind)
+                    {
+                        _lastPromptKind = kind;
+                        for (int i = _fretHost.childCount - 1; i >= 0; i--)
+                        {
+                            UnityEngine.Object.Destroy(_fretHost.GetChild(i).gameObject);
+                        }
+                        MaterialLayout.CreateFretPromptBadge(_fretHost, kind, size: 24f);
+                    }
+                }
             }
         }
     }

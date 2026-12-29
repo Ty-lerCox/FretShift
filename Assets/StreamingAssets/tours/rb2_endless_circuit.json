@@ -1,7 +1,7 @@
 {
   "Version": 3,
   "Id": "rb2_tour",
-  "Name": "Rock Band 2 — Tour Challenge",
+  "Name": "Rock Band 2 · Tour Challenge",
   "Subtitle": "7-Gig Classic Tour culminating in The Impossible Metal Challenge",
   "Description": "Battle your way across Rock Band 2's greatest anthems and impossible-tier metal marathons.",
   "Category": "Featured",
@@ -21,7 +21,7 @@
     {
       "Id": "rb2_gig1_warmup_set",
       "CampaignId": "rb2_tour",
-      "CampaignName": "Rock Band 2 — Tour Challenge",
+      "CampaignName": "Rock Band 2 · Tour Challenge",
       "BandFormat": "Full Band",
       "VenueId": "rb2_boston_basement",
       "VenueName": "Boston Underground",
@@ -59,7 +59,7 @@
     {
       "Id": "rb2_gig2_apprentice_set",
       "CampaignId": "rb2_tour",
-      "CampaignName": "Rock Band 2 — Tour Challenge",
+      "CampaignName": "Rock Band 2 · Tour Challenge",
       "BandFormat": "Full Band",
       "VenueId": "rb2_austin_dive",
       "VenueName": "Austin Dive Club",
@@ -101,7 +101,7 @@
     {
       "Id": "rb2_gig3_club_tour",
       "CampaignId": "rb2_tour",
-      "CampaignName": "Rock Band 2 — Tour Challenge",
+      "CampaignName": "Rock Band 2 · Tour Challenge",
       "BandFormat": "Full Band",
       "VenueId": "rb2_sf_theater",
       "VenueName": "San Francisco Theater",
@@ -139,7 +139,7 @@
     {
       "Id": "rb2_gig4_anthem_headliner",
       "CampaignId": "rb2_tour",
-      "CampaignName": "Rock Band 2 — Tour Challenge",
+      "CampaignName": "Rock Band 2 · Tour Challenge",
       "BandFormat": "Full Band",
       "VenueId": "rb2_ny_ballroom",
       "VenueName": "New York Ballroom",
@@ -188,7 +188,7 @@
     {
       "Id": "rb2_gig5_festival_set",
       "CampaignId": "rb2_tour",
-      "CampaignName": "Rock Band 2 — Tour Challenge",
+      "CampaignName": "Rock Band 2 · Tour Challenge",
       "BandFormat": "Full Band",
       "VenueId": "rb2_london_stadium",
       "VenueName": "London Festival Mainstage",
@@ -236,7 +236,7 @@
     {
       "Id": "rb2_gig6_legend_showcase",
       "CampaignId": "rb2_tour",
-      "CampaignName": "Rock Band 2 — Tour Challenge",
+      "CampaignName": "Rock Band 2 · Tour Challenge",
       "BandFormat": "Full Band",
       "VenueId": "rb2_rio_arena",
       "VenueName": "Rio Amphitheater",
@@ -285,7 +285,7 @@
     {
       "Id": "rb2_gig7_impossible_encore",
       "CampaignId": "rb2_tour",
-      "CampaignName": "Rock Band 2 — Tour Challenge",
+      "CampaignName": "Rock Band 2 · Tour Challenge",
       "BandFormat": "Full Band",
       "VenueId": "rb2_stockholm_arena",
       "VenueName": "Stockholm Metal Dome",

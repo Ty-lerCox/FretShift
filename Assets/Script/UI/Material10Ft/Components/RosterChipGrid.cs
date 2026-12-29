@@ -23,13 +23,13 @@ namespace YARG.UI.Material10Ft
 
     public sealed class RosterChipGridProps
     {
-        public string HeaderLabel = "BAND ROSTER";
+        public string HeaderLabel = "Band Lineup · Split Personal & Shared Career";
         public IReadOnlyList<RosterChipItem> Members = Array.Empty<RosterChipItem>();
-        public string EmptyMessage = "Solo crew — seat extra players at Main Menu to grow your Band Roster.";
+        public string EmptyMessage = "Solo crew · Seat extra players at Main Menu to grow your Band Roster.";
     }
 
     /// <summary>
-    /// Reusable horizontal Band Roster member chip strip rendered in tonal dark wells (Screen 02b).
+    /// Reusable horizontal 4-member Band Lineup card grid (V3-02 Select Your Band).
     /// </summary>
     public sealed class RosterChipGrid : UiComponent<RosterChipGridProps>
     {
@@ -39,15 +39,15 @@ namespace YARG.UI.Material10Ft
         protected override void OnMount(RectTransform root)
         {
             MaterialLayout.SetLayout(root, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(root, spacing: 8f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(root, spacing: 10f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
-            _headerTxt = MaterialLayout.CreateText(root, "BAND ROSTER", MaterialTokens.TypeFloor, MaterialTokens.TextMuted, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            _headerTxt.characterSpacing = 1.6f;
+            _headerTxt = MaterialLayout.CreateText(root, "Band Lineup", MaterialTokens.TypeEyebrow, MaterialTokens.OnSurfaceVariant, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            _headerTxt.characterSpacing = 1.1f;
             MaterialLayout.SetLayout(_headerTxt, height: 18f, flexW: 1f, flexH: 0f);
 
             _rowHost = MaterialLayout.CreateChild(root, "ChipsRow");
-            MaterialLayout.SetLayout(_rowHost, height: 62f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(_rowHost, spacing: 10f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
+            MaterialLayout.SetLayout(_rowHost, height: 112f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(_rowHost, spacing: 14f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
         }
 
         protected override void OnBind(RosterChipGridProps props)
@@ -57,10 +57,10 @@ namespace YARG.UI.Material10Ft
 
             if (props.Members.Count == 0)
             {
-                var empty = MaterialLayout.CreatePanel(_rowHost, "EmptyRoster", MaterialTokens.BgWell, radius: 11);
+                var empty = MaterialLayout.CreateSdfSurface(_rowHost, "EmptyRoster", MaterialTokens.SurfaceContainer, radius: 22f).rectTransform;
                 MaterialLayout.SetLayout(empty, flexW: 1f, flexH: 1f);
-                MaterialLayout.AddHLayout(empty, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleLeft);
-                var txt = MaterialLayout.CreateText(empty, props.EmptyMessage, 14f, MaterialTokens.TextSecondary, FontWeight.Medium);
+                MaterialLayout.AddHLayout(empty, padding: new RectOffset(20, 20, 0, 0), align: TextAnchor.MiddleLeft);
+                var txt = MaterialLayout.CreateText(empty, props.EmptyMessage, 15f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
                 MaterialLayout.SetLayout(txt, height: 22f, flexW: 1f, flexH: 0f);
                 return;
             }
@@ -69,15 +69,39 @@ namespace YARG.UI.Material10Ft
             for (int i = 0; i < count; i++)
             {
                 var m = props.Members[i];
-                var chip = MaterialLayout.CreatePanel(_rowHost, $"Member_{i}", MaterialTokens.BgWell, radius: 11);
-                MaterialLayout.SetLayout(chip, flexW: 1f, flexH: 1f);
-                MaterialLayout.AddVLayout(chip, spacing: 2f, padding: new RectOffset(14, 14, 10, 10), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+                bool isLeader = i == 0;
+                var chip = MaterialLayout.CreateSdfSurface(_rowHost, $"Member_{i}", MaterialTokens.SurfaceContainer, radius: 22f).rectTransform;
+                MaterialLayout.SetLayout(chip, width: 100f, flexW: 1f, flexH: 1f);
+                MaterialLayout.AddHLayout(chip, spacing: 16f, padding: new RectOffset(20, 20, 14, 14), align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: false);
 
-                var name = MaterialLayout.CreateText(chip, m.DisplayName, 16f, MaterialTokens.TextPrimary, FontWeight.Heavy);
-                MaterialLayout.SetLayout(name, height: 22f, flexW: 1f, flexH: 0f);
+                var av = MaterialLayout.CreateSdfPill(
+                    chip,
+                    "Avatar",
+                    isLeader ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainerHigh).rectTransform;
+                MaterialLayout.SetLayout(av, width: 48f, height: 48f, flexW: 0f, flexH: 0f);
+                MaterialLayout.AddHLayout(av, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
+                string initial = !string.IsNullOrWhiteSpace(m.DisplayName)
+                    ? m.DisplayName.Trim()[..1].ToUpperInvariant()
+                    : "P";
+                var avTxt = MaterialLayout.CreateDisplayText(
+                    av,
+                    initial,
+                    20f,
+                    isLeader ? MaterialTokens.OnPrimaryContainer : MaterialTokens.Primary,
+                    FontWeight.Heavy,
+                    TextAlignmentOptions.Center,
+                    allowOverflow: true);
+                MaterialLayout.SetLayout(avTxt, flexW: 1f, flexH: 1f);
 
-                var sub = MaterialLayout.CreateText(chip, m.RoleOrBadgeText, 13f, m.AccentColor, FontWeight.SemiBold);
-                MaterialLayout.SetLayout(sub, height: 18f, flexW: 1f, flexH: 0f);
+                var textCol = MaterialLayout.CreateChild(chip, "MemberTextCol");
+                MaterialLayout.SetLayout(textCol, flexW: 1f, flexH: 0f, minW: 0f);
+                MaterialLayout.AddVLayout(textCol, spacing: 3f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+
+                var name = MaterialLayout.CreateText(textCol, m.DisplayName, 17f, MaterialTokens.OnSurface, FontWeight.Bold);
+                MaterialLayout.SetLayout(name, height: 24f, flexW: 1f, flexH: 0f);
+
+                var sub = MaterialLayout.CreateText(textCol, m.RoleOrBadgeText, 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
+                MaterialLayout.SetLayout(sub, height: 19f, flexW: 1f, flexH: 0f);
             }
         }
     }

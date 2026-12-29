@@ -14,9 +14,8 @@ using YARG.Settings.Preview;
 namespace YARG.UI.Material10Ft.Settings
 {
     /// <summary>
-    /// Zero-destroy right-stage Preview Card for Settings 11D (Live 3D Track Preview),
-    /// 11E (Engine Hit Window / Preset Info), and 11F (Active DMX Channel Map).
-    /// Lazily loads the TrackPreview Addressable once and toggles world container active state in &lt;0.5ms.
+    /// Zero-destroy right-stage M3 Expressive Preview Card for Settings V3-11D (Live 3D Track Preview),
+    /// V3-11E (Engine Hit Window / Preset Info), and V3-11F (Active DMX Channel Map).
     /// </summary>
     public sealed class Settings10FtPreviewHost
     {
@@ -57,27 +56,28 @@ namespace YARG.UI.Material10Ft.Settings
 
         public Settings10FtPreviewHost(Transform parent)
         {
-            _root = MaterialLayout.CreatePanel(parent, "SettingsPreviewCard", MaterialTokens.Hex("#070B14", 0.90f), radius: 16);
-            MaterialLayout.SetLayout(_root, width: 326f, flexW: 0f, flexH: 1f);
-            MaterialLayout.AddVLayout(_root, spacing: 10f, padding: new RectOffset(16, 16, 14, 14), expandWidth: true, expandHeight: false);
+            _root = MaterialLayout.CreateSdfSurface(parent, "SettingsPreviewCard", MaterialTokens.SurfaceContainer, radius: 26f).rectTransform;
+            MaterialLayout.SetLayout(_root, width: 364f, flexW: 0f, flexH: 1f);
+            MaterialLayout.AddVLayout(_root, spacing: 12f, padding: new RectOffset(20, 20, 18, 18), expandWidth: true, expandHeight: false);
 
             var headRow = MaterialLayout.CreateChild(_root, "PreviewHead");
-            MaterialLayout.SetLayout(headRow, height: 20f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(headRow, height: 22f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(headRow, spacing: 8f, align: TextAnchor.MiddleLeft);
 
-            _headLeftTxt = MaterialLayout.CreateText(headRow, "LIVE TRACK PREVIEW", 12.5f, MaterialTokens.Cyan, FontWeight.Heavy, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_headLeftTxt, height: 18f, flexW: 1f, flexH: 0f);
+            _headLeftTxt = MaterialLayout.CreateText(headRow, "Live Track Preview", 13.5f, MaterialTokens.Primary, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            _headLeftTxt.characterSpacing = 0.8f;
+            MaterialLayout.SetLayout(_headLeftTxt, height: 20f, flexW: 1f, flexH: 0f);
 
-            _headRightTxt = MaterialLayout.CreateText(headRow, "LIVE", 12.5f, MaterialTokens.EmeraldBright, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_headRightTxt, height: 18f, flexW: 0f, flexH: 0f);
+            _headRightTxt = MaterialLayout.CreateText(headRow, "Live", 13f, MaterialTokens.StageSage, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_headRightTxt, height: 20f, flexW: 0f, flexH: 0f);
 
             // --- Mode 1: Track Preview ---
             _trackWrap = MaterialLayout.CreateChild(_root, "TrackPreviewMode");
             MaterialLayout.SetLayout(_trackWrap, flexW: 1f, flexH: 1f);
             MaterialLayout.AddVLayout(_trackWrap, spacing: 10f, expandWidth: true, expandHeight: false);
 
-            var hwBox = MaterialLayout.CreatePanel(_trackWrap, "HighwayBox", MaterialTokens.Hex("#0B1325"), radius: 12, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.28f), borderThickness: 1);
-            MaterialLayout.SetLayout(hwBox, flexW: 1f, flexH: 1f, minH: 220f);
+            var hwBox = MaterialLayout.CreateSdfSurface(_trackWrap, "HighwayBox", MaterialTokens.SurfaceContainerLowest, radius: 18f, borderColor: MaterialTokens.OutlineVariant, borderThickness: 1f).rectTransform;
+            MaterialLayout.SetLayout(hwBox, flexW: 1f, flexH: 1f, minH: 230f);
             hwBox.gameObject.AddComponent<RectMask2D>();
 
             var rawRt = MaterialLayout.CreateChild(hwBox, "TrackRawImage");
@@ -88,13 +88,13 @@ namespace YARG.UI.Material10Ft.Settings
             rawRt.gameObject.AddComponent<PreviewTextureFitter>();
 
             var statRow1 = MaterialLayout.CreateChild(_trackWrap, "StatRow1");
-            MaterialLayout.SetLayout(statRow1, height: 34f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(statRow1, height: 38f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(statRow1, spacing: 8f, expandWidth: true, expandHeight: true);
             _statBloom = CreateStatCell(statRow1, "Bloom");
-            _statWindow = CreateStatCell(statRow1, "Window");
+            _statWindow = CreateStatCell(statRow1, "Hit Window");
 
             var statRow2 = MaterialLayout.CreateChild(_trackWrap, "StatRow2");
-            MaterialLayout.SetLayout(statRow2, height: 34f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(statRow2, height: 38f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(statRow2, spacing: 8f, expandWidth: true, expandHeight: true);
             _statTrackFx = CreateStatCell(statRow2, "Track FX");
             _statLyrics = CreateStatCell(statRow2, "Lyrics");
@@ -102,34 +102,34 @@ namespace YARG.UI.Material10Ft.Settings
             // --- Mode 2: Preset / Hit Window Info ---
             _presetWrap = MaterialLayout.CreateChild(_root, "PresetInfoMode");
             MaterialLayout.SetLayout(_presetWrap, flexW: 1f, flexH: 1f);
-            MaterialLayout.AddVLayout(_presetWrap, spacing: 10f, expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(_presetWrap, spacing: 12f, expandWidth: true, expandHeight: false);
 
-            var hwCard = MaterialLayout.CreatePanel(_presetWrap, "HitWindowViz", MaterialTokens.BgTonal, radius: 12);
-            MaterialLayout.SetLayout(hwCard, height: 84f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(hwCard, spacing: 8f, padding: new RectOffset(12, 12, 12, 10), expandWidth: true, expandHeight: false);
+            var hwCard = MaterialLayout.CreateSdfSurface(_presetWrap, "HitWindowViz", MaterialTokens.SurfaceContainerHigh, radius: 18f).rectTransform;
+            MaterialLayout.SetLayout(hwCard, height: 92f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(hwCard, spacing: 8f, padding: new RectOffset(14, 14, 14, 12), expandWidth: true, expandHeight: false);
 
-            var hwTrack = MaterialLayout.CreatePanel(hwCard, "HwTrack", new Color(1f, 1f, 1f, 0.06f), radius: 8);
-            MaterialLayout.SetLayout(hwTrack, height: 28f, flexW: 1f, flexH: 0f);
+            var hwTrack = MaterialLayout.CreateSdfPill(hwCard, "HwTrack", MaterialTokens.SurfaceContainerLowest).rectTransform;
+            MaterialLayout.SetLayout(hwTrack, height: 30f, flexW: 1f, flexH: 0f);
 
-            _hwZoneRt = MaterialLayout.CreatePanel(hwTrack, "HwZone", MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.30f), radius: 6, borderColor: MaterialTokens.EmeraldBright, borderThickness: 1);
+            _hwZoneRt = MaterialLayout.CreateSdfSurface(hwTrack, "HwZone", MaterialTokens.TertiaryContainer, radius: 10f, borderColor: MaterialTokens.StageSage, borderThickness: 1.5f).rectTransform;
             _hwZoneRt.anchorMin = new Vector2(0.18f, 0f);
             _hwZoneRt.anchorMax = new Vector2(0.82f, 1f);
             _hwZoneRt.offsetMin = Vector2.zero;
             _hwZoneRt.offsetMax = Vector2.zero;
 
-            var hwCenter = MaterialLayout.CreatePanel(hwTrack, "HwCenter", MaterialTokens.Cyan, radius: 0);
+            var hwCenter = MaterialLayout.CreateSdfPill(hwTrack, "HwCenter", MaterialTokens.Primary).rectTransform;
             hwCenter.anchorMin = new Vector2(0.5f, 0f);
             hwCenter.anchorMax = new Vector2(0.5f, 1f);
-            hwCenter.sizeDelta = new Vector2(3f, 0f);
+            hwCenter.sizeDelta = new Vector2(4f, 0f);
 
             var hwLblRow = MaterialLayout.CreateChild(hwCard, "HwLabels");
             MaterialLayout.SetLayout(hwLblRow, height: 18f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(hwLblRow, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
-            _hwEarlyTxt = MaterialLayout.CreateText(hwLblRow, "Early -70 ms", 12f, MaterialTokens.TextSecondary, FontWeight.SemiBold, TextAlignmentOptions.MidlineLeft, allowOverflow: true);
-            var hwZero = MaterialLayout.CreateText(hwLblRow, "0 ms", 12f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            _hwLateTxt = MaterialLayout.CreateText(hwLblRow, "Late +70 ms", 12f, MaterialTokens.TextSecondary, FontWeight.SemiBold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            _hwEarlyTxt = MaterialLayout.CreateText(hwLblRow, "Early -70 ms", 12.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold, TextAlignmentOptions.MidlineLeft, allowOverflow: true);
+            var hwZero = MaterialLayout.CreateText(hwLblRow, "0 ms", 12.5f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            _hwLateTxt = MaterialLayout.CreateText(hwLblRow, "Late +70 ms", 12.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
             MaterialLayout.SetLayout(_hwEarlyTxt, flexW: 1f, flexH: 1f);
-            MaterialLayout.SetLayout(hwZero, width: 42f, flexW: 0f, flexH: 1f);
+            MaterialLayout.SetLayout(hwZero, width: 44f, flexW: 0f, flexH: 1f);
             MaterialLayout.SetLayout(_hwLateTxt, flexW: 1f, flexH: 1f);
 
             _presetFamilyVal = CreateInfoRow(_presetWrap, "Preset Family");
@@ -138,15 +138,15 @@ namespace YARG.UI.Material10Ft.Settings
 
             MaterialLayout.CreateSpacer(_presetWrap, flexH: true);
 
-            _readOnlyNotice = MaterialLayout.CreatePanel(_presetWrap, "ReadOnlyNotice", MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.12f), radius: 11, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.25f), borderThickness: 1);
-            MaterialLayout.SetLayout(_readOnlyNotice, height: 74f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(_readOnlyNotice, padding: new RectOffset(12, 12, 10, 10), expandWidth: true, expandHeight: true);
+            _readOnlyNotice = MaterialLayout.CreateSdfSurface(_presetWrap, "ReadOnlyNotice", MaterialTokens.PrimaryContainer, radius: 18f).rectTransform;
+            MaterialLayout.SetLayout(_readOnlyNotice, height: 84f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(_readOnlyNotice, padding: new RectOffset(16, 16, 12, 12), expandWidth: true, expandHeight: true);
             var roTxt = MaterialLayout.CreateText(
                 _readOnlyNotice,
-                "<b>Built-in Defaults</b> are read-only for ranked Tour integrity. Click <b>Copy</b> above to fork an editable custom preset.",
-                13f,
-                MaterialTokens.GoldSoft,
-                FontWeight.Regular,
+                "<b>Built-in Defaults</b> are read-only for ranked Tour integrity. Click <b>+ Copy</b> above to fork an editable custom preset.",
+                13.5f,
+                MaterialTokens.OnPrimaryContainer,
+                FontWeight.Medium,
                 TextAlignmentOptions.TopLeft,
                 wrap: true);
             MaterialLayout.SetLayout(roTxt, flexW: 1f, flexH: 1f);
@@ -158,20 +158,20 @@ namespace YARG.UI.Material10Ft.Settings
 
             var dmxDefs = new (string Label, Color Dot)[]
             {
-                ("Dimmer", MaterialTokens.TextPrimary),
-                ("Red", MaterialTokens.Crimson),
-                ("Green", MaterialTokens.Emerald),
-                ("Blue", MaterialTokens.Blue),
-                ("Yellow", MaterialTokens.Gold),
-                ("Fog", MaterialTokens.TextMuted),
-                ("Strobe", MaterialTokens.Cyan),
-                ("Cue / Beat", MaterialTokens.Amber),
+                ("Dimmer", MaterialTokens.OnSurface),
+                ("Red", MaterialTokens.FretRedFill),
+                ("Green", MaterialTokens.FretGreenFill),
+                ("Blue", MaterialTokens.FretBlueFill),
+                ("Yellow", MaterialTokens.FretYellowFill),
+                ("Fog", MaterialTokens.OnSurfaceMuted),
+                ("Strobe", MaterialTokens.Primary),
+                ("Cue / Beat", MaterialTokens.FretOrangeFill),
             };
 
             for (int row = 0; row < 4; row++)
             {
                 var pair = MaterialLayout.CreateChild(_dmxWrap, $"DmxPair_{row}");
-                MaterialLayout.SetLayout(pair, height: 42f, flexW: 1f, flexH: 0f);
+                MaterialLayout.SetLayout(pair, height: 44f, flexW: 1f, flexH: 0f);
                 MaterialLayout.AddHLayout(pair, spacing: 8f, expandWidth: true, expandHeight: true);
                 for (int col = 0; col < 2; col++)
                 {
@@ -182,15 +182,15 @@ namespace YARG.UI.Material10Ft.Settings
 
             MaterialLayout.CreateSpacer(_dmxWrap, flexH: true);
 
-            var dmxNoteCard = MaterialLayout.CreatePanel(_dmxWrap, "DmxNote", MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.10f), radius: 11);
-            MaterialLayout.SetLayout(dmxNoteCard, height: 84f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(dmxNoteCard, padding: new RectOffset(12, 12, 10, 10), expandWidth: true, expandHeight: true);
+            var dmxNoteCard = MaterialLayout.CreateSdfSurface(_dmxWrap, "DmxNote", MaterialTokens.SurfaceContainerHigh, radius: 18f).rectTransform;
+            MaterialLayout.SetLayout(dmxNoteCard, height: 92f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(dmxNoteCard, padding: new RectOffset(14, 14, 12, 12), expandWidth: true, expandHeight: true);
             _dmxNoteTxt = MaterialLayout.CreateText(
                 dmxNoteCard,
-                "<b>sACN (E1.31):</b> Switch sub-tabs above to configure per-fixture 8-channel arrays (1–512) and instrument trigger channels.",
-                13f,
-                MaterialTokens.TextSecondary,
-                FontWeight.Regular,
+                "<b>sACN (E1.31):</b> Switch sub-tabs above to configure per-fixture 8-channel arrays (1 to 512) and instrument trigger channels.",
+                13.5f,
+                MaterialTokens.OnSurfaceVariant,
+                FontWeight.Medium,
                 TextAlignmentOptions.TopLeft,
                 wrap: true);
             MaterialLayout.SetLayout(_dmxNoteTxt, flexW: 1f, flexH: 1f);
@@ -200,36 +200,36 @@ namespace YARG.UI.Material10Ft.Settings
 
         private static TextMeshProUGUI CreateStatCell(Transform parent, string label)
         {
-            var box = MaterialLayout.CreatePanel(parent, $"Stat_{label}", MaterialTokens.BgTonal, radius: 9);
-            MaterialLayout.AddHLayout(box, spacing: 6f, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleLeft);
-            var l = MaterialLayout.CreateText(box, label, 12.5f, MaterialTokens.TextSecondary, FontWeight.SemiBold, allowOverflow: true);
-            MaterialLayout.SetLayout(l, height: 18f, flexW: 1f, flexH: 0f);
-            var v = MaterialLayout.CreateText(box, "ON", 12.5f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-            MaterialLayout.SetLayout(v, height: 18f, flexW: 0f, flexH: 0f);
+            var box = MaterialLayout.CreateSdfSurface(parent, $"Stat_{label}", MaterialTokens.SurfaceContainerHigh, radius: 14f).rectTransform;
+            MaterialLayout.AddHLayout(box, spacing: 6f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
+            var l = MaterialLayout.CreateText(box, label, 13f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, allowOverflow: true);
+            MaterialLayout.SetLayout(l, height: 20f, flexW: 1f, flexH: 0f);
+            var v = MaterialLayout.CreateText(box, "On", 13f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(v, height: 20f, flexW: 0f, flexH: 0f);
             return v;
         }
 
         private static TextMeshProUGUI CreateInfoRow(Transform parent, string label)
         {
-            var box = MaterialLayout.CreatePanel(parent, $"Info_{label}", MaterialTokens.BgTonal, radius: 9);
-            MaterialLayout.SetLayout(box, height: 36f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(box, spacing: 8f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
-            var l = MaterialLayout.CreateText(box, label, 13f, MaterialTokens.TextSecondary, FontWeight.SemiBold, allowOverflow: true);
+            var box = MaterialLayout.CreateSdfSurface(parent, $"Info_{label}", MaterialTokens.SurfaceContainerHigh, radius: 14f).rectTransform;
+            MaterialLayout.SetLayout(box, height: 40f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(box, spacing: 8f, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleLeft);
+            var l = MaterialLayout.CreateText(box, label, 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, allowOverflow: true);
             MaterialLayout.SetLayout(l, height: 20f, flexW: 1f, flexH: 0f);
-            var v = MaterialLayout.CreateText(box, "—", 13f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: false);
-            MaterialLayout.SetLayout(v, minW: 100f, height: 20f, flexW: 0f, flexH: 0f);
+            var v = MaterialLayout.CreateText(box, "-", 13.5f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: false);
+            MaterialLayout.SetLayout(v, minW: 110f, height: 20f, flexW: 0f, flexH: 0f);
             return v;
         }
 
         private static TextMeshProUGUI CreateDmxCell(Transform parent, string label, Color dotColor)
         {
-            var box = MaterialLayout.CreatePanel(parent, $"Dmx_{label}", MaterialTokens.BgTonal, radius: 10);
-            MaterialLayout.AddHLayout(box, spacing: 6f, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleLeft);
+            var box = MaterialLayout.CreateSdfSurface(parent, $"Dmx_{label}", MaterialTokens.SurfaceContainerHigh, radius: 14f).rectTransform;
+            MaterialLayout.AddHLayout(box, spacing: 7f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
             MaterialLayout.CreateStatusDot(box, dotColor, size: 9f);
-            var l = MaterialLayout.CreateText(box, label, 13f, MaterialTokens.TextSecondary, FontWeight.SemiBold, allowOverflow: true);
-            MaterialLayout.SetLayout(l, height: 18f, flexW: 1f, flexH: 0f);
-            var v = MaterialLayout.CreateText(box, "Ch 1", 13f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-            MaterialLayout.SetLayout(v, height: 18f, flexW: 0f, flexH: 0f);
+            var l = MaterialLayout.CreateText(box, label, 13f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, allowOverflow: true);
+            MaterialLayout.SetLayout(l, height: 20f, flexW: 1f, flexH: 0f);
+            var v = MaterialLayout.CreateText(box, "Ch 1", 13.5f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(v, height: 20f, flexW: 0f, flexH: 0f);
             return v;
         }
 
@@ -248,8 +248,8 @@ namespace YARG.UI.Material10Ft.Settings
 
             if (mode == SettingsPreviewMode.TrackPreview)
             {
-                _headLeftTxt.text = "LIVE TRACK PREVIEW";
-                _headRightTxt.text = SettingsManager.Settings.VSync.Value ? "VSYNC ON" : $"{SettingsManager.Settings.FpsCap.Value} FPS";
+                _headLeftTxt.text = "Live Track Preview";
+                _headRightTxt.text = SettingsManager.Settings.VSync.Value ? "VSync On" : $"{SettingsManager.Settings.FpsCap.Value} FPS";
                 ActivateTrackWorld(trackGameMode, forceHitWindow, forceGroove, forceStarPower);
                 RefreshTrackStats();
             }
@@ -258,13 +258,13 @@ namespace YARG.UI.Material10Ft.Settings
                 DeactivateTrackWorld();
                 if (mode == SettingsPreviewMode.PresetInfo)
                 {
-                    _headLeftTxt.text = "PRESET OVERVIEW";
-                    _headRightTxt.text = "HOT-RELOAD";
+                    _headLeftTxt.text = "Preset Overview";
+                    _headRightTxt.text = "Hot-Reload";
                 }
                 else if (mode == SettingsPreviewMode.DmxChannelMap)
                 {
-                    _headLeftTxt.text = "ACTIVE DMX CHANNEL MAP";
-                    _headRightTxt.text = SettingsManager.Settings.DMXEnabled.Value ? "sACN ON" : "sACN OFF";
+                    _headLeftTxt.text = "Active DMX Channel Map";
+                    _headRightTxt.text = SettingsManager.Settings.DMXEnabled.Value ? "sACN On" : "sACN Off";
                     RefreshDmxMap();
                 }
             }
@@ -281,7 +281,7 @@ namespace YARG.UI.Material10Ft.Settings
                     RefreshDmxMap();
                     break;
                 case SettingsPreviewMode.PresetInfo:
-                    RefreshPresetInfo(activePreset, familyName ?? "Preset", detailsSummary ?? "—");
+                    RefreshPresetInfo(activePreset, familyName ?? "Preset", detailsSummary ?? "-");
                     break;
             }
         }
@@ -291,31 +291,30 @@ namespace YARG.UI.Material10Ft.Settings
             var s = SettingsManager.Settings;
             if (s == null) return;
 
-            _statBloom.text = s.DisableBloom.Value ? "OFF" : "ON";
-            _statBloom.color = s.DisableBloom.Value ? MaterialTokens.TextMuted : MaterialTokens.TextBright;
+            _statBloom.text = s.DisableBloom.Value ? "Off" : "On";
+            _statBloom.color = s.DisableBloom.Value ? MaterialTokens.OnSurfaceMuted : MaterialTokens.OnSurface;
 
-            _statWindow.text = s.ShowHitWindow.Value ? "ON" : "OFF";
-            _statWindow.color = s.ShowHitWindow.Value ? MaterialTokens.EmeraldBright : MaterialTokens.TextMuted;
+            _statWindow.text = s.ShowHitWindow.Value ? "On" : "Off";
+            _statWindow.color = s.ShowHitWindow.Value ? MaterialTokens.StageSage : MaterialTokens.OnSurfaceMuted;
 
-            _statTrackFx.text = s.EnableTrackEffects.Value ? "ON" : "OFF";
-            _statTrackFx.color = s.EnableTrackEffects.Value ? MaterialTokens.TextBright : MaterialTokens.TextMuted;
+            _statTrackFx.text = s.EnableTrackEffects.Value ? "On" : "Off";
+            _statTrackFx.color = s.EnableTrackEffects.Value ? MaterialTokens.OnSurface : MaterialTokens.OnSurfaceMuted;
 
-            _statLyrics.text = s.UseThreeLaneLyricsInHarmony.Value ? "3-LANE" : "STANDARD";
-            _statLyrics.color = MaterialTokens.Cyan;
+            _statLyrics.text = s.UseThreeLaneLyricsInHarmony.Value ? "3-Lane" : "Standard";
+            _statLyrics.color = MaterialTokens.Primary;
 
-            _headRightTxt.text = s.VSync.Value ? "VSYNC ON" : (s.FpsCap.Value <= 0 ? "UNLIMITED" : $"{s.FpsCap.Value} FPS");
+            _headRightTxt.text = s.VSync.Value ? "VSync On" : (s.FpsCap.Value <= 0 ? "Unlimited" : $"{s.FpsCap.Value} FPS");
         }
 
         public void RefreshPresetInfo(BasePreset? preset, string familyName, string detailsSummary)
         {
             _presetFamilyVal.text = familyName;
             bool isDefault = preset == null || preset.DefaultPreset;
-            _presetStatusVal.text = isDefault ? "DEFAULT (LOCKED)" : "CUSTOM (EDITABLE)";
-            _presetStatusVal.color = isDefault ? MaterialTokens.Gold : MaterialTokens.EmeraldBright;
+            _presetStatusVal.text = isDefault ? "Default (Locked)" : "Custom (Editable)";
+            _presetStatusVal.color = isDefault ? MaterialTokens.Primary : MaterialTokens.StageSage;
             _presetExtraVal.text = detailsSummary;
             _readOnlyNotice.gameObject.SetActive(isDefault);
 
-            // Render live Hit Window geometry if EnginePreset is selected
             if (preset is EnginePreset ep)
             {
                 var hw = ep.FiveFretGuitar.HitWindow;
@@ -327,7 +326,7 @@ namespace YARG.UI.Material10Ft.Settings
                 _hwZoneRt.anchorMax = new Vector2(0.5f + halfSpan, 1f);
                 _hwEarlyTxt.text = $"Early -{earlyMs:0} ms";
                 _hwLateTxt.text = $"Late +{lateMs:0} ms";
-                _headLeftTxt.text = "ENGINE HIT WINDOW";
+                _headLeftTxt.text = "Engine Hit Window";
             }
             else
             {
@@ -335,7 +334,7 @@ namespace YARG.UI.Material10Ft.Settings
                 _hwZoneRt.anchorMax = new Vector2(0.78f, 1f);
                 _hwEarlyTxt.text = familyName;
                 _hwLateTxt.text = isDefault ? "Read-Only" : "Editable";
-                _headLeftTxt.text = "PRESET OVERVIEW";
+                _headLeftTxt.text = "Preset Overview";
             }
         }
 
@@ -344,7 +343,7 @@ namespace YARG.UI.Material10Ft.Settings
             var s = SettingsManager.Settings;
             if (s == null) return;
 
-            static string FirstCh(int[]? arr) => arr != null && arr.Length > 0 ? $"Ch {arr[0]}" : "—";
+            static string FirstCh(int[]? arr) => arr != null && arr.Length > 0 ? $"Ch {arr[0]}" : "-";
 
             _dmxMapValues[0].text = FirstCh(s.DMXDimmerChannels.Value);
             _dmxMapValues[1].text = FirstCh(s.DMXRedChannels.Value);
@@ -355,11 +354,11 @@ namespace YARG.UI.Material10Ft.Settings
             _dmxMapValues[6].text = FirstCh(s.DMXStrobeChannels.Value);
             _dmxMapValues[7].text = $"{s.DMXCueChangeChannel.Value} / {s.DMXBeatlineChannel.Value}";
 
-            _headRightTxt.text = s.DMXEnabled.Value ? $"UNIV {s.DMXUniverseChannel.Value}" : "sACN OFF";
-            _headRightTxt.color = s.DMXEnabled.Value ? MaterialTokens.EmeraldBright : MaterialTokens.AmberSoft;
+            _headRightTxt.text = s.DMXEnabled.Value ? $"Univ {s.DMXUniverseChannel.Value}" : "sACN Off";
+            _headRightTxt.color = s.DMXEnabled.Value ? MaterialTokens.StageSage : MaterialTokens.Primary;
             _dmxNoteTxt.text = s.DMXEnabled.Value
-                ? $"<b>sACN (E1.31) Active:</b> Universe {s.DMXUniverseChannel.Value} @ {s.DMXTargetFPS.Value} FPS · Pulse {s.DMXPulseDuration.Value} ms. Use StageKit Channels or Advanced DMX sub-tabs to edit all 8 fixture slots."
-                : "<b>sACN (E1.31) Standby:</b> Enable DMX Stage Lighting to broadcast real-time venue & note lighting cues over your local network.";
+                ? $"<b>sACN (E1.31) Active:</b> Universe {s.DMXUniverseChannel.Value} @ {s.DMXTargetFPS.Value} FPS · Pulse {s.DMXPulseDuration.Value} ms."
+                : "<b>sACN (E1.31) Standby:</b> Enable DMX Stage Lighting to broadcast real-time venue lighting cues over your local network.";
         }
 
         private void ActivateTrackWorld(GameMode? mode, bool forceHitWindow, bool forceGroove, bool forceStarPower)

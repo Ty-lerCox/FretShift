@@ -16,10 +16,11 @@ using YARG.UI.Material10Ft;
 namespace YARG.Accounts.UI
 {
     /// <summary>
-    /// 10-Foot Guitar Material Screen 04 ("Account, Achievements, Badges &amp; Wallet Hub"):
-    /// Full-screen couch-friendly hub with live [YELLOW] Seated Player Switcher, Split Career bars,
-    /// Wallet &amp; Forge Tokens cluster, [BLUE] Mastery Track filter bar, Equipped Badge Nameplate + Grid,
-    /// Recent Wallet Ledger (with [ORANGE] Full Ledger view), and 1D-navigable Achievements Grid.
+    /// FretShift AAA UI v3 Screen V3-04A ("Account &amp; Achievements"):
+    /// Connected account switcher, sculpted left Profile &amp; Split Career XP card with 2x2 Wallet/Milestone
+    /// tiles + Vocal Range tuner + Gear Shop CTA, and right 3-column M3 Expressive Showcase Badges &amp;
+    /// Milestones grid (with Warm Alabaster #F6F3EC 10-foot inverted focus cards), Milestone 6 1-of-1
+    /// Trophy Wall tab, and Full Wallet Ledger view.
     /// </summary>
     public sealed class AccountHubMenu : MaterialScreenBase
     {
@@ -30,9 +31,14 @@ namespace YARG.Accounts.UI
             public AchievementProgress Progress = null!;
             public RectTransform Root = null!;
             public CanvasGroup Group = null!;
-            public Image Bg = null!;
-            public Image LeftBar = null!;
-            public GameObject FocusHalo = null!;
+            public SdfRoundedImage Bg = null!;
+            public SdfRoundedImage IconBox = null!;
+            public Image? IconImg;
+            public SdfRoundedImage PillBg = null!;
+            public TextMeshProUGUI PillTxt = null!;
+            public TextMeshProUGUI TitleTxt = null!;
+            public TextMeshProUGUI DescTxt = null!;
+            public TextMeshProUGUI FootTxt = null!;
         }
 
         private sealed class MountedTrophyCard
@@ -40,9 +46,7 @@ namespace YARG.Accounts.UI
             public ForgedItemRecord Item = null!;
             public RectTransform Root = null!;
             public CanvasGroup Group = null!;
-            public Image Bg = null!;
-            public Image LeftBar = null!;
-            public GameObject FocusHalo = null!;
+            public SdfRoundedImage Bg = null!;
         }
 
         private readonly List<string> _trackIds = new();
@@ -52,45 +56,45 @@ namespace YARG.Accounts.UI
         private List<ForgedItemRecord> _forgedItems = new();
 
         private MaterialScreenShell _shell = null!;
-        private SeatedPlayerSwitcher _playerSwitcher = null!;
+        private TopHeaderBar _header = null!;
+        private RectTransform _topSwitcherHost = null!;
         private PivotPillRail _trackRail = null!;
 
-        // Hero Bar elements (updated in-place)
+        // Left Sculpted Profile Card
         private TextMeshProUGUI _avatarTxt = null!;
+        private RawImage _avatarPinImg = null!;
         private TextMeshProUGUI _acctNameTxt = null!;
+        private TextMeshProUGUI _acctRankSubTxt = null!;
         private BadgePill _acctBadgePill = null!;
-        private TextMeshProUGUI _acctSubTxt = null!;
-        private TextMeshProUGUI _arenaRankTxt = null!;
-        private TextMeshProUGUI _arenaTitleTxt = null!;
-        private TextMeshProUGUI _arenaPctTxt = null!;
-        private ProgressBar _arenaBar = null!;
-        private TextMeshProUGUI _sessionRankTxt = null!;
-        private TextMeshProUGUI _sessionTitleTxt = null!;
-        private TextMeshProUGUI _sessionPctTxt = null!;
-        private ProgressBar _sessionBar = null!;
-        private TextMeshProUGUI _walletValTxt = null!;
-        private TextMeshProUGUI _forgeValTxt = null!;
 
-        // Left Column elements
-        private TextMeshProUGUI _badgeCountTxt = null!;
-        private TextMeshProUGUI _nameplateRingTxt = null!;
-        private RawImage _nameplatePinImg = null!;
-        private TextMeshProUGUI _nameplateNameTxt = null!;
-        private BadgePill _nameplateBadgePill = null!;
-        private TextMeshProUGUI _nameplateSubTxt = null!;
-        private RectTransform _badgeGridHost = null!;
+        private TextMeshProUGUI _arenaRowLeftTxt = null!;
+        private TextMeshProUGUI _arenaRowRightTxt = null!;
+        private ProgressBar _arenaBar = null!;
+        private TextMeshProUGUI _proRowLeftTxt = null!;
+        private TextMeshProUGUI _proRowRightTxt = null!;
+        private ProgressBar _proBar = null!;
+
+        private TextMeshProUGUI _statWalletVal = null!;
+        private TextMeshProUGUI _statGoldVal = null!;
+        private TextMeshProUGUI _statFcVal = null!;
+        private TextMeshProUGUI _statBadgesVal = null!;
+
         private TextMeshProUGUI _vocalPresetTxt = null!;
         private TextMeshProUGUI _vocalMinNoteTxt = null!;
         private TextMeshProUGUI _vocalMaxNoteTxt = null!;
-        private RectTransform _recentLedgerHost = null!;
 
-        // Right Column: Achievements Grid, Trophy Wall, OR Full Ledger Drawer
+        private FretActionButton _shopCtaBtn = null!;
+
+        // Right Showcase Pane (Achievements 3-Col Grid | Trophy Wall | Full Wallet Ledger)
         private RectTransform _achPaneHost = null!;
-        private TextMeshProUGUI _achSummaryTxt = null!;
+        private TextMeshProUGUI _achSectionTitleTxt = null!;
+        private TextMeshProUGUI _achSectionMetaTxt = null!;
         private ScrollRect _achScroll = null!;
+
         private RectTransform _trophyPaneHost = null!;
         private TextMeshProUGUI _trophySummaryTxt = null!;
         private ScrollRect _trophyScroll = null!;
+
         private RectTransform _fullLedgerHost = null!;
         private TextMeshProUGUI _fullLedgerTitle = null!;
         private ScrollRect _fullLedgerScroll = null!;
@@ -100,6 +104,8 @@ namespace YARG.Accounts.UI
         private int _focusedTrophyIndex;
         private string _lastHubRenderSignature = string.Empty;
         private bool _showingFullLedger;
+
+        protected override bool UseV3Native1080pCanvas => true;
 
         private bool IsShowingTrophyWall =>
             !_showingFullLedger &&
@@ -116,288 +122,216 @@ namespace YARG.Accounts.UI
         {
             _shell = new MaterialScreenShell(new MaterialScreenShellOptions
             {
-                TopBarHeight = 42f,
-                SubBarHeight = 78f,
-                ShowSubBar = true,
-                FooterHeight = 52f,
-                HorizontalPadding = 32f,
-                CyanGlowAlpha = 0.10f,
-                GoldGlowAlpha = 0.04f,
+                TopBarHeight = 84f,
+                ShowSubBar = false,
+                FooterHeight = 58f,
+                HorizontalPadding = 68f,
+                CyanGlowAlpha = 0.13f,
+                GoldGlowAlpha = 0.05f,
             });
             _shell.Mount(host);
 
-            // 1. Top 42px Seated Player Switcher ([YELLOW] cycles seats)
-            var couchBg = _shell.TopBarSlot.gameObject.AddComponent<Image>();
-            couchBg.color = MaterialTokens.Hex("#070B14", 0.92f);
-            couchBg.raycastTarget = false;
+            _header = new TopHeaderBar(padX: 68);
+            _header.Mount(_shell.TopBarSlot);
 
-            _playerSwitcher = new SeatedPlayerSwitcher(padX: 32);
-            _playerSwitcher.Mount(_shell.TopBarSlot);
-            _playerSwitcher.AccountSelected += id =>
-            {
-                CouchSessionService.SetActiveAccount(id);
-                _focusedAchIndex = 0;
-                RefreshScreen();
-            };
+            _topSwitcherHost = MaterialLayout.CreateChild(_shell.TopBarSlot, "ConnectedAccountSwitch");
+            _topSwitcherHost.anchorMin = new Vector2(1f, 0.5f);
+            _topSwitcherHost.anchorMax = new Vector2(1f, 0.5f);
+            _topSwitcherHost.pivot = new Vector2(1f, 0.5f);
+            _topSwitcherHost.anchoredPosition = new Vector2(-68f, 0f);
+            MaterialLayout.SetLayout(_topSwitcherHost, ignoreLayout: true);
+            MaterialLayout.AddHLayout(_topSwitcherHost, spacing: 4f, align: TextAnchor.MiddleRight);
 
-            // 2. 78px Account Hero Bar inside SubBarSlot
-            MountHeroBar(_shell.SubBarSlot);
+            var mainGrid = MaterialLayout.CreateChild(_shell.BodySlot, "AccountMainGrid");
+            MaterialLayout.SetLayout(mainGrid, flexW: 1f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddHLayout(
+                mainGrid,
+                spacing: 34f,
+                padding: new RectOffset(68, 68, 8, 16),
+                align: TextAnchor.UpperLeft,
+                expandWidth: false,
+                expandHeight: true);
 
-            // 3. BodySlot = [44px Mastery Pivot Bar] + [Main 2-Column Hub]
-            var bodyRoot = _shell.BodySlot;
-            MaterialLayout.AddVLayout(bodyRoot, spacing: 0f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
-
-            var pivotWrap = MaterialLayout.CreatePanel(bodyRoot, "MasteryPivotWrap", MaterialTokens.Hex("#11192B", 0.58f), radius: 0);
-            MaterialLayout.SetLayout(pivotWrap, height: 44f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(pivotWrap, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
-
-            _trackRail = new PivotPillRail(padX: 32);
-            _trackRail.Mount(pivotWrap);
-            _trackRail.TabSelected += OnTrackSelected;
-
-            var hubBody = MaterialLayout.CreateChild(bodyRoot, "HubBody");
-            MaterialLayout.SetLayout(hubBody, flexW: 1f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddHLayout(hubBody, spacing: 20f, padding: new RectOffset(32, 32, 12, 12), align: TextAnchor.UpperLeft, expandWidth: false, expandHeight: true);
-
-            MountLeftColumn(hubBody);
-            MountRightPane(hubBody);
+            MountLeftProfileCard(mainGrid);
+            MountRightShowcaseColumn(mainGrid);
         }
 
-        private void MountHeroBar(RectTransform parent)
+        private void MountLeftProfileCard(RectTransform parent)
         {
-            var bar = MaterialLayout.CreatePanel(parent, "AccountHeroBar", MaterialTokens.Hex("#0B101B", 0.84f), radius: 0);
-            MaterialLayout.SetLayout(bar, flexW: 1f, flexH: 1f);
-            MaterialLayout.AddHLayout(bar, spacing: 18f, padding: new RectOffset(32, 32, 0, 0), align: TextAnchor.MiddleLeft);
+            var card = MaterialLayout.CreateSdfSurface(
+                parent,
+                "ProfileCard",
+                MaterialTokens.SurfaceContainerLow,
+                radius: 36f,
+                shadowSoftness: 28f,
+                shadowOffsetY: -12f,
+                shadowAlpha: 0.44f).rectTransform;
+            MaterialLayout.SetLayout(card, width: 516f, flexW: 0f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddVLayout(
+                card,
+                spacing: 16f,
+                padding: new RectOffset(32, 32, 28, 28),
+                align: TextAnchor.UpperLeft,
+                expandWidth: true,
+                expandHeight: false);
 
-            // Left: Avatar + Identity
-            var idBlock = MaterialLayout.CreateChild(bar, "AccountIdentity");
-            MaterialLayout.SetLayout(idBlock, flexW: 1f, flexH: 0f, minW: 260f);
-            MaterialLayout.AddHLayout(idBlock, spacing: 14f, align: TextAnchor.MiddleLeft);
+            // 1. Top Avatar + Name + Rank + Equipped Badge
+            var profTop = MaterialLayout.CreateChild(card, "ProfTop");
+            MaterialLayout.SetLayout(profTop, height: 86f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(profTop, spacing: 20f, align: TextAnchor.MiddleLeft);
 
-            var avatar = MaterialLayout.CreatePanel(idBlock, "Avatar", MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.22f), radius: 13);
-            MaterialLayout.SetLayout(avatar, width: 50f, height: 50f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(avatar, align: TextAnchor.MiddleCenter);
-            _avatarTxt = MaterialLayout.CreateText(avatar, "PL", 24f, MaterialTokens.EmeraldMint, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(_avatarTxt, height: 32f, flexW: 0f, flexH: 0f);
+            var avatarSdf = MaterialLayout.CreateSdfSurface(
+                profTop,
+                "Avatar",
+                MaterialTokens.Primary,
+                radius: 28f,
+                gradientEndColor: MaterialTokens.PrimaryGradientEnd,
+                shadowSoftness: 18f,
+                shadowOffsetY: -8f,
+                shadowAlpha: 0.28f,
+                shadowIsGoldGlow: true).rectTransform;
+            MaterialLayout.SetLayout(avatarSdf, width: 84f, height: 84f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(avatarSdf, align: TextAnchor.MiddleCenter);
 
-            var idCol = MaterialLayout.CreateChild(idBlock, "IdText");
-            MaterialLayout.SetLayout(idCol, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(idCol, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+            _avatarTxt = MaterialLayout.CreateDisplayText(avatarSdf, "P", 38f, MaterialTokens.OnPrimary, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(_avatarTxt, flexW: 1f, flexH: 1f);
 
-            var topLine = MaterialLayout.CreateChild(idCol, "TopLine");
-            MaterialLayout.SetLayout(topLine, height: 38f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(topLine, spacing: 10f, align: TextAnchor.MiddleLeft);
-
-            _acctNameTxt = MaterialLayout.CreateText(topLine, "PLAYER", 32f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_acctNameTxt, height: MaterialLayout.SafeLineHeight(32f), flexW: 0f, flexH: 0f);
-
-            _acctBadgePill = new BadgePill(fontSize: MaterialTokens.TypeFloor, padX: 10, padY: 3, radius: 7);
-            _acctBadgePill.Mount(topLine);
-
-            _acctSubTxt = MaterialLayout.CreateText(idCol, string.Empty, 14f, MaterialTokens.TextSecondary, FontWeight.Regular);
-            MaterialLayout.SetLayout(_acctSubTxt, height: 20f, flexW: 1f, flexH: 0f);
-
-            // Center: Split Career Progress Boxes (Arena Tour + Session Pro)
-            MountCompactTrackBox(bar, "ARENA TOUR", MaterialTokens.Cyan, out _arenaRankTxt, out _arenaTitleTxt, out _arenaPctTxt, out _arenaBar);
-            MountCompactTrackBox(bar, "SESSION PRO", MaterialTokens.EmeraldMint, out _sessionRankTxt, out _sessionTitleTxt, out _sessionPctTxt, out _sessionBar);
-
-            // Right: Wallet + Forge Tokens
-            var walletCol = MountWalletStat(bar, "WALLET", MaterialTokens.Emerald, out _walletValTxt);
-            MaterialLayout.MakeInteractive(walletCol, ToggleFullLedger);
-
-            var forgeCol = MountWalletStat(bar, "FORGE TOKENS", MaterialTokens.Gold, out _forgeValTxt);
-            MaterialLayout.MakeInteractive(forgeCol, OpenGearShop);
-        }
-
-        private static void MountCompactTrackBox(
-            RectTransform parent,
-            string trackLabel,
-            Color accent,
-            out TextMeshProUGUI rankTxt,
-            out TextMeshProUGUI titleTxt,
-            out TextMeshProUGUI pctTxt,
-            out ProgressBar bar)
-        {
-            var box = MaterialLayout.CreatePanel(parent, $"TrackBox_{trackLabel}", MaterialTokens.BgTonal, radius: 12);
-            MaterialLayout.SetLayout(box, width: 256f, height: 60f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddVLayout(box, spacing: 2f, padding: new RectOffset(14, 14, 7, 8), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
-
-            var head = MaterialLayout.CreateChild(box, "Head");
-            MaterialLayout.SetLayout(head, height: 15f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(head, align: TextAnchor.MiddleLeft);
-
-            var k = MaterialLayout.CreateText(head, trackLabel, 11.5f, accent, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            k.characterSpacing = 1.4f;
-            MaterialLayout.SetLayout(k, height: 15f, flexW: 1f, flexH: 0f);
-
-            rankTxt = MaterialLayout.CreateText(head, "RANK 1", 11.5f, MaterialTokens.TextSecondary, FontWeight.Bold, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(rankTxt, height: 15f, flexW: 0f, flexH: 0f);
-
-            var mid = MaterialLayout.CreateChild(box, "Mid");
-            MaterialLayout.SetLayout(mid, height: 22f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(mid, align: TextAnchor.MiddleLeft);
-
-            titleTxt = MaterialLayout.CreateText(mid, "OPEN MIC ACT", 17.5f, MaterialTokens.TextPrimary, FontWeight.Heavy, uppercase: true);
-            MaterialLayout.SetLayout(titleTxt, height: 22f, flexW: 1f, flexH: 0f);
-
-            pctTxt = MaterialLayout.CreateText(mid, "0%", 13f, MaterialTokens.TextSecondary, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-            MaterialLayout.SetLayout(pctTxt, height: 18f, flexW: 0f, flexH: 0f);
-
-            bar = new ProgressBar(barHeight: 6f, showCaptionRow: false);
-            bar.Mount(box);
-        }
-
-        private static RectTransform MountWalletStat(RectTransform parent, string label, Color valueColor, out TextMeshProUGUI valueTxt)
-        {
-            var col = MaterialLayout.CreateChild(parent, $"WalletStat_{label}");
-            MaterialLayout.SetLayout(col, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddVLayout(col, spacing: 1f, padding: new RectOffset(6, 6, 4, 4), align: TextAnchor.MiddleRight, expandWidth: false, expandHeight: false);
-
-            var k = MaterialLayout.CreateText(col, label, 12f, MaterialTokens.TextMuted, FontWeight.Bold, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
-            k.characterSpacing = 1.2f;
-            MaterialLayout.SetLayout(k, height: 16f, flexW: 0f, flexH: 0f);
-
-            valueTxt = MaterialLayout.CreateText(col, "$0", 23f, valueColor, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-            MaterialLayout.SetLayout(valueTxt, height: MaterialLayout.SafeLineHeight(23f), flexW: 0f, flexH: 0f);
-            return col;
-        }
-
-        private void MountLeftColumn(RectTransform parent)
-        {
-            var left = MaterialLayout.CreateChild(parent, "LeftColumn");
-            MaterialLayout.SetLayout(left, width: 436f, flexW: 0f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddVLayout(left, spacing: 10f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
-
-            // Top Card: Equipped Badge + Nameplate + 6-Slot Badge Selector Grid
-            var badgeCard = new StageSurfaceCard(MaterialTokens.BgTonal, radius: 16, padding: new RectOffset(16, 16, 13, 14), spacing: 9f);
-            badgeCard.Mount(left);
-            MaterialLayout.SetLayout(badgeCard.Root, flexW: 1f, flexH: 0f);
-
-            var bHead = MaterialLayout.CreateChild(badgeCard.Root, "BadgeHead");
-            MaterialLayout.SetLayout(bHead, height: 18f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(bHead, align: TextAnchor.MiddleLeft);
-
-            var bTitle = MaterialLayout.CreateText(bHead, "EQUIPPED BADGE", 13f, MaterialTokens.EmeraldMint, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            bTitle.characterSpacing = 1.4f;
-            MaterialLayout.SetLayout(bTitle, height: 18f, flexW: 1f, flexH: 0f);
-
-            _badgeCountTxt = MaterialLayout.CreateText(bHead, "0 / 0 OWNED", 13f, MaterialTokens.TextMuted, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-            MaterialLayout.SetLayout(_badgeCountTxt, height: 18f, flexW: 0f, flexH: 0f);
-
-            // Live Nameplate Preview Well
-            var nameplate = MaterialLayout.CreatePanel(badgeCard.Root, "NameplatePreview", MaterialTokens.BgCanvas, radius: 11);
-            MaterialLayout.SetLayout(nameplate, height: 58f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(nameplate, spacing: 12f, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleLeft);
-
-            var ring = MaterialLayout.CreatePanel(nameplate, "RingBadge", MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.16f), radius: 18, borderColor: MaterialTokens.EmeraldMint, borderThickness: 2);
-            MaterialLayout.SetLayout(ring, width: 36f, height: 36f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(ring, align: TextAnchor.MiddleCenter);
-            _nameplateRingTxt = MaterialLayout.CreateText(ring, "FS", 13f, MaterialTokens.EmeraldMint, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(_nameplateRingTxt, height: 18f, flexW: 0f, flexH: 0f);
-
-            var pinGo = MaterialLayout.CreateChild(ring, "BadgePinOverlay");
-            pinGo.anchorMin = Vector2.zero;
-            pinGo.anchorMax = Vector2.one;
-            pinGo.offsetMin = new Vector2(2f, 2f);
-            pinGo.offsetMax = new Vector2(-2f, -2f);
+            var pinGo = MaterialLayout.CreateChild(avatarSdf, "PinArt");
+            MaterialLayout.Stretch(pinGo, 8f, 8f, 8f, 8f);
             MaterialLayout.SetLayout(pinGo, ignoreLayout: true);
-            _nameplatePinImg = pinGo.gameObject.AddComponent<RawImage>();
-            _nameplatePinImg.raycastTarget = false;
-            _nameplatePinImg.gameObject.SetActive(false);
+            _avatarPinImg = pinGo.gameObject.AddComponent<RawImage>();
+            _avatarPinImg.raycastTarget = false;
+            _avatarPinImg.gameObject.SetActive(false);
 
-            var npCol = MaterialLayout.CreateChild(nameplate, "NpText");
-            MaterialLayout.SetLayout(npCol, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(npCol, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+            var nameCol = MaterialLayout.CreateChild(profTop, "NameCol");
+            MaterialLayout.SetLayout(nameCol, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(nameCol, spacing: 4f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
 
-            var npTop = MaterialLayout.CreateChild(npCol, "NpTop");
-            MaterialLayout.SetLayout(npTop, height: 24f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(npTop, spacing: 8f, align: TextAnchor.MiddleLeft);
+            var nameRow = MaterialLayout.CreateChild(nameCol, "NameRow");
+            MaterialLayout.SetLayout(nameRow, height: 42f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(nameRow, spacing: 10f, align: TextAnchor.MiddleLeft);
 
-            _nameplateNameTxt = MaterialLayout.CreateText(npTop, "Player", 18f, MaterialTokens.TextBright, FontWeight.Heavy, allowOverflow: true);
-            MaterialLayout.SetLayout(_nameplateNameTxt, height: 24f, flexW: 0f, flexH: 0f);
+            _acctNameTxt = MaterialLayout.CreateDisplayText(nameRow, "Player", 36f, MaterialTokens.OnSurface, FontWeight.Heavy, allowOverflow: true);
+            MaterialLayout.SetLayout(_acctNameTxt, height: MaterialLayout.SafeLineHeight(36f), flexW: 0f, flexH: 0f);
 
-            _nameplateBadgePill = new BadgePill(fontSize: 12.5f, padX: 8, padY: 2, radius: 6);
-            _nameplateBadgePill.Mount(npTop);
+            _acctBadgePill = new BadgePill(12.5f, 12, 4, MaterialTokens.RadiusFullPill, FontWeight.Bold);
+            _acctBadgePill.Mount(nameRow);
+            MaterialLayout.MakeInteractive(_acctBadgePill.Root, CycleEquippedBadge);
 
-            _nameplateSubTxt = MaterialLayout.CreateText(npCol, "LIVE SCORECARD & HIGHWAY NAMEPLATE", 12.5f, MaterialTokens.EmeraldMint, FontWeight.Bold, uppercase: true);
-            MaterialLayout.SetLayout(_nameplateSubTxt, height: 16f, flexW: 1f, flexH: 0f);
+            _acctRankSubTxt = MaterialLayout.CreateText(nameCol, "Rank 1 · Studio Performer", 15.5f, MaterialTokens.Primary, FontWeight.SemiBold);
+            MaterialLayout.SetLayout(_acctRankSubTxt, height: 22f, flexW: 1f, flexH: 0f);
 
-            _badgeGridHost = MaterialLayout.CreateChild(badgeCard.Root, "BadgeGrid");
-            MaterialLayout.SetLayout(_badgeGridHost, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(_badgeGridHost, spacing: 7f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            // 2. Split Career XP Box
+            var xpBox = MaterialLayout.CreateSdfSurface(card, "XpBox", MaterialTokens.SurfaceContainer, radius: 24f).rectTransform;
+            MaterialLayout.SetLayout(xpBox, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(xpBox, spacing: 8f, padding: new RectOffset(20, 20, 16, 16), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
-            // Middle Card: My Vocal Range (Named Presets + Direct -/+ Semitone Tuning)
-            MountVocalRangeCard(left);
+            var arRow = MaterialLayout.CreateChild(xpBox, "ArenaRow");
+            MaterialLayout.SetLayout(arRow, height: 20f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(arRow, align: TextAnchor.MiddleLeft);
+            _arenaRowLeftTxt = MaterialLayout.CreateText(arRow, "Arena Tour", 14f, MaterialTokens.OnSurface, FontWeight.SemiBold);
+            MaterialLayout.SetLayout(_arenaRowLeftTxt, height: 20f, flexW: 1f, flexH: 0f);
+            _arenaRowRightTxt = MaterialLayout.CreateText(arRow, "0 XP", 14f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_arenaRowRightTxt, height: 20f, flexW: 0f, flexH: 0f);
 
-            // Bottom Card: Recent Wallet Ledger (flexH = 1)
-            var ledgerCard = new StageSurfaceCard(MaterialTokens.BgTonal, radius: 16, padding: new RectOffset(16, 16, 13, 13), spacing: 8f);
-            ledgerCard.Mount(left);
-            MaterialLayout.SetLayout(ledgerCard.Root, flexW: 1f, flexH: 1f, minH: 0f);
+            _arenaBar = new ProgressBar(barHeight: 10f, showCaptionRow: false);
+            _arenaBar.Mount(xpBox);
 
-            var lHead = MaterialLayout.CreateChild(ledgerCard.Root, "LedgerHead");
-            MaterialLayout.SetLayout(lHead, height: 18f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(lHead, align: TextAnchor.MiddleLeft);
+            var prRow = MaterialLayout.CreateChild(xpBox, "ProRow");
+            MaterialLayout.SetLayout(prRow, height: 20f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(prRow, align: TextAnchor.MiddleLeft);
+            _proRowLeftTxt = MaterialLayout.CreateText(prRow, "Session Pro (Real Guitar)", 14f, MaterialTokens.OnSurface, FontWeight.SemiBold);
+            MaterialLayout.SetLayout(_proRowLeftTxt, height: 20f, flexW: 1f, flexH: 0f);
+            _proRowRightTxt = MaterialLayout.CreateText(prRow, "0 XP", 14f, MaterialTokens.StageSage, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_proRowRightTxt, height: 20f, flexW: 0f, flexH: 0f);
 
-            var lTitle = MaterialLayout.CreateText(lHead, "RECENT WALLET LEDGER", 13f, MaterialTokens.TextMuted, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            lTitle.characterSpacing = 1.4f;
-            MaterialLayout.SetLayout(lTitle, height: 18f, flexW: 1f, flexH: 0f);
+            _proBar = new ProgressBar(barHeight: 10f, showCaptionRow: false);
+            _proBar.Mount(xpBox);
 
-            var lAction = MaterialLayout.CreateText(lHead, "[ORANGE] FULL", 13f, MaterialTokens.Cyan, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-            MaterialLayout.SetLayout(lAction, height: 18f, flexW: 0f, flexH: 0f);
-            MaterialLayout.MakeInteractive(lHead, ToggleFullLedger);
+            // 3. 2x2 Wallet & Career Stat Tiles
+            var statsGrid = MaterialLayout.CreateChild(card, "WalletStats2x2");
+            MaterialLayout.SetLayout(statsGrid, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(statsGrid, spacing: 12f, expandWidth: true, expandHeight: false);
 
-            _recentLedgerHost = MaterialLayout.CreateChild(ledgerCard.Root, "RecentLedgerRows");
-            MaterialLayout.SetLayout(_recentLedgerHost, flexW: 1f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddVLayout(_recentLedgerHost, spacing: 7f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            var r1 = MaterialLayout.CreateChild(statsGrid, "Row1");
+            MaterialLayout.SetLayout(r1, height: 84f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(r1, spacing: 12f, expandWidth: true, expandHeight: true);
+            _statWalletVal = MountMiniStatTile(r1, "Personal Wallet", MaterialTokens.Primary, ToggleFullLedger);
+            _statGoldVal = MountMiniStatTile(r1, "Gold Star Songs", MaterialTokens.OnSurface, null);
+
+            var r2 = MaterialLayout.CreateChild(statsGrid, "Row2");
+            MaterialLayout.SetLayout(r2, height: 84f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(r2, spacing: 12f, expandWidth: true, expandHeight: true);
+            _statFcVal = MountMiniStatTile(r2, "Full Combos & Forge", MaterialTokens.OnSurface, OpenAiForgeShop);
+            _statBadgesVal = MountMiniStatTile(r2, "Badges Earned", MaterialTokens.StageSage, CycleEquippedBadge);
+
+            // 4. Compact Vocal Range Tuner
+            MountCompactVocalTuner(card);
+
+            MaterialLayout.CreateSpacer(card, flexH: true);
+
+            // 5. Studio Gold Gear Shop CTA
+            _shopCtaBtn = new FretActionButton(height: 58f, fontSize: 20f, padX: 24, expandWidth: true);
+            _shopCtaBtn.Mount(card);
         }
 
-        private void MountVocalRangeCard(RectTransform parent)
+        private static TextMeshProUGUI MountMiniStatTile(RectTransform parent, string label, Color valColor, Action? onClick)
         {
-            var vocalCard = new StageSurfaceCard(MaterialTokens.BgTonal, radius: 16, padding: new RectOffset(16, 16, 11, 11), spacing: 7f);
-            vocalCard.Mount(parent);
-            MaterialLayout.SetLayout(vocalCard.Root, flexW: 1f, flexH: 0f);
+            var tile = MaterialLayout.CreateSdfSurface(parent, $"Stat_{label}", MaterialTokens.SurfaceContainer, radius: 20f, raycastTarget: onClick != null).rectTransform;
+            MaterialLayout.SetLayout(tile, width: 100f, flexW: 1f, flexH: 1f);
+            MaterialLayout.AddVLayout(tile, spacing: 3f, padding: new RectOffset(18, 18, 14, 14), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
 
-            var vHead = MaterialLayout.CreateChild(vocalCard.Root, "VocalHead");
-            MaterialLayout.SetLayout(vHead, height: 22f, flexW: 1f, flexH: 0f);
+            var lbl = MaterialLayout.CreateText(tile, label, 13f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
+            MaterialLayout.SetLayout(lbl, height: 18f, flexW: 1f, flexH: 0f);
+
+            var val = MaterialLayout.CreateDisplayText(tile, "0", 27f, valColor, FontWeight.Heavy);
+            MaterialLayout.SetLayout(val, height: MaterialLayout.SafeLineHeight(27f), flexW: 1f, flexH: 0f);
+
+            if (onClick != null)
+            {
+                MaterialLayout.MakeInteractive(tile, onClick);
+            }
+
+            return val;
+        }
+
+        private void MountCompactVocalTuner(RectTransform parent)
+        {
+            var voxCard = MaterialLayout.CreateSdfSurface(parent, "VocalRangeBox", MaterialTokens.SurfaceContainer, radius: 20f).rectTransform;
+            MaterialLayout.SetLayout(voxCard, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(voxCard, spacing: 8f, padding: new RectOffset(18, 18, 12, 12), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+            var vHead = MaterialLayout.CreateChild(voxCard, "VocalHead");
+            MaterialLayout.SetLayout(vHead, height: 24f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(vHead, spacing: 8f, align: TextAnchor.MiddleLeft);
 
-            var vTitle = MaterialLayout.CreateText(vHead, "MY VOCAL RANGE", 13f, MaterialTokens.Sky, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            vTitle.characterSpacing = 1.4f;
-            MaterialLayout.SetLayout(vTitle, height: 18f, flexW: 1f, flexH: 0f);
+            var vTitle = MaterialLayout.CreateText(vHead, "Vocal Range (1-Click Auto-Fit)", 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold);
+            MaterialLayout.SetLayout(vTitle, height: 20f, flexW: 1f, flexH: 0f);
 
-            var presetBtn = MaterialLayout.CreatePanel(
-                vHead,
-                "VocalPresetBtn",
-                MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.16f),
-                radius: 8,
-                borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.38f),
-                borderThickness: 1,
-                raycastTarget: true);
-            MaterialLayout.SetLayout(presetBtn, height: 22f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(presetBtn, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
-            _vocalPresetTxt = MaterialLayout.CreateText(presetBtn, "BARITENOR C3–D4 ▾", 12f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            var presetBtn = MaterialLayout.CreateSdfPill(vHead, "VocalPresetPill", MaterialTokens.PrimaryContainer, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(presetBtn, height: 26f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(presetBtn, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleCenter);
+            _vocalPresetTxt = MaterialLayout.CreateText(presetBtn, "Baritenor C3 to D4", 12.5f, MaterialTokens.OnPrimaryContainer, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(_vocalPresetTxt, height: 18f, flexW: 0f, flexH: 0f);
             MaterialLayout.MakeInteractive(presetBtn, () => CycleVocalPreset(1));
 
-            var tuneRow = MaterialLayout.CreatePanel(vocalCard.Root, "VocalTuneRow", MaterialTokens.BgCanvas, radius: 10);
-            MaterialLayout.SetLayout(tuneRow, height: 42f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(tuneRow, spacing: 8f, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter, expandWidth: false, expandHeight: false);
+            var tuneRow = MaterialLayout.CreateChild(voxCard, "VocalTuneRow");
+            MaterialLayout.SetLayout(tuneRow, height: 32f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(tuneRow, spacing: 8f, align: TextAnchor.MiddleLeft);
 
-            var lowLbl = MaterialLayout.CreateText(tuneRow, "LOW", 11.5f, MaterialTokens.TextMuted, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(lowLbl, height: 16f, flexW: 0f, flexH: 0f);
-
+            var lowLbl = MaterialLayout.CreateText(tuneRow, "Low", 12.5f, MaterialTokens.OnSurfaceMuted, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(lowLbl, height: 18f, flexW: 0f, flexH: 0f);
             MountMiniNoteStepper(tuneRow, "Min", () => StepVocalMin(-1), () => StepVocalMin(1), out _vocalMinNoteTxt);
 
             MaterialLayout.CreateSpacer(tuneRow, flexW: true);
 
-            var dashTxt = MaterialLayout.CreateText(tuneRow, "—", 15f, MaterialTokens.TextMuted, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(dashTxt, height: 20f, flexW: 0f, flexH: 0f);
+            var toTxt = MaterialLayout.CreateText(tuneRow, "to", 13f, MaterialTokens.OnSurfaceMuted, FontWeight.SemiBold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(toTxt, height: 18f, flexW: 0f, flexH: 0f);
 
             MaterialLayout.CreateSpacer(tuneRow, flexW: true);
 
-            var highLbl = MaterialLayout.CreateText(tuneRow, "HIGH", 11.5f, MaterialTokens.TextMuted, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(highLbl, height: 16f, flexW: 0f, flexH: 0f);
-
+            var highLbl = MaterialLayout.CreateText(tuneRow, "High", 12.5f, MaterialTokens.OnSurfaceMuted, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(highLbl, height: 18f, flexW: 0f, flexH: 0f);
             MountMiniNoteStepper(tuneRow, "Max", () => StepVocalMax(-1), () => StepVocalMax(1), out _vocalMaxNoteTxt);
         }
 
@@ -408,85 +342,84 @@ namespace YARG.Accounts.UI
             Action onPlus,
             out TextMeshProUGUI valueTxt)
         {
-            var minus = MaterialLayout.CreatePanel(parent, $"Vocal{id}Minus", MaterialTokens.BgElevated, radius: 7, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.35f), borderThickness: 1, raycastTarget: true);
+            var minus = MaterialLayout.CreateSdfPill(parent, $"Vocal{id}Minus", MaterialTokens.SurfaceContainerHigh, raycastTarget: true).rectTransform;
             MaterialLayout.SetLayout(minus, width: 28f, height: 28f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(minus, align: TextAnchor.MiddleCenter);
-            var mTxt = MaterialLayout.CreateText(minus, "-", 18f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(mTxt, height: 20f, flexW: 0f, flexH: 0f);
+            var mTxt = MaterialLayout.CreateDisplayText(minus, "-", 16f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(mTxt, flexW: 1f, flexH: 1f);
             MaterialLayout.MakeInteractive(minus, onMinus);
 
-            valueTxt = MaterialLayout.CreateText(parent, "C3", 16.5f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(valueTxt, width: 42f, height: 24f, flexW: 0f, flexH: 0f);
+            valueTxt = MaterialLayout.CreateDisplayText(parent, "C3", 15.5f, MaterialTokens.OnSurface, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(valueTxt, width: 40f, height: 22f, flexW: 0f, flexH: 0f);
 
-            var plus = MaterialLayout.CreatePanel(parent, $"Vocal{id}Plus", MaterialTokens.BgElevated, radius: 7, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.35f), borderThickness: 1, raycastTarget: true);
+            var plus = MaterialLayout.CreateSdfPill(parent, $"Vocal{id}Plus", MaterialTokens.SurfaceContainerHigh, raycastTarget: true).rectTransform;
             MaterialLayout.SetLayout(plus, width: 28f, height: 28f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(plus, align: TextAnchor.MiddleCenter);
-            var pTxt = MaterialLayout.CreateText(plus, "+", 18f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(pTxt, height: 20f, flexW: 0f, flexH: 0f);
+            var pTxt = MaterialLayout.CreateDisplayText(plus, "+", 16f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(pTxt, flexW: 1f, flexH: 1f);
             MaterialLayout.MakeInteractive(plus, onPlus);
         }
 
-        private void MountRightPane(RectTransform parent)
+        private void MountRightShowcaseColumn(RectTransform parent)
         {
-            var rightStage = new StageSurfaceCard(MaterialTokens.BgTonal, radius: 16, padding: new RectOffset(18, 18, 14, 14), spacing: 10f);
-            rightStage.Mount(parent);
-            MaterialLayout.SetLayout(rightStage.Root, flexW: 1f, flexH: 1f, minW: 480f, minH: 0f);
+            var col = MaterialLayout.CreateChild(parent, "RightShowcaseCol");
+            MaterialLayout.SetLayout(col, flexW: 1f, flexH: 1f, minW: 560f, minH: 0f);
+            MaterialLayout.AddVLayout(col, spacing: 14f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
-            // A. Achievements Grid Pane
-            _achPaneHost = MaterialLayout.CreateChild(rightStage.Root, "AchievementsPane");
+            // Top Connected Track Rail
+            var railWrap = MaterialLayout.CreateChild(col, "TrackRailWrap");
+            MaterialLayout.SetLayout(railWrap, height: 46f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(railWrap, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
+            _trackRail = new PivotPillRail(padX: 0);
+            _trackRail.Mount(railWrap);
+            _trackRail.TabSelected += OnTrackSelected;
+
+            // A. 3-Column Showcase Badges & Milestones Grid
+            _achPaneHost = MaterialLayout.CreateChild(col, "AchievementsPane");
             MaterialLayout.SetLayout(_achPaneHost, flexW: 1f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddVLayout(_achPaneHost, spacing: 10f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(_achPaneHost, spacing: 12f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
-            var sumRow = MaterialLayout.CreateChild(_achPaneHost, "SummaryRow");
-            MaterialLayout.SetLayout(sumRow, height: 22f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(sumRow, spacing: 12f, padding: new RectOffset(4, 4, 0, 0), align: TextAnchor.MiddleLeft);
+            var secHead = MaterialLayout.CreateChild(_achPaneHost, "SectionHead");
+            MaterialLayout.SetLayout(secHead, height: 34f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(secHead, spacing: 14f, align: TextAnchor.MiddleLeft);
 
-            _achSummaryTxt = MaterialLayout.CreateText(sumRow, string.Empty, 15f, MaterialTokens.TextSecondary, FontWeight.Medium);
-            MaterialLayout.SetLayout(_achSummaryTxt, height: 22f, flexW: 1f, flexH: 0f);
+            _achSectionTitleTxt = MaterialLayout.CreateDisplayText(secHead, "Showcase Badges & Milestones", 26f, MaterialTokens.OnSurface, FontWeight.Bold);
+            MaterialLayout.SetLayout(_achSectionTitleTxt, height: 32f, flexW: 1f, flexH: 0f);
 
-            var strumLbl = MaterialLayout.CreateText(sumRow, "1D STRUM LIST", 13f, MaterialTokens.Cyan, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-            strumLbl.characterSpacing = 1.4f;
-            MaterialLayout.SetLayout(strumLbl, height: 20f, flexW: 0f, flexH: 0f);
+            _achSectionMetaTxt = MaterialLayout.CreateText(secHead, string.Empty, 14.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_achSectionMetaTxt, height: 22f, flexW: 0f, flexH: 0f);
 
-            _achScroll = MaterialLayout.CreateVerticalScrollView(_achPaneHost, "AchScroll", spacing: 11f, padding: new RectOffset(2, 6, 2, 6));
+            _achScroll = MaterialLayout.CreateVerticalScrollView(_achPaneHost, "AchScroll", spacing: 16f, padding: new RectOffset(2, 8, 4, 8));
 
-            // A2. Milestone 6 Trophy Wall (1-of-1 AI-Forged Signature Gear)
-            _trophyPaneHost = MaterialLayout.CreateChild(rightStage.Root, "TrophyWallPane");
+            // B. Milestone 6 Trophy Wall (1-of-1 Signature Gear)
+            _trophyPaneHost = MaterialLayout.CreateSdfSurface(col, "TrophyWallPane", MaterialTokens.SurfaceContainerLow, radius: 32f).rectTransform;
             MaterialLayout.SetLayout(_trophyPaneHost, flexW: 1f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddVLayout(_trophyPaneHost, spacing: 10f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(_trophyPaneHost, spacing: 12f, padding: new RectOffset(26, 26, 22, 22), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
             _trophyPaneHost.gameObject.SetActive(false);
 
-            var trRow = MaterialLayout.CreateChild(_trophyPaneHost, "TrophySummaryRow");
-            MaterialLayout.SetLayout(trRow, height: 22f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(trRow, spacing: 12f, padding: new RectOffset(4, 4, 0, 0), align: TextAnchor.MiddleLeft);
+            _trophySummaryTxt = MaterialLayout.CreateText(_trophyPaneHost, string.Empty, 15f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
+            MaterialLayout.SetLayout(_trophySummaryTxt, height: 24f, flexW: 1f, flexH: 0f);
 
-            _trophySummaryTxt = MaterialLayout.CreateText(trRow, string.Empty, 14.5f, MaterialTokens.TextSecondary, FontWeight.Medium);
-            MaterialLayout.SetLayout(_trophySummaryTxt, height: 22f, flexW: 1f, flexH: 0f);
+            _trophyScroll = MaterialLayout.CreateVerticalScrollView(_trophyPaneHost, "TrophyWallScroll", spacing: 14f, padding: new RectOffset(2, 8, 4, 8));
 
-            var trCue = MaterialLayout.CreateText(trRow, "[GREEN] EQUIP / UNEQUIP · TOUR-ONLY PERKS", 13f, MaterialTokens.Gold, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-            trCue.characterSpacing = 1.2f;
-            MaterialLayout.SetLayout(trCue, height: 20f, flexW: 0f, flexH: 0f);
-
-            _trophyScroll = MaterialLayout.CreateVerticalScrollView(_trophyPaneHost, "TrophyWallScroll", spacing: 12f, padding: new RectOffset(2, 6, 2, 6));
-
-            // B. Full Wallet Ledger View (toggled via Orange)
-            _fullLedgerHost = MaterialLayout.CreateChild(rightStage.Root, "FullLedgerHost");
+            // C. Full Wallet Ledger View (Orange Fret)
+            _fullLedgerHost = MaterialLayout.CreateSdfSurface(col, "FullLedgerHost", MaterialTokens.SurfaceContainerLow, radius: 32f).rectTransform;
             MaterialLayout.SetLayout(_fullLedgerHost, flexW: 1f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddVLayout(_fullLedgerHost, spacing: 12f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(_fullLedgerHost, spacing: 14f, padding: new RectOffset(28, 28, 24, 24), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
             _fullLedgerHost.gameObject.SetActive(false);
 
             var flTop = MaterialLayout.CreateChild(_fullLedgerHost, "FullLedgerTop");
-            MaterialLayout.SetLayout(flTop, height: 38f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(flTop, spacing: 12f, align: TextAnchor.MiddleLeft);
+            MaterialLayout.SetLayout(flTop, height: 44f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(flTop, spacing: 14f, align: TextAnchor.MiddleLeft);
 
-            _fullLedgerTitle = MaterialLayout.CreateText(flTop, "FULL WALLET LEDGER", 26f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_fullLedgerTitle, height: MaterialLayout.SafeLineHeight(26f), flexW: 1f, flexH: 0f);
+            _fullLedgerTitle = MaterialLayout.CreateDisplayText(flTop, "Personal Wallet Ledger", 28f, MaterialTokens.OnSurface, FontWeight.Heavy, allowOverflow: true);
+            MaterialLayout.SetLayout(_fullLedgerTitle, height: 36f, flexW: 1f, flexH: 0f);
 
-            var closeFlBtn = new FretActionButton(height: 36f, fontSize: 15f, padX: 16);
+            var closeFlBtn = new FretActionButton(height: 42f, fontSize: 15f, padX: 20);
             closeFlBtn.Mount(flTop);
-            closeFlBtn.Bind(new FretActionButtonProps("ACHIEVEMENTS", FretButtonVariant.SecondaryTonal, MaterialTokens.Crimson, ToggleFullLedger));
+            closeFlBtn.Bind(new FretActionButtonProps("Back to Badges", FretButtonVariant.SecondaryTonal, null, ToggleFullLedger));
 
-            _fullLedgerScroll = MaterialLayout.CreateVerticalScrollView(_fullLedgerHost, "FullLedgerScroll", spacing: 8f, padding: new RectOffset(2, 6, 2, 6));
+            _fullLedgerScroll = MaterialLayout.CreateVerticalScrollView(_fullLedgerHost, "FullLedgerScroll", spacing: 10f, padding: new RectOffset(2, 8, 4, 8));
         }
 
         protected override void RefreshScreen()
@@ -499,12 +432,39 @@ namespace YARG.Accounts.UI
                 CouchSessionService.SetActiveAccount(account.Id);
             }
 
-            _playerSwitcher.Bind(new SeatedPlayerSwitcherProps
+            _header.Bind(new TopHeaderProps
             {
-                Accounts = seats,
-                ActiveAccountId = account?.Id ?? Guid.Empty,
-                RightHintText = "OPENS TO ACTIVE PLAYER · [YELLOW] CYCLES SEATS",
+                Title = "Account & Achievements",
+                TitleFontSize = 38f,
+                LeftSubtitle = "Personal progression, badges, and wallet across all bands",
+                OnBackClick = () => MenuManager.Instance?.PopMenu(),
             });
+
+            // Top-right M3 Connected Account Switcher
+            _topSwitcherHost.DestroyChildren();
+            if (seats.Count > 0)
+            {
+                var items = new List<ConnectedButtonItem>(seats.Count);
+                foreach (var s in seats)
+                {
+                    Guid id = s.Account.Id;
+                    items.Add(new ConnectedButtonItem(id.ToString(), s.Account.DisplayName, () =>
+                    {
+                        CouchSessionService.SetActiveAccount(id);
+                        _focusedAchIndex = 0;
+                        RefreshScreen();
+                    }));
+                }
+                MaterialLayout.CreateConnectedButtonGroup(
+                    _topSwitcherHost,
+                    "AccountsGroup",
+                    items,
+                    activeId: (account?.Id ?? Guid.Empty).ToString(),
+                    height: 46f,
+                    fontSize: 15f,
+                    padX: 22,
+                    invertedActive: true);
+            }
 
             if (account == null)
             {
@@ -518,26 +478,39 @@ namespace YARG.Accounts.UI
             _ownedBadges = AccountContainer.GetOwnedBadges(account.Id);
             _forgedItems = AccountContainer.GetForgedItems(account.Id);
             var allBadges = AccountContainer.GetAllBadges();
-            int linkedProfiles = AccountContainer.GetLinkedProfileCount(account.Id);
             var allProgress = AccountContainer.GetAchievementProgress(account.Id);
             var tracks = AccountContainer.GetTrackSummaries(account.Id);
 
-            // 1. Hero Bar
-            _avatarTxt.text = MaterialTokens.BuildMonogram(account.DisplayName);
+            // 1. Left Profile Card
+            string init = !string.IsNullOrWhiteSpace(account.DisplayName) ? account.DisplayName.Trim()[..1].ToUpperInvariant() : "P";
+            _avatarTxt.text = init;
             _acctNameTxt.text = account.DisplayName;
+
             if (equippedBadge != null)
             {
                 _acctBadgePill.SetVisible(true);
                 Color bCol = MaterialTokens.Hex(equippedBadge.ColorHex);
-                _acctBadgePill.Bind(new BadgePillProps(equippedBadge.Tag, MaterialTokens.WithAlpha(bCol, 0.20f), bCol));
+                _acctBadgePill.Bind(new BadgePillProps($"[{equippedBadge.Tag}]", MaterialTokens.WithAlpha(bCol, 0.20f), bCol));
+
+                var pinTex = ShopArtCache.GetTexture(equippedBadge.IconPath);
+                if (pinTex != null)
+                {
+                    _avatarPinImg.texture = pinTex;
+                    _avatarPinImg.gameObject.SetActive(true);
+                    _avatarTxt.gameObject.SetActive(false);
+                }
+                else
+                {
+                    _avatarPinImg.gameObject.SetActive(false);
+                    _avatarTxt.gameObject.SetActive(true);
+                }
             }
             else
             {
                 _acctBadgePill.SetVisible(false);
+                _avatarPinImg.gameObject.SetActive(false);
+                _avatarTxt.gameObject.SetActive(true);
             }
-
-            string profileWord = linkedProfiles == 1 ? "1 Linked Profile" : $"{linkedProfiles} Linked Profiles";
-            _acctSubTxt.text = $"{profileWord} {dot} Lifetime ${stats.LifetimeCurrencyEarned:N0}";
 
             var arena = SplitCareerCalculator.GetArenaRank(stats.PersonalArenaXp);
             var session = SplitCareerCalculator.GetSessionProRank(stats.PersonalSessionProXp);
@@ -545,20 +518,36 @@ namespace YARG.Accounts.UI
             float arenaRatio = arena.IsMaxRank ? 1f : Mathf.Clamp01((float) (arena.CurrentXp - arena.RankFloorXp) / Math.Max(1L, arena.NextRankXp - arena.RankFloorXp));
             float sessionRatio = session.IsMaxRank ? 1f : Mathf.Clamp01((float) (session.CurrentXp - session.RankFloorXp) / Math.Max(1L, session.NextRankXp - session.RankFloorXp));
 
-            _arenaRankTxt.text = $"RANK {arena.Rank}";
-            _arenaTitleTxt.text = arena.Title;
-            _arenaPctTxt.text = $"{Mathf.RoundToInt(arenaRatio * 100f)}%";
-            _arenaBar.Bind(new ProgressBarProps(arenaRatio, fillLeft: MaterialTokens.CyanDeep, fillRight: MaterialTokens.Cyan));
+            _acctRankSubTxt.text = $"Rank {Math.Max(arena.Rank, session.Rank)} {dot} {(session.CurrentXp > arena.CurrentXp ? session.Title : arena.Title)}";
 
-            _sessionRankTxt.text = $"RANK {session.Rank}";
-            _sessionTitleTxt.text = session.Title;
-            _sessionPctTxt.text = $"{Mathf.RoundToInt(sessionRatio * 100f)}%";
-            _sessionBar.Bind(new ProgressBarProps(sessionRatio, fillLeft: MaterialTokens.Hex("#059669"), fillRight: MaterialTokens.EmeraldMint));
+            _arenaRowLeftTxt.text = $"Arena Rank {arena.Rank} ({arena.Title})";
+            _arenaRowRightTxt.text = arena.IsMaxRank ? $"{arena.CurrentXp:N0} Max" : $"{arena.CurrentXp:N0} / {arena.NextRankXp:N0} XP";
+            _arenaBar.Bind(new ProgressBarProps(arenaRatio, fillLeft: MaterialTokens.PrimaryGradientEnd, fillRight: MaterialTokens.Primary));
 
-            _walletValTxt.text = $"${account.CurrencyBalance:N0}";
-            _forgeValTxt.text = $"{account.ForgeTokens} FT";
+            _proRowLeftTxt.text = $"Session Pro Rank {session.Rank} ({session.Title})";
+            _proRowRightTxt.text = session.IsMaxRank ? $"{session.CurrentXp:N0} Max" : $"{session.CurrentXp:N0} / {session.NextRankXp:N0} XP";
+            _proBar.Bind(new ProgressBarProps(sessionRatio, fillLeft: MaterialTokens.Hex("#47A86E"), fillRight: MaterialTokens.StageSage));
 
-            // 2. Mastery Track + Milestone 6 Trophy Wall Pivot Bar ([BLUE])
+            _statWalletVal.text = $"${account.CurrencyBalance:N0}";
+            _statGoldVal.text = $"{stats.TotalGoldStarSongs:N0}";
+            _statFcVal.text = account.ForgeTokens > 0
+                ? $"{stats.TotalFcSongs:N0} FC {dot} {account.ForgeTokens} FT"
+                : $"{stats.TotalFcSongs:N0} FCs";
+            _statBadgesVal.text = $"{_ownedBadges.Count} / {Math.Max(1, allBadges.Count)}";
+
+            var (vMin, vMax) = AccountContainer.GetVocalRange(account.Id);
+            _vocalPresetTxt.text = VocalAutoFitCalculator.FormatShortPresetOrCustom(vMin, vMax).Replace("–", " to ");
+            _vocalMinNoteTxt.text = VocalAutoFitCalculator.FormatMidiNote(vMin);
+            _vocalMaxNoteTxt.text = VocalAutoFitCalculator.FormatMidiNote(vMax);
+
+            _shopCtaBtn.Bind(new FretActionButtonProps(
+                $"Open {account.DisplayName}'s Gear Shop",
+                FretButtonVariant.PrimaryCyan,
+                null,
+                OpenRegularGearShop,
+                "storefront"));
+
+            // 2. Track Pivot Rail
             int unlockedTotal = allProgress.Count(p => p.Unlocked);
             _trackIds.Clear();
             var pivotItems = new List<PivotPillItem>
@@ -568,7 +557,7 @@ namespace YARG.Accounts.UI
                     TrophyWallTrackId,
                     $"{MaterialTokens.StarGlyph()} Trophy Wall ({_forgedItems.Count})",
                     null,
-                    _forgedItems.Count > 0 ? MaterialTokens.Gold : (Color?) null),
+                    _forgedItems.Count > 0 ? MaterialTokens.Primary : (Color?) null),
             };
             _trackIds.Add("all");
             _trackIds.Add(TrophyWallTrackId);
@@ -592,46 +581,10 @@ namespace YARG.Accounts.UI
                 Items = pivotItems,
                 ActiveId = _activeTrackId,
                 ShowBlueFretIndicator = true,
-                RightHintText = IsShowingTrophyWall
-                    ? $"1-OF-1 SIGNATURE GEAR {dot} 0% QUICKPLAY EFFECT"
-                    : $"{allProgress.Count} ACHIEVEMENTS {dot} NO PAYWALL",
+                RightHintText = _showingFullLedger ? "Wallet Ledger" : null,
             });
 
-            // 3. Left Column: Nameplate, Vocal Range, Badge Grid & Recent Ledger
-            var (vMin, vMax) = AccountContainer.GetVocalRange(account.Id);
-            _vocalPresetTxt.text = $"{VocalAutoFitCalculator.FormatShortPresetOrCustom(vMin, vMax).ToUpperInvariant()} ▾";
-            _vocalMinNoteTxt.text = VocalAutoFitCalculator.FormatMidiNote(vMin);
-            _vocalMaxNoteTxt.text = VocalAutoFitCalculator.FormatMidiNote(vMax);
-
-            _badgeCountTxt.text = $"{_ownedBadges.Count} / {allBadges.Count} OWNED";
-            _nameplateNameTxt.text = account.DisplayName;
-            if (equippedBadge != null)
-            {
-                _nameplateBadgePill.SetVisible(true);
-                Color bCol = MaterialTokens.Hex(equippedBadge.ColorHex);
-                _nameplateBadgePill.Bind(new BadgePillProps(equippedBadge.Tag, MaterialTokens.WithAlpha(bCol, 0.20f), bCol));
-
-                var pinTex = YARG.Tour.UI.ShopArtCache.GetTexture(equippedBadge.IconPath);
-                if (pinTex != null)
-                {
-                    _nameplatePinImg.texture = pinTex;
-                    _nameplatePinImg.gameObject.SetActive(true);
-                    _nameplateRingTxt.gameObject.SetActive(false);
-                }
-                else
-                {
-                    _nameplatePinImg.gameObject.SetActive(false);
-                    _nameplateRingTxt.gameObject.SetActive(true);
-                }
-            }
-            else
-            {
-                _nameplateBadgePill.SetVisible(false);
-                _nameplatePinImg.gameObject.SetActive(false);
-                _nameplateRingTxt.gameObject.SetActive(true);
-            }
-
-            // Skip rebuilding cards + badge tiles + ledger rows on warm re-open when unchanged (SPA <15ms!)
+            // Skip rebuilding cards on warm re-open when unchanged
             string forgedSig = string.Join(",", _forgedItems.Select(f => $"{f.Id:N}:{(f.IsEquipped ? 1 : 0)}"));
             string sig = $"{account.Id}|{account.CurrencyBalance}|{account.ForgeTokens}|{stats.PersonalArenaXp}|{stats.PersonalSessionProXp}|{stats.TotalSongsCompleted}|{equippedBadge?.Id}|{_ownedBadges.Count}|{unlockedTotal}|{_activeTrackId}|{_showingFullLedger}|{forgedSig}";
             bool dataChanged = !string.Equals(sig, _lastHubRenderSignature, StringComparison.Ordinal);
@@ -639,10 +592,6 @@ namespace YARG.Accounts.UI
 
             if (dataChanged)
             {
-                BindBadgeGrid(account, equippedBadge, allBadges);
-                BindRecentLedger(account);
-
-                // 4. Right Column: Full Ledger OR Trophy Wall OR Achievements Grid
                 if (_showingFullLedger)
                 {
                     _achPaneHost.gameObject.SetActive(false);
@@ -662,161 +611,24 @@ namespace YARG.Accounts.UI
                     _fullLedgerHost.gameObject.SetActive(false);
                     _trophyPaneHost.gameObject.SetActive(false);
                     _achPaneHost.gameObject.SetActive(true);
-                    BindAchievementsGrid(account, stats, allProgress, dot);
+                    BindAchievementsGrid(account, stats, allProgress, equippedBadge, dot);
                 }
             }
 
             BindFooter();
         }
 
-        private void BindBadgeGrid(PlayerAccountRecord account, AccountBadgeInfo? equippedBadge, IReadOnlyList<AccountBadgeInfo> allBadges)
+        private void BindAchievementsGrid(
+            PlayerAccountRecord account,
+            AccountAggregateStats stats,
+            List<AchievementProgress> allProgress,
+            AccountBadgeInfo? equippedBadge,
+            string dot)
         {
-            _badgeGridHost.DestroyChildren();
-
-            var ownedIds = new HashSet<string>(_ownedBadges.Select(b => b.Id), StringComparer.OrdinalIgnoreCase);
-            var displayBadges = _ownedBadges
-                .Concat(allBadges.Where(b => !ownedIds.Contains(b.Id)))
-                .Take(6)
-                .ToList();
-
-            RectTransform? rowRt = null;
-            for (int i = 0; i < displayBadges.Count; i++)
-            {
-                if (i % 2 == 0)
-                {
-                    rowRt = MaterialLayout.CreateChild(_badgeGridHost, $"BadgeRow_{i / 2}");
-                    MaterialLayout.SetLayout(rowRt, height: 38f, flexW: 1f, flexH: 0f);
-                    MaterialLayout.AddHLayout(rowRt, spacing: 7f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
-                }
-
-                var badge = displayBadges[i];
-                bool owned = ownedIds.Contains(badge.Id);
-                bool eq = equippedBadge != null && string.Equals(equippedBadge.Id, badge.Id, StringComparison.OrdinalIgnoreCase);
-                Color tagCol = MaterialTokens.Hex(badge.ColorHex);
-
-                var slot = MaterialLayout.CreatePanel(
-                    rowRt!,
-                    $"Badge_{badge.Id}",
-                    eq ? MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.16f) : new Color(1f, 1f, 1f, 0.045f),
-                    radius: 9,
-                    borderColor: eq ? MaterialTokens.Cyan : null,
-                    borderThickness: eq ? 2 : 0,
-                    raycastTarget: owned);
-                MaterialLayout.SetLayout(slot, width: 100f, flexW: 1f, flexH: 1f);
-                MaterialLayout.AddHLayout(slot, spacing: 6f, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleLeft);
-
-                var cg = slot.gameObject.AddComponent<CanvasGroup>();
-                cg.alpha = owned ? 1f : 0.45f;
-
-                var tagTxt = MaterialLayout.CreateText(slot, $"[{badge.Tag}]", 12.5f, tagCol, FontWeight.Bold);
-                MaterialLayout.SetLayout(tagTxt, height: 18f, flexW: 1f, flexH: 0f);
-
-                if (eq)
-                {
-                    var onTxt = MaterialLayout.CreateText(slot, "ON", 12f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-                    MaterialLayout.SetLayout(onTxt, height: 18f, flexW: 0f, flexH: 0f);
-                }
-
-                if (owned)
-                {
-                    string capturedBadgeId = badge.Id;
-                    string capturedTag = badge.Tag;
-                    Guid accId = account.Id;
-                    MaterialLayout.MakeInteractive(slot, () =>
-                    {
-                        AccountContainer.SetEquippedBadge(accId, eq ? null : capturedBadgeId);
-                        ToastManager.ToastSuccess(eq ? "Unequipped flex badge." : $"Equipped [{capturedTag}]!");
-                        RefreshScreen();
-                    });
-                }
-            }
-
-            if (displayBadges.Count % 2 == 1 && rowRt != null)
-            {
-                var filler = MaterialLayout.CreateChild(rowRt, "BadgeFiller");
-                MaterialLayout.SetLayout(filler, width: 100f, flexW: 1f, flexH: 1f);
-            }
-        }
-
-        private void BindRecentLedger(PlayerAccountRecord account)
-        {
-            _recentLedgerHost.DestroyChildren();
-            var entries = AccountContainer.GetRecentLedger(account.Id, limit: 3);
-
-            if (entries.Count == 0)
-            {
-                var empty = MaterialLayout.CreatePanel(_recentLedgerHost, "EmptyLedger", MaterialTokens.BgWell, radius: 9);
-                MaterialLayout.SetLayout(empty, height: 42f, flexW: 1f, flexH: 0f);
-                MaterialLayout.AddHLayout(empty, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
-                MaterialLayout.CreateText(empty, "Complete a song or gig to start earning Cash!", 13.5f, MaterialTokens.TextSecondary, FontWeight.Regular);
-                return;
-            }
-
-            foreach (var rec in entries)
-            {
-                MountLedgerRow(_recentLedgerHost, rec, height: 38f);
-            }
-        }
-
-        private void BindFullLedger(PlayerAccountRecord account)
-        {
-            var entries = AccountContainer.GetRecentLedger(account.Id, limit: 40);
-            _fullLedgerTitle.text = $"{account.DisplayName} · WALLET LEDGER ({entries.Count})";
-            _fullLedgerScroll.content.DestroyChildren();
-
-            if (entries.Count == 0)
-            {
-                var empty = MaterialLayout.CreatePanel(_fullLedgerScroll.content, "EmptyFullLedger", MaterialTokens.BgWell, radius: 11);
-                MaterialLayout.SetLayout(empty, height: 64f, flexW: 1f, flexH: 0f);
-                MaterialLayout.AddHLayout(empty, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleCenter);
-                MaterialLayout.CreateText(empty, "No wallet transactions recorded yet.", 15f, MaterialTokens.TextSecondary, FontWeight.Medium, TextAlignmentOptions.Center);
-                return;
-            }
-
-            foreach (var rec in entries)
-            {
-                MountLedgerRow(_fullLedgerScroll.content, rec, height: 46f, showTimestamp: true);
-            }
-        }
-
-        private static void MountLedgerRow(RectTransform parent, CurrencyLedgerRecord rec, float height, bool showTimestamp = false)
-        {
-            var row = MaterialLayout.CreatePanel(parent, $"Ledger_{rec.Id}", MaterialTokens.BgWell, radius: 9);
-            MaterialLayout.SetLayout(row, height: height, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(row, spacing: 10f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
-
-            bool positive = rec.Delta >= 0;
-            Color deltaCol = !positive
-                ? MaterialTokens.CrimsonSoft
-                : string.Equals(rec.Source, "Achievement", StringComparison.OrdinalIgnoreCase)
-                    ? MaterialTokens.Gold
-                    : MaterialTokens.Emerald;
-            string deltaStr = positive ? $"+${rec.Delta:N0}" : $"-${Math.Abs(rec.Delta):N0}";
-
-            var dTxt = MaterialLayout.CreateText(row, deltaStr, 13.5f, deltaCol, FontWeight.Heavy, allowOverflow: true);
-            MaterialLayout.SetLayout(dTxt, width: 68f, height: 20f, flexW: 0f, flexH: 0f);
-
-            var descTxt = MaterialLayout.CreateText(row, rec.Description, 13.5f, MaterialTokens.TextSecondary, FontWeight.Regular);
-            MaterialLayout.SetLayout(descTxt, height: 20f, flexW: 1f, flexH: 0f);
-
-            if (showTimestamp)
-            {
-                var ts = MaterialLayout.CreateText(row, rec.Timestamp.ToLocalTime().ToString("MMM d HH:mm"), 13f, MaterialTokens.TextMuted, FontWeight.Medium, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-                MaterialLayout.SetLayout(ts, height: 20f, flexW: 0f, flexH: 0f);
-            }
-
-            var balTxt = MaterialLayout.CreateText(row, $"${rec.BalanceAfter:N0}", 13.5f, MaterialTokens.TextLight, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-            MaterialLayout.SetLayout(balTxt, height: 20f, flexW: 0f, flexH: 0f);
-        }
-
-        private void BindAchievementsGrid(PlayerAccountRecord account, AccountAggregateStats stats, List<AchievementProgress> allProgress, string dot)
-        {
-            string star = MaterialTokens.StarGlyph();
-            _achSummaryTxt.text =
-                $"<color=#FFFFFF><b>{stats.TotalSongsCompleted:N0}</b></color> Songs  {dot}  " +
-                $"<color=#FFFFFF><b>{stats.TotalBestStars:N0}{star}</b></color> Best Stars  {dot}  " +
-                $"<color=#FFFFFF><b>{stats.TotalGoldStarSongs:N0}</b></color> Gold  {dot}  " +
-                $"<color=#FFFFFF><b>{stats.TotalFcSongs:N0}</b></color> Full Combos";
+            int unlockedTotal = allProgress.Count(p => p.Unlocked);
+            long bonusEarned = allProgress.Where(p => p.Unlocked).Sum(p => (long) p.Definition.RewardCurrency);
+            _achSectionTitleTxt.text = "Showcase Badges & Milestones";
+            _achSectionMetaTxt.text = $"{unlockedTotal} Unlocked {dot} +${bonusEarned:N0} Milestone Cash {dot} {stats.TotalSongsCompleted:N0} Songs";
 
             var filtered = string.Equals(_activeTrackId, "all", StringComparison.OrdinalIgnoreCase)
                 ? allProgress
@@ -825,7 +637,6 @@ namespace YARG.Accounts.UI
                     _activeTrackId,
                     StringComparison.OrdinalIgnoreCase)).ToList();
 
-            // Show unlocked first, then highest completion progress
             filtered = filtered
                 .OrderByDescending(p => p.Unlocked)
                 .ThenByDescending(p => p.TargetValue > 0 ? (double) p.CurrentValue / p.TargetValue : 0.0)
@@ -835,122 +646,130 @@ namespace YARG.Accounts.UI
             _achScroll.content.DestroyChildren();
             _achCards.Clear();
 
+            const int cols = 3;
             RectTransform? rowRt = null;
             for (int i = 0; i < filtered.Count; i++)
             {
-                if (i % 2 == 0)
+                if (i % cols == 0)
                 {
-                    rowRt = MaterialLayout.CreateChild(_achScroll.content, $"AchRow_{i / 2}");
-                    MaterialLayout.SetLayout(rowRt, height: 146f, flexW: 1f, flexH: 0f);
-                    MaterialLayout.AddHLayout(rowRt, spacing: 11f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
+                    rowRt = MaterialLayout.CreateChild(_achScroll.content, $"AchRow_{i / cols}");
+                    MaterialLayout.SetLayout(rowRt, height: 224f, flexW: 1f, flexH: 0f);
+                    MaterialLayout.AddHLayout(rowRt, spacing: 16f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
                 }
 
-                var card = MountAchievementCard(rowRt!, filtered[i], i);
+                var card = MountAchievementCard(rowRt!, filtered[i], equippedBadge, i, dot);
                 _achCards.Add(card);
             }
 
-            if (filtered.Count % 2 == 1 && rowRt != null)
+            int rem = filtered.Count % cols;
+            if (rem != 0 && rowRt != null)
             {
-                var filler = MaterialLayout.CreateChild(rowRt, "AchFiller");
-                MaterialLayout.SetLayout(filler, width: 100f, flexW: 1f, flexH: 1f);
+                for (int f = rem; f < cols; f++)
+                {
+                    var filler = MaterialLayout.CreateChild(rowRt, $"AchFiller_{f}");
+                    MaterialLayout.SetLayout(filler, width: 100f, flexW: 1f, flexH: 1f);
+                }
             }
 
             _focusedAchIndex = _achCards.Count > 0 ? Mathf.Clamp(_focusedAchIndex, 0, _achCards.Count - 1) : 0;
             ApplyAchFocusVisuals(scrollIntoView: false);
         }
 
-        private MountedAchCard MountAchievementCard(RectTransform rowParent, AchievementProgress prog, int index)
+        private MountedAchCard MountAchievementCard(
+            RectTransform rowParent,
+            AchievementProgress prog,
+            AccountBadgeInfo? equippedBadge,
+            int index,
+            string dot)
         {
             var def = prog.Definition;
             bool unlocked = prog.Unlocked;
+            bool isPinned = unlocked &&
+                equippedBadge != null &&
+                !string.IsNullOrWhiteSpace(def.RewardUnlockItemId) &&
+                string.Equals(equippedBadge.Id, def.RewardUnlockItemId, StringComparison.OrdinalIgnoreCase);
 
-            var card = MaterialLayout.CreatePanel(
+            var cardSdf = MaterialLayout.CreateSdfSurface(
                 rowParent,
                 $"Ach_{def.Id}",
-                unlocked ? MaterialTokens.Hex("#102820", 0.88f) : MaterialTokens.BgWell,
-                radius: 13,
+                MaterialTokens.SurfaceContainerLow,
+                radius: 28f,
                 raycastTarget: true);
-            MaterialLayout.SetLayout(card, width: 100f, flexW: 1f, flexH: 1f);
+            MaterialLayout.SetLayout(cardSdf, width: 100f, flexW: 1f, flexH: 1f);
 
-            var cg = card.gameObject.AddComponent<CanvasGroup>();
-            var bg = card.GetComponent<Image>();
+            var cg = cardSdf.gameObject.AddComponent<CanvasGroup>();
+            MaterialLayout.AddVLayout(cardSdf, spacing: 10f, padding: new RectOffset(22, 22, 20, 18), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
-            var barRt = MaterialLayout.CreatePanel(card, "FocusLeftBar", MaterialTokens.Cyan, radius: 3);
-            barRt.anchorMin = new Vector2(0f, 0f);
-            barRt.anchorMax = new Vector2(0f, 1f);
-            barRt.offsetMin = new Vector2(0f, 10f);
-            barRt.offsetMax = new Vector2(5f, -10f);
-            MaterialLayout.SetLayout(barRt, ignoreLayout: true);
-            var leftBar = barRt.GetComponent<Image>();
-            leftBar.gameObject.SetActive(false);
+            // Top: 52x52 Icon Badge + Status Pill
+            var top = MaterialLayout.CreateChild(cardSdf.rectTransform, "Top");
+            MaterialLayout.SetLayout(top, height: 52f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(top, spacing: 10f, align: TextAnchor.MiddleLeft);
 
-            var halo = MaterialLayout.AddFocusHalo(card, radius: 13, MaterialTokens.Cyan);
+            var iconBox = MaterialLayout.CreateSdfSurface(
+                top,
+                "IconBox",
+                unlocked ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainer,
+                radius: 18f);
+            MaterialLayout.SetLayout(iconBox, width: 52f, height: 52f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(iconBox, align: TextAnchor.MiddleCenter);
 
-            MaterialLayout.AddVLayout(card, spacing: 6f, padding: new RectOffset(16, 16, 12, 12), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            string catLower = (def.Category ?? string.Empty).ToLowerInvariant();
+            string iconName = catLower.Contains("tour") ? "stadium"
+                : catLower.Contains("guitar") || catLower.Contains("pro") ? "workspace_premium"
+                : catLower.Contains("band") || catLower.Contains("coop") ? "groups"
+                : catLower.Contains("streak") || catLower.Contains("fc") ? "local_fire_department"
+                : "emoji_events";
+            var iconImg = MaterialLayout.CreateIcon(iconBox.rectTransform, iconName, 26f, unlocked ? MaterialTokens.Primary : MaterialTokens.OnSurfaceVariant);
 
-            // Top: Badge Tag + Cash Reward
-            var top = MaterialLayout.CreateChild(card, "Top");
-            MaterialLayout.SetLayout(top, height: 18f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(top, spacing: 8f, align: TextAnchor.MiddleLeft);
+            MaterialLayout.CreateSpacer(top, flexW: true);
 
-            string tagLabel = !string.IsNullOrWhiteSpace(def.RewardBadgeTag)
-                ? $"[{def.RewardBadgeTag}]"
-                : def.Category.ToUpperInvariant();
-            Color tagColor = !string.IsNullOrWhiteSpace(def.RewardBadgeColor)
-                ? MaterialTokens.Hex(def.RewardBadgeColor!)
-                : MaterialTokens.Cyan;
-            var tagTxt = MaterialLayout.CreateText(top, tagLabel, 13f, tagColor, FontWeight.Bold, allowOverflow: true);
-            MaterialLayout.SetLayout(tagTxt, height: 18f, flexW: 1f, flexH: 0f);
+            string pillStr = isPinned
+                ? "Pinned"
+                : unlocked
+                    ? "Unlocked"
+                    : prog.TargetValue >= 1000
+                        ? $"{MaterialTokens.FormatShortNumber(prog.CurrentValue)} / {MaterialTokens.FormatShortNumber(prog.TargetValue)}"
+                        : $"{prog.CurrentValue:N0} / {prog.TargetValue:N0}";
 
-            if (def.RewardCurrency > 0)
-            {
-                var cashTxt = MaterialLayout.CreateText(top, $"+${def.RewardCurrency:N0}", 14f, MaterialTokens.EmeraldBright, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-                MaterialLayout.SetLayout(cashTxt, height: 18f, flexW: 0f, flexH: 0f);
-            }
+            var pillSdf = MaterialLayout.CreateSdfPill(
+                top,
+                "StatusPill",
+                unlocked ? MaterialTokens.TertiaryContainer : MaterialTokens.SurfaceContainerHigh);
+            MaterialLayout.SetLayout(pillSdf, height: 28f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(pillSdf, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleCenter);
+            var pillTxt = MaterialLayout.CreateText(
+                pillSdf.rectTransform,
+                pillStr,
+                12.5f,
+                unlocked ? MaterialTokens.StageSage : MaterialTokens.OnSurfaceVariant,
+                FontWeight.Bold,
+                TextAlignmentOptions.Center,
+                allowOverflow: true);
+            MaterialLayout.SetLayout(pillTxt, height: 18f, flexW: 0f, flexH: 0f);
 
-            // Middle: Title + Description
-            var titleTxt = MaterialLayout.CreateText(card, def.Name, 22f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true);
-            MaterialLayout.SetLayout(titleTxt, height: MaterialLayout.SafeLineHeight(22f), flexW: 1f, flexH: 0f);
+            // Title + Description
+            var titleTxt = MaterialLayout.CreateDisplayText(cardSdf.rectTransform, def.Name, 21f, MaterialTokens.OnSurface, FontWeight.Heavy);
+            MaterialLayout.SetLayout(titleTxt, height: MaterialLayout.SafeLineHeight(21f), flexW: 1f, flexH: 0f);
 
-            var descTxt = MaterialLayout.CreateText(card, def.Description, 13.5f, MaterialTokens.TextSecondary, FontWeight.Regular, wrap: true);
-            MaterialLayout.SetLayout(descTxt, flexW: 1f, flexH: 1f, minH: 20f);
+            var descTxt = MaterialLayout.CreateText(cardSdf.rectTransform, def.Description, 14f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, wrap: true);
+            MaterialLayout.SetLayout(descTxt, flexW: 1f, flexH: 1f, minH: 36f);
 
-            // Footer: Progress Bar + Status
-            var foot = MaterialLayout.CreateChild(card, "Foot");
-            MaterialLayout.SetLayout(foot, height: 20f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(foot, spacing: 10f, align: TextAnchor.MiddleLeft);
-
-            float ratio = unlocked ? 1f : (prog.TargetValue > 0 ? Mathf.Clamp01((float) prog.CurrentValue / prog.TargetValue) : 0f);
-            Color fillCol = unlocked ? MaterialTokens.Emerald : MaterialTokens.Cyan;
-            var pbar = new ProgressBar(barHeight: 7f, showCaptionRow: false);
-            pbar.Mount(foot);
-            MaterialLayout.SetLayout(pbar.Root, flexW: 1f, flexH: 0f);
-            pbar.Bind(new ProgressBarProps(ratio, fillLeft: fillCol, fillRight: fillCol));
-
-            if (unlocked)
-            {
-                var ck = MaterialLayout.CreateChild(foot, "CheckIcon");
-                MaterialLayout.SetLayout(ck, width: 14f, height: 14f, flexW: 0f, flexH: 0f);
-                var ckImg = ck.gameObject.AddComponent<Image>();
-                ckImg.sprite = MaterialTokens.GetCheckmarkSprite();
-                ckImg.color = MaterialTokens.EmeraldBright;
-                ckImg.raycastTarget = false;
-
-                var unlTxt = MaterialLayout.CreateText(foot, "UNLOCKED", 13f, MaterialTokens.EmeraldBright, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-                MaterialLayout.SetLayout(unlTxt, height: 18f, flexW: 0f, flexH: 0f);
-            }
-            else
-            {
-                string progStr = prog.TargetValue >= 1000
-                    ? $"{MaterialTokens.FormatShortNumber(prog.CurrentValue)} / {MaterialTokens.FormatShortNumber(prog.TargetValue)}"
-                    : $"{prog.CurrentValue:N0} / {prog.TargetValue:N0}";
-                var pTxt = MaterialLayout.CreateText(foot, progStr, 13f, MaterialTokens.TextSecondary, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-                MaterialLayout.SetLayout(pTxt, height: 18f, flexW: 0f, flexH: 0f);
-            }
+            // Footer Reward Line
+            string rewardStr = def.RewardCurrency > 0 ? $"+${def.RewardCurrency:N0} Reward" : "Flex Badge";
+            string footStr = unlocked
+                ? $"Unlocked {dot} {rewardStr}"
+                : $"{Math.Max(0L, prog.TargetValue - prog.CurrentValue):N0} remaining {dot} {rewardStr}";
+            var footTxt = MaterialLayout.CreateText(
+                cardSdf.rectTransform,
+                footStr,
+                13.5f,
+                unlocked ? MaterialTokens.Primary : MaterialTokens.OnSurfaceVariant,
+                FontWeight.Bold);
+            MaterialLayout.SetLayout(footTxt, height: 20f, flexW: 1f, flexH: 0f);
 
             int capturedIdx = index;
             MaterialLayout.MakeInteractive(
-                card,
+                cardSdf.rectTransform,
                 onClick: () =>
                 {
                     _focusedAchIndex = capturedIdx;
@@ -969,12 +788,59 @@ namespace YARG.Accounts.UI
             return new MountedAchCard
             {
                 Progress = prog,
-                Root = card,
+                Root = cardSdf.rectTransform,
                 Group = cg,
-                Bg = bg,
-                LeftBar = leftBar,
-                FocusHalo = halo,
+                Bg = cardSdf,
+                IconBox = iconBox,
+                IconImg = iconImg,
+                PillBg = pillSdf,
+                PillTxt = pillTxt,
+                TitleTxt = titleTxt,
+                DescTxt = descTxt,
+                FootTxt = footTxt,
             };
+        }
+
+        private void ApplyAchFocusVisuals(bool scrollIntoView)
+        {
+            for (int i = 0; i < _achCards.Count; i++)
+            {
+                bool focused = i == _focusedAchIndex;
+                var c = _achCards[i];
+                bool unlocked = c.Progress.Unlocked;
+
+                c.Group.alpha = focused ? 1f : (unlocked ? 0.96f : 0.84f);
+                if (focused)
+                {
+                    c.Bg.color = MaterialTokens.FocusSurface;
+                    c.Bg.SetElevationShadow(26f, -12f, 0.52f);
+                    c.IconBox.color = MaterialTokens.Primary;
+                    if (c.IconImg != null) c.IconImg.color = MaterialTokens.OnPrimary;
+                    c.PillBg.color = MaterialTokens.OnPrimary;
+                    c.PillTxt.color = MaterialTokens.OnPrimaryContainer;
+                    c.TitleTxt.color = MaterialTokens.OnFocusSurface;
+                    c.DescTxt.color = MaterialTokens.OnFocusSubtext;
+                    c.FootTxt.color = MaterialTokens.Hex("#8B5700");
+                }
+                else
+                {
+                    c.Bg.color = MaterialTokens.SurfaceContainerLow;
+                    c.Bg.ClearShadow();
+                    c.IconBox.color = unlocked ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainer;
+                    if (c.IconImg != null) c.IconImg.color = unlocked ? MaterialTokens.Primary : MaterialTokens.OnSurfaceVariant;
+                    c.PillBg.color = unlocked ? MaterialTokens.TertiaryContainer : MaterialTokens.SurfaceContainerHigh;
+                    c.PillTxt.color = unlocked ? MaterialTokens.StageSage : MaterialTokens.OnSurfaceVariant;
+                    c.TitleTxt.color = MaterialTokens.OnSurface;
+                    c.DescTxt.color = MaterialTokens.OnSurfaceVariant;
+                    c.FootTxt.color = unlocked ? MaterialTokens.Primary : MaterialTokens.OnSurfaceVariant;
+                }
+            }
+
+            if (scrollIntoView && _focusedAchIndex >= 0 && _focusedAchIndex < _achCards.Count)
+            {
+                var rowParent = _achCards[_focusedAchIndex].Root.parent as RectTransform;
+                MaterialLayout.ScrollIntoView(_achScroll, rowParent ?? _achCards[_focusedAchIndex].Root);
+            }
         }
 
         private void BindTrophyWall(PlayerAccountRecord account, string dot)
@@ -982,51 +848,48 @@ namespace YARG.Accounts.UI
             string star = MaterialTokens.StarGlyph();
             int equippedCount = _forgedItems.Count(f => f.IsEquipped);
             _trophySummaryTxt.text =
-                $"<color=#FACC15><b>{star} {_forgedItems.Count}</b></color> Signature Artifact(s)  {dot}  " +
-                $"<color=#4ADE80><b>{equippedCount}</b></color> Equipped  {dot}  " +
-                $"Balance: <color=#FACC15><b>{account.ForgeTokens} FT</b></color>";
+                $"<color=#F5BC4E><b>{star} {_forgedItems.Count}</b></color> Signature Artifact(s)  {dot}  " +
+                $"<color=#7FD6A0><b>{equippedCount}</b></color> Equipped  {dot}  " +
+                $"Forge Balance: <color=#F5BC4E><b>{account.ForgeTokens} FT</b></color>";
 
             _trophyScroll.content.DestroyChildren();
             _trophyCards.Clear();
 
             if (_forgedItems.Count == 0)
             {
-                var empty = MaterialLayout.CreatePanel(
+                var empty = MaterialLayout.CreateSdfSurface(
                     _trophyScroll.content,
                     "EmptyTrophyWall",
-                    MaterialTokens.BgWell,
-                    radius: 15,
-                    borderColor: MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.30f),
-                    borderThickness: 1);
-                MaterialLayout.SetLayout(empty, height: 220f, flexW: 1f, flexH: 0f);
-                MaterialLayout.AddVLayout(empty, spacing: 10f, padding: new RectOffset(28, 28, 26, 26), align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: false);
+                    MaterialTokens.SurfaceContainer,
+                    radius: 26f,
+                    borderColor: MaterialTokens.PrimarySubtleRing,
+                    borderThickness: 1.5f).rectTransform;
+                MaterialLayout.SetLayout(empty, height: 240f, flexW: 1f, flexH: 0f);
+                MaterialLayout.AddVLayout(empty, spacing: 14f, padding: new RectOffset(32, 32, 28, 28), align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: false);
 
-                var title = MaterialLayout.CreateText(empty, $"{star} NO 1-OF-1 SIGNATURE GEAR FORGED YET", 24f, MaterialTokens.Gold, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
-                MaterialLayout.SetLayout(title, height: MaterialLayout.SafeLineHeight(24f), flexW: 1f, flexH: 0f);
+                var title = MaterialLayout.CreateDisplayText(empty, $"{star} No 1-of-1 Signature Gear Forged Yet", 26f, MaterialTokens.Primary, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+                MaterialLayout.SetLayout(title, height: 34f, flexW: 1f, flexH: 0f);
 
                 string subMsg = account.ForgeTokens > 0
-                    ? $"You have {account.ForgeTokens} AI Forge Token(s) ready! Open the ★ AI Forge Studio in Gear Shop to craft your first 1-of-1 Signature Highway, Guitar Finish, or Enamel Crest."
-                    : "Earn AI Forge Tokens by clearing Venue Headliners, finishing Tours, or winning Promoter Wager Gigs, then forge 1-of-1 gear seeded by your exact gig setlist!";
-                var desc = MaterialLayout.CreateText(empty, subMsg, 14.5f, MaterialTokens.TextSecondary, FontWeight.Regular, TextAlignmentOptions.Center, wrap: true);
-                MaterialLayout.SetLayout(desc, flexW: 1f, flexH: 0f, minH: 38f);
+                    ? $"You have {account.ForgeTokens} AI Forge Token(s) ready! Open the AI Forge Studio in Gear Shop to craft your first 1-of-1 Signature Highway, Guitar Finish, or Enamel Crest."
+                    : "Earn AI Forge Tokens by clearing Venue Headliners, finishing Tours, or winning Promoter Wager Gigs, then forge 1-of-1 gear seeded by your exact gig setlist.";
+                var desc = MaterialLayout.CreateText(empty, subMsg, 15.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, TextAlignmentOptions.Center, wrap: true);
+                MaterialLayout.SetLayout(desc, flexW: 1f, flexH: 0f, minH: 44f);
 
-                var btnRow = MaterialLayout.CreateChild(empty, "OpenForgeBtnRow");
-                MaterialLayout.SetLayout(btnRow, height: 44f, flexW: 1f, flexH: 0f);
-                MaterialLayout.AddHLayout(btnRow, align: TextAnchor.MiddleCenter);
-
-                var openBtn = new FretActionButton(height: 42f, fontSize: 16f, padX: 22, minWidth: 260f);
-                openBtn.Mount(btnRow);
+                var openBtn = new FretActionButton(height: 50f, fontSize: 18f, padX: 28, minWidth: 280f);
+                openBtn.Mount(empty);
                 openBtn.Bind(new FretActionButtonProps(
-                    account.ForgeTokens > 0 ? $"OPEN {star} AI FORGE ({account.ForgeTokens} FT)" : $"OPEN {star} AI FORGE STUDIO",
+                    account.ForgeTokens > 0 ? $"Open AI Forge ({account.ForgeTokens} FT)" : "Open AI Forge Studio",
                     FretButtonVariant.PrimaryCyan,
-                    MaterialTokens.Gold,
-                    OpenGearShop));
+                    null,
+                    OpenAiForgeShop,
+                    "auto_awesome"));
                 return;
             }
 
             for (int i = 0; i < _forgedItems.Count; i++)
             {
-                var card = MountTrophyCard(_trophyScroll.content, account, _forgedItems[i], i, dot, star);
+                var card = MountTrophyCard(_trophyScroll.content, _forgedItems[i], i, dot, star);
                 _trophyCards.Add(card);
             }
 
@@ -1036,129 +899,75 @@ namespace YARG.Accounts.UI
 
         private MountedTrophyCard MountTrophyCard(
             RectTransform parent,
-            PlayerAccountRecord account,
             ForgedItemRecord item,
             int index,
             string dot,
             string star)
         {
-            Color primaryCol = MaterialTokens.Hex(item.PrimaryColorHex);
             Color accentCol = MaterialTokens.Hex(item.AccentColorHex);
             Color rarityCol = MaterialTokens.Hex(ForgedRarityTiers.GetRarityColorHex(item.RarityTier));
             bool eq = item.IsEquipped;
 
-            var card = MaterialLayout.CreatePanel(
+            var cardSdf = MaterialLayout.CreateSdfSurface(
                 parent,
                 $"Trophy_{item.Id:N}",
-                eq ? MaterialTokens.Hex("#102820", 0.90f) : MaterialTokens.BgWell,
-                radius: 14,
+                MaterialTokens.SurfaceContainer,
+                radius: 24f,
+                borderColor: eq ? MaterialTokens.StageSage : MaterialTokens.OutlineVariant,
+                borderThickness: eq ? 2f : 1f,
                 raycastTarget: true);
-            MaterialLayout.SetLayout(card, height: 158f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(cardSdf, height: 156f, flexW: 1f, flexH: 0f);
+            var cg = cardSdf.gameObject.AddComponent<CanvasGroup>();
 
-            var cg = card.gameObject.AddComponent<CanvasGroup>();
-            var bg = card.GetComponent<Image>();
+            MaterialLayout.AddHLayout(cardSdf, spacing: 18f, padding: new RectOffset(20, 20, 16, 16), align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: true);
 
-            var barRt = MaterialLayout.CreatePanel(card, "FocusLeftBar", accentCol, radius: 3);
-            barRt.anchorMin = new Vector2(0f, 0f);
-            barRt.anchorMax = new Vector2(0f, 1f);
-            barRt.offsetMin = new Vector2(0f, 10f);
-            barRt.offsetMax = new Vector2(5f, -10f);
-            MaterialLayout.SetLayout(barRt, ignoreLayout: true);
-            var leftBar = barRt.GetComponent<Image>();
-            leftBar.gameObject.SetActive(false);
-
-            var halo = MaterialLayout.AddFocusHalo(card, radius: 14, accentCol);
-
-            MaterialLayout.AddHLayout(card, spacing: 16f, padding: new RectOffset(16, 16, 13, 13), align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: true);
-
-            // Left 126x130 Forged Artwork Thumbnail Well
-            var artFrame = MaterialLayout.CreatePanel(
-                card,
+            var artRaw = MaterialLayout.CreateSdfArt(
+                cardSdf.rectTransform,
                 "ArtPreview",
-                MaterialTokens.Hex("#070B14"),
-                radius: 12,
-                borderColor: MaterialTokens.WithAlpha(accentCol, 0.58f),
-                borderThickness: 2);
-            MaterialLayout.SetLayout(artFrame, width: 126f, height: 130f, flexW: 0f, flexH: 0f);
-            artFrame.gameObject.AddComponent<RectMask2D>();
+                radius: 18f,
+                texture: ShopArtCache.GetPersistentTexture(item.AssetRelativePath) ?? V3AssetCache.GetFallbackAlbumTexture(index));
+            MaterialLayout.SetLayout(artRaw, width: 120f, height: 120f, flexW: 0f, flexH: 0f);
 
-            var forgedTex = ShopArtCache.GetPersistentTexture(item.AssetRelativePath);
-            if (forgedTex != null)
-            {
-                var imgGo = MaterialLayout.CreateChild(artFrame, "ForgedRawImg");
-                imgGo.anchorMin = Vector2.zero;
-                imgGo.anchorMax = Vector2.one;
-                imgGo.offsetMin = new Vector2(2f, 2f);
-                imgGo.offsetMax = new Vector2(-2f, -2f);
-                var raw = imgGo.gameObject.AddComponent<RawImage>();
-                raw.texture = forgedTex;
-                raw.raycastTarget = false;
-            }
-            else
-            {
-                MaterialLayout.AddVLayout(artFrame, spacing: 6f, align: TextAnchor.MiddleCenter);
-                var mono = MaterialLayout.CreateText(artFrame, $"[{item.GetEffectiveBadgeTag()}]", 14f, accentCol, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-                MaterialLayout.SetLayout(mono, height: 22f, flexW: 0f, flexH: 0f);
-                MaterialLayout.CreateStatusDot(artFrame, primaryCol, size: 18f);
-            }
-
-            // Right Metadata Column
-            var col = MaterialLayout.CreateChild(card, "MetaCol");
+            var col = MaterialLayout.CreateChild(cardSdf.rectTransform, "MetaCol");
             MaterialLayout.SetLayout(col, width: 0f, flexW: 1f, flexH: 1f, minW: 0f);
             MaterialLayout.AddVLayout(col, spacing: 5f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
             var topRow = MaterialLayout.CreateChild(col, "TopRow");
-            MaterialLayout.SetLayout(topRow, height: 22f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(topRow, height: 24f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(topRow, spacing: 8f, align: TextAnchor.MiddleLeft);
 
-            var tierPill = new BadgePill(fontSize: 12f, padX: 9, padY: 2, radius: 6, weight: FontWeight.Heavy);
+            var tierPill = new BadgePill(12.5f, 12, 4, MaterialTokens.RadiusFullPill, FontWeight.Bold);
             tierPill.Mount(topRow);
             tierPill.Bind(new BadgePillProps(
-                $"{star} 1-OF-1 {item.RarityTier.ToUpperInvariant()} {dot} {ForgedItemTypes.Normalize(item.ItemType).ToUpperInvariant()}",
+                $"{star} 1-of-1 {item.RarityTier} {dot} {ForgedItemTypes.Normalize(item.ItemType)}",
                 MaterialTokens.WithAlpha(rarityCol, 0.20f),
                 rarityCol));
 
             MaterialLayout.CreateSpacer(topRow, flexW: true);
 
-            var dateTxt = MaterialLayout.CreateText(topRow, item.ForgedAt.ToLocalTime().ToString("MMM d, yyyy"), 12.5f, MaterialTokens.TextMuted, FontWeight.Medium, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-            MaterialLayout.SetLayout(dateTxt, height: 18f, flexW: 0f, flexH: 0f);
-
-            var statusPill = new BadgePill(fontSize: 12f, padX: 10, padY: 2, radius: 6, weight: FontWeight.Heavy);
+            var statusPill = new BadgePill(12.5f, 12, 4, MaterialTokens.RadiusFullPill, FontWeight.Bold);
             statusPill.Mount(topRow);
             statusPill.Bind(new BadgePillProps(
-                eq ? "EQUIPPED" : "EQUIP [GREEN]",
-                eq ? MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.22f) : MaterialTokens.BgChipIdle,
-                eq ? MaterialTokens.EmeraldBright : MaterialTokens.TextSecondary));
+                eq ? "Equipped" : "Green Fret to Equip",
+                eq ? MaterialTokens.TertiaryContainer : MaterialTokens.SurfaceContainerHigh,
+                eq ? MaterialTokens.StageSage : MaterialTokens.OnSurfaceVariant));
 
-            var titleTxt = MaterialLayout.CreateText(col, item.Title, 20.5f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true);
-            MaterialLayout.SetLayout(titleTxt, height: MaterialLayout.SafeLineHeight(20.5f), flexW: 1f, flexH: 0f);
+            var titleTxt = MaterialLayout.CreateDisplayText(col, item.Title, 22f, MaterialTokens.OnSurface, FontWeight.Heavy);
+            MaterialLayout.SetLayout(titleTxt, height: MaterialLayout.SafeLineHeight(22f), flexW: 1f, flexH: 0f);
 
-            var loreTxt = MaterialLayout.CreateText(col, item.LoreInscription, 13f, MaterialTokens.TextLight, FontWeight.Regular, wrap: true);
-            MaterialLayout.SetLayout(loreTxt, flexW: 1f, flexH: 1f, minH: 32f);
+            var loreTxt = MaterialLayout.CreateText(col, item.LoreInscription, 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, wrap: true);
+            MaterialLayout.SetLayout(loreTxt, flexW: 1f, flexH: 1f, minH: 34f);
 
             var prov = item.TryParseProvenance();
             string provText = prov != null
                 ? prov.FormatCompactSummary($" {dot} ")
-                : $"1-of-1 Signature Artifact {dot} Stage Noir Collection";
-
-            var footRow = MaterialLayout.CreateChild(col, "FootRow");
-            MaterialLayout.SetLayout(footRow, height: 24f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(footRow, spacing: 8f, align: TextAnchor.MiddleLeft);
-
-            var provLbl = MaterialLayout.CreateText(footRow, provText, 12.5f, MaterialTokens.TextSecondary, FontWeight.SemiBold);
+                : $"1-of-1 Signature Artifact {dot} FretShift Studio";
+            var provLbl = MaterialLayout.CreateText(col, provText, 13f, accentCol, FontWeight.SemiBold);
             MaterialLayout.SetLayout(provLbl, height: 18f, flexW: 1f, flexH: 0f);
-
-            var perks = ForgedPerkEvaluator.GetItemPerkBadges(item);
-            for (int p = 0; p < perks.Count; p++)
-            {
-                var pPill = new BadgePill(fontSize: 11.5f, padX: 8, padY: 2, radius: 6, weight: FontWeight.Bold);
-                pPill.Mount(footRow);
-                pPill.Bind(new BadgePillProps(perks[p], MaterialTokens.WithAlpha(primaryCol, 0.18f), primaryCol));
-            }
 
             int capturedIdx = index;
             MaterialLayout.MakeInteractive(
-                card,
+                cardSdf.rectTransform,
                 onClick: () =>
                 {
                     _focusedTrophyIndex = capturedIdx;
@@ -1177,11 +986,9 @@ namespace YARG.Accounts.UI
             return new MountedTrophyCard
             {
                 Item = item,
-                Root = card,
+                Root = cardSdf.rectTransform,
                 Group = cg,
-                Bg = bg,
-                LeftBar = leftBar,
-                FocusHalo = halo,
+                Bg = cardSdf,
             };
         }
 
@@ -1192,15 +999,11 @@ namespace YARG.Accounts.UI
                 bool focused = i == _focusedTrophyIndex;
                 var c = _trophyCards[i];
                 bool eq = c.Item.IsEquipped;
-
-                c.Group.alpha = focused ? 1f : (eq ? 0.96f : 0.86f);
-                c.Bg.color = focused
-                    ? MaterialTokens.Hex("#16314A", 0.98f)
-                    : eq
-                        ? MaterialTokens.Hex("#102820", 0.90f)
-                        : MaterialTokens.BgWell;
-                c.LeftBar.gameObject.SetActive(focused);
-                c.FocusHalo.SetActive(focused);
+                c.Group.alpha = focused ? 1f : 0.90f;
+                c.Bg.color = focused ? MaterialTokens.SurfaceContainerHigh : MaterialTokens.SurfaceContainer;
+                c.Bg.SetBorder(
+                    focused ? 2f : (eq ? 1.5f : 0f),
+                    focused ? MaterialTokens.Primary : (eq ? MaterialTokens.StageSage : Color.clear));
             }
 
             if (scrollIntoView && _focusedTrophyIndex >= 0 && _focusedTrophyIndex < _trophyCards.Count)
@@ -1209,85 +1012,71 @@ namespace YARG.Accounts.UI
             }
         }
 
-        private void ToggleFocusedTrophyEquip()
+        private void BindFullLedger(PlayerAccountRecord account)
         {
-            var account = CouchSessionService.GetActiveAccount();
-            if (account == null) return;
+            string dot = MaterialTokens.MidDot();
+            var entries = AccountContainer.GetRecentLedger(account.Id, limit: 40);
+            _fullLedgerTitle.text = $"{account.DisplayName} {dot} Wallet Ledger ({entries.Count})";
+            _fullLedgerScroll.content.DestroyChildren();
 
-            if (_forgedItems.Count == 0 || _trophyCards.Count == 0)
+            if (entries.Count == 0)
             {
-                OpenGearShop();
+                var empty = MaterialLayout.CreateSdfSurface(_fullLedgerScroll.content, "EmptyFullLedger", MaterialTokens.SurfaceContainer, radius: 18f).rectTransform;
+                MaterialLayout.SetLayout(empty, height: 74f, flexW: 1f, flexH: 0f);
+                MaterialLayout.AddHLayout(empty, padding: new RectOffset(22, 22, 0, 0), align: TextAnchor.MiddleCenter);
+                MaterialLayout.CreateText(empty, "Complete a song or Tour Gig to start earning personal Wallet Cash!", 15.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, TextAlignmentOptions.Center);
                 return;
             }
 
-            int idx = Mathf.Clamp(_focusedTrophyIndex, 0, _trophyCards.Count - 1);
-            var target = _trophyCards[idx].Item;
-            string status;
-            bool ok = target.IsEquipped
-                ? ShopCosmeticApplier.UnequipForgedItemFromAccount(account.Id, target, out status)
-                : ShopCosmeticApplier.ApplyForgedItemToAccount(account.Id, target, out status);
-
-            if (ok)
+            foreach (var rec in entries)
             {
-                ToastManager.ToastSuccess(status);
-                _lastHubRenderSignature = string.Empty;
-                RefreshScreen();
-            }
-            else if (!string.IsNullOrWhiteSpace(status))
-            {
-                ToastManager.ToastWarning(status);
-            }
-        }
+                var row = MaterialLayout.CreateSdfSurface(_fullLedgerScroll.content, $"Ledger_{rec.Id}", MaterialTokens.SurfaceContainer, radius: 16f).rectTransform;
+                MaterialLayout.SetLayout(row, height: 52f, flexW: 1f, flexH: 0f);
+                MaterialLayout.AddHLayout(row, spacing: 14f, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleLeft);
 
-        private void ApplyAchFocusVisuals(bool scrollIntoView)
-        {
-            for (int i = 0; i < _achCards.Count; i++)
-            {
-                bool focused = i == _focusedAchIndex;
-                var c = _achCards[i];
-                bool unlocked = c.Progress.Unlocked;
+                bool positive = rec.Delta >= 0;
+                Color deltaCol = !positive
+                    ? MaterialTokens.ErrorWarmCrimson
+                    : string.Equals(rec.Source, "Achievement", StringComparison.OrdinalIgnoreCase)
+                        ? MaterialTokens.Primary
+                        : MaterialTokens.StageSage;
+                string deltaStr = positive ? $"+${rec.Delta:N0}" : $"-${Math.Abs(rec.Delta):N0}";
 
-                c.Group.alpha = focused ? 1f : (unlocked ? 0.94f : 0.78f);
-                c.Bg.color = focused
-                    ? MaterialTokens.Hex("#16314A", 0.98f)
-                    : unlocked
-                        ? MaterialTokens.Hex("#102820", 0.88f)
-                        : MaterialTokens.BgWell;
-                c.LeftBar.gameObject.SetActive(focused);
-                c.FocusHalo.SetActive(focused);
-            }
+                var dTxt = MaterialLayout.CreateDisplayText(row, deltaStr, 16f, deltaCol, FontWeight.Heavy, allowOverflow: true);
+                MaterialLayout.SetLayout(dTxt, width: 84f, height: 22f, flexW: 0f, flexH: 0f);
 
-            if (scrollIntoView && _focusedAchIndex >= 0 && _focusedAchIndex < _achCards.Count)
-            {
-                var rowParent = _achCards[_focusedAchIndex].Root.parent as RectTransform;
-                MaterialLayout.ScrollIntoView(_achScroll, rowParent ?? _achCards[_focusedAchIndex].Root);
+                var descTxt = MaterialLayout.CreateText(row, rec.Description, 14.5f, MaterialTokens.OnSurface, FontWeight.Medium);
+                MaterialLayout.SetLayout(descTxt, height: 22f, flexW: 1f, flexH: 0f);
+
+                var ts = MaterialLayout.CreateText(row, rec.Timestamp.ToLocalTime().ToString("MMM d HH:mm"), 13.5f, MaterialTokens.OnSurfaceMuted, FontWeight.Medium, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+                MaterialLayout.SetLayout(ts, height: 20f, flexW: 0f, flexH: 0f);
+
+                var balTxt = MaterialLayout.CreateDisplayText(row, $"${rec.BalanceAfter:N0}", 15f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+                MaterialLayout.SetLayout(balTxt, width: 82f, height: 22f, flexW: 0f, flexH: 0f);
             }
         }
 
         private void BindFooter()
         {
-            string dot = MaterialTokens.MidDot();
             string greenHint = _showingFullLedger
                 ? "Close Ledger"
                 : IsShowingTrophyWall
-                    ? (_forgedItems.Count > 0 ? "Equip / Unequip 1-of-1" : "Open AI Forge")
-                    : "Equip Badge";
+                    ? (_forgedItems.Count > 0 ? "Equip 1-of-1 Gear" : "Open AI Forge")
+                    : "Pin Badge";
 
             _shell.Footer.Bind(new FretFooterProps
             {
                 Hints = new[]
                 {
-                    new FretHintItem(MaterialTokens.Emerald, greenHint, OnFretGreen),
-                    new FretHintItem(MaterialTokens.Crimson, "Back", OnFretRed),
-                    new FretHintItem(MaterialTokens.Gold, "Switch Player", OnFretYellow),
-                    new FretHintItem(MaterialTokens.Blue, "Next Tab / Trophy Wall", OnFretBlue),
-                    new FretHintItem(MaterialTokens.Amber, _showingFullLedger ? "Back to Hub" : "Full Wallet Ledger", OnFretOrange),
+                    new FretHintItem(MaterialTokens.FretGreenFill, greenHint, OnFretGreen, FretPromptKind.Green),
+                    new FretHintItem(MaterialTokens.FretRedFill, "Main Menu", OnFretRed, FretPromptKind.Red),
+                    new FretHintItem(MaterialTokens.FretYellowFill, "Switch Account", OnFretYellow, FretPromptKind.Yellow),
+                    new FretHintItem(MaterialTokens.FretBlueFill, "Next Track", OnFretBlue, FretPromptKind.Blue),
+                    new FretHintItem(MaterialTokens.FretOrangeFill, _showingFullLedger ? "Showcase Badges" : "Wallet Ledger", OnFretOrange, FretPromptKind.Orange),
                 },
-                RightCaption = $"FRETSHIFT {dot} A YARG FORK",
+                RightCaption = "Local SQLite Account Sync · Saved Automatically",
             });
         }
-
-        // ---- Locked 5-Fret Actions ----
 
         protected override void OnNavigateVertical(int delta)
         {
@@ -1316,20 +1105,12 @@ namespace YARG.Accounts.UI
         }
 
         protected override void OnNavigateHorizontal(int delta) => CycleTrack(delta);
+
         protected override void OnFretGreen()
         {
-            if (_showingFullLedger)
-            {
-                ToggleFullLedger();
-            }
-            else if (IsShowingTrophyWall)
-            {
-                ToggleFocusedTrophyEquip();
-            }
-            else
-            {
-                EquipFocusedBadgeOrCycle();
-            }
+            if (_showingFullLedger) ToggleFullLedger();
+            else if (IsShowingTrophyWall) ToggleFocusedTrophyEquip();
+            else EquipFocusedBadgeOrCycle();
         }
 
         protected override void OnFretRed()
@@ -1381,6 +1162,48 @@ namespace YARG.Accounts.UI
             RefreshScreen();
         }
 
+        private void ToggleFocusedTrophyEquip()
+        {
+            var account = CouchSessionService.GetActiveAccount();
+            if (account == null) return;
+
+            if (_forgedItems.Count == 0 || _trophyCards.Count == 0)
+            {
+                OpenAiForgeShop();
+                return;
+            }
+
+            int idx = Mathf.Clamp(_focusedTrophyIndex, 0, _trophyCards.Count - 1);
+            var target = _trophyCards[idx].Item;
+            string status;
+            bool ok = target.IsEquipped
+                ? ShopCosmeticApplier.UnequipForgedItemFromAccount(account.Id, target, out status)
+                : ShopCosmeticApplier.ApplyForgedItemToAccount(account.Id, target, out status);
+
+            if (ok)
+            {
+                ToastManager.ToastSuccess(status);
+                _lastHubRenderSignature = string.Empty;
+                RefreshScreen();
+            }
+            else if (!string.IsNullOrWhiteSpace(status))
+            {
+                ToastManager.ToastWarning(status);
+            }
+        }
+
+        private void CycleEquippedBadge()
+        {
+            var account = CouchSessionService.GetActiveAccount();
+            if (account == null || _ownedBadges.Count == 0) return;
+
+            int currIdx = _ownedBadges.FindIndex(b => string.Equals(b.Id, account.EquippedBadgeId, StringComparison.OrdinalIgnoreCase));
+            var nextBadge = _ownedBadges[(currIdx + 1) % _ownedBadges.Count];
+            AccountContainer.SetEquippedBadge(account.Id, nextBadge.Id);
+            ToastManager.ToastSuccess($"Pinned badge [{nextBadge.Tag}]!");
+            RefreshScreen();
+        }
+
         private void EquipFocusedBadgeOrCycle()
         {
             var account = CouchSessionService.GetActiveAccount();
@@ -1395,7 +1218,7 @@ namespace YARG.Accounts.UI
                     if (badge != null)
                     {
                         AccountContainer.SetEquippedBadge(account.Id, badge.Id);
-                        ToastManager.ToastSuccess($"Equipped badge [{badge.Tag}]!");
+                        ToastManager.ToastSuccess($"Pinned badge [{badge.Tag}]!");
                         RefreshScreen();
                         return;
                     }
@@ -1408,14 +1231,18 @@ namespace YARG.Accounts.UI
                 return;
             }
 
-            int currIdx = _ownedBadges.FindIndex(b => string.Equals(b.Id, account.EquippedBadgeId, StringComparison.OrdinalIgnoreCase));
-            var nextBadge = _ownedBadges[(currIdx + 1) % _ownedBadges.Count];
-            AccountContainer.SetEquippedBadge(account.Id, nextBadge.Id);
-            ToastManager.ToastSuccess($"Equipped badge [{nextBadge.Tag}]!");
-            RefreshScreen();
+            CycleEquippedBadge();
         }
 
-        private void OpenGearShop()
+        private void OpenRegularGearShop()
+        {
+            if (MenuManager.Instance != null)
+            {
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.GearShop);
+            }
+        }
+
+        private void OpenAiForgeShop()
         {
             if (MenuManager.Instance != null)
             {
@@ -1432,7 +1259,7 @@ namespace YARG.Accounts.UI
             var (curMin, curMax) = AccountContainer.GetVocalRange(account.Id);
             var next = VocalAutoFitCalculator.CyclePreset(curMin, curMax, delta);
             AccountContainer.SetVocalRange(account.Id, next.MinMidi, next.MaxMidi);
-            ToastManager.ToastSuccess($"Vocal Range: {next.DisplayLabel}");
+            ToastManager.ToastSuccess($"Vocal Range: {next.DisplayLabel.Replace("–", " to ")}");
             RefreshScreen();
         }
 

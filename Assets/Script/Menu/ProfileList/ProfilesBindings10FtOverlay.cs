@@ -16,43 +16,60 @@ using YARG.Input.Bindings;
 using YARG.Menu.Data;
 using YARG.Menu.Persistent;
 using YARG.Player;
+using YARG.Settings;
 using YARG.Settings.Customization;
 using YARG.UI.Material10Ft;
 
 namespace YARG.Menu.ProfileList
 {
     /// <summary>
-    /// 10-Foot Guitar Material Screen 10 ("Profiles &amp; Bindings — Account Links"):
-    /// Composed on Material10Ft as the primary 10-foot overview for ProfilesMenu, showing
-    /// all controller profiles (profiles.json) in a 1D left spine, live [YELLOW] Default Linked
-    /// Player Account switching, Note Speed / Equipped Cosmetics / Connected status cards, and
-    /// 1-click [GREEN] drop-through into YARG's full native binding recorder whenever needed.
+    /// FretShift AAA UI v3 Screen V3-10 ("Profiles &amp; Bindings"):
+    /// Player profile list-detail with Warm Alabaster (#F6F3EC) 10-foot inverted focus pills,
+    /// ASIO / Real Guitar USB / Vocal Microphone status, 5-Fret Guitar navigation controls,
+    /// tactile M3 Note Speed slider, Account linking, and 1-click Bindings &amp; Profile Editor launch.
     /// </summary>
     public sealed class ProfilesBindings10FtOverlay : MaterialScreenBase
     {
         private readonly List<YargProfile> _profiles = new();
+        private bool _suppressSlider;
 
         private MaterialScreenShell _shell = null!;
         private TopHeaderBar _header = null!;
         private SplitStageLayout _split = null!;
+        private TextMeshProUGUI _listKickerTxt = null!;
         private StrumSpineList _profileSpine = null!;
 
-        // Right Stage elements
-        private TextMeshProUGUI _stageKicker = null!;
-        private TextMeshProUGUI _stageTitle = null!;
-        private TextMeshProUGUI _linkedAccVal = null!;
-        private TextMeshProUGUI _speedVal = null!;
-        private TextMeshProUGUI _speedSub = null!;
-        private TextMeshProUGUI _cosmeticsVal = null!;
-        private TextMeshProUGUI _cosmeticsSub = null!;
-        private TextMeshProUGUI _statusVal = null!;
-        private TextMeshProUGUI _statusSub = null!;
-        private TextMeshProUGUI _inputHealthTitle = null!;
+        // Right Inspector elements
+        private TextMeshProUGUI _detailTitle = null!;
+        private TextMeshProUGUI _detailSub = null!;
+        private BadgePill _hardwareStatusPill = null!;
+
+        // Left Sub-Card: Hardware & Audio
+        private TextMeshProUGUI _hwModeVal = null!;
+        private TextMeshProUGUI _hwAudioVal = null!;
+        private TextMeshProUGUI _hwCapoVal = null!;
         private RectTransform _quickBindMicBtn = null!;
         private RectTransform _inputHealthRow = null!;
+
+        // Right Sub-Card: Stage Controls & Cosmetics
+        private TextMeshProUGUI _ctrlNavVal = null!;
+        private TextMeshProUGUI _ctrlDiffVal = null!;
+        private TextMeshProUGUI _ctrlHighwayVal = null!;
+        private TextMeshProUGUI _ctrlColorsVal = null!;
+
+        // Tactile M3 Note Speed Slider Card
+        private TextMeshProUGUI _noteSpeedValTxt = null!;
+        private Slider _noteSpeedSlider = null!;
+
+        // Bottom CTA Row
         private FretActionButton _editBindingsBtn = null!;
+        private FretActionButton _switchAccBtn = null!;
+        private FretActionButton _seatToggleBtn = null!;
 
         public Action? RequestOpenNativeEditor;
+
+        protected override int SortingOrder => 115;
+        protected override bool UseV3Native1080pCanvas => true;
 
         private YargProfile? FocusedProfile
         {
@@ -63,54 +80,69 @@ namespace YARG.Menu.ProfileList
             }
         }
 
-        protected override int SortingOrder => 115;
-
-        protected override void OnScreenOpened()
-        {
-        }
-
         protected override void OnBuildScreen(RectTransform host)
         {
             _shell = new MaterialScreenShell(new MaterialScreenShellOptions
             {
-                TopBarHeight = 68f,
+                TopBarHeight = 84f,
                 ShowSubBar = false,
-                FooterHeight = 52f,
-                HorizontalPadding = 36f,
+                FooterHeight = 58f,
+                HorizontalPadding = 68f,
+                BackdropTexture = V3AssetCache.GetQuickplayStudioBackdrop(),
+                BackdropAlpha = 0.24f,
+                ShowBottomFadeScrim = true,
                 CyanGlowAlpha = 0.12f,
-                GoldGlowAlpha = 0.03f,
+                GoldGlowAlpha = 0.05f,
             });
             _shell.Mount(host);
 
-            _header = new TopHeaderBar(padX: 36);
+            _header = new TopHeaderBar(padX: 68);
             _header.Mount(_shell.TopBarSlot);
 
             _split = new SplitStageLayout(new SplitStageLayoutOptions
             {
-                LeftWidth = 456f,
-                Gap = 28f,
-                Padding = new RectOffset(36, 36, 8, 16),
+                LeftWidth = 540f,
+                Gap = 36f,
+                Padding = new RectOffset(68, 68, 10, 20),
                 CenterLeftVertically = false,
                 MountStageCard = true,
-                StagePadding = new RectOffset(30, 30, 26, 26),
+                StagePadding = new RectOffset(38, 38, 32, 32),
                 StageSpacing = 18f,
-                StageRadius = 22,
+                StageRadius = 36,
             });
             _split.Mount(_shell.BodySlot);
+
+            var leftCol = MaterialLayout.CreateChild(_split.LeftSlot, "LeftListCol");
+            MaterialLayout.SetLayout(leftCol, flexW: 1f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddVLayout(leftCol, spacing: 12f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+            _listKickerTxt = MaterialLayout.CreateText(
+                leftCol,
+                "Player Profiles",
+                13.5f,
+                MaterialTokens.OnSurfaceVariant,
+                FontWeight.Bold,
+                uppercase: true,
+                allowOverflow: true);
+            _listKickerTxt.characterSpacing = 1.1f;
+            MaterialLayout.SetLayout(_listKickerTxt, height: 20f, flexW: 1f, flexH: 0f);
 
             _profileSpine = new StrumSpineList(new StrumSpineOptions
             {
                 FocusStyle = SpineFocusStyle.CyanLeftBarHalo,
                 Scrollable = true,
-                RowHeight = 96f,
-                Spacing = 10f,
-                TitleFontSize = 23f,
-                SubtitleFontSize = 13.5f,
-                RowRadius = 15,
-                RowPadX = 20,
-                UnfocusedAlpha = 0.70f,
+                RowHeight = 94f,
+                FocusedRowHeight = 104f,
+                Spacing = 12f,
+                TitleFontSize = 25f,
+                FocusedTitleFontSize = 29f,
+                SubtitleFontSize = 14.5f,
+                RowRadius = 28,
+                FocusedRowRadius = 32,
+                RowPadX = 24,
+                UnfocusedAlpha = 0.94f,
             });
-            _profileSpine.Mount(_split.LeftSlot);
+            _profileSpine.Mount(leftCol);
             _profileSpine.SelectionChanged += _ => BindProfileStage();
             _profileSpine.ItemConfirmed += _ => EnterNativeBindingEditor();
 
@@ -119,95 +151,143 @@ namespace YARG.Menu.ProfileList
 
         private void MountProfileStage(RectTransform stageRoot)
         {
-            var top = MaterialLayout.CreateChild(stageRoot, "ProfileTop");
-            MaterialLayout.SetLayout(top, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(top, spacing: 4f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            // 1. Inspector Header
+            var headRow = MaterialLayout.CreateChild(stageRoot, "InspectorHeader");
+            MaterialLayout.SetLayout(headRow, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(headRow, spacing: 16f, align: TextAnchor.MiddleLeft);
 
-            _stageKicker = MaterialLayout.CreateText(top, "CONTROLLER PROFILE (PROFILES.JSON)", 13f, MaterialTokens.Cyan, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            _stageKicker.characterSpacing = 1.6f;
-            MaterialLayout.SetLayout(_stageKicker, height: 18f, flexW: 1f, flexH: 0f);
+            var titleCol = MaterialLayout.CreateChild(headRow, "TitleCol");
+            MaterialLayout.SetLayout(titleCol, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(titleCol, spacing: 5f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
-            _stageTitle = MaterialLayout.CreateText(top, "PROFILE", 42f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true);
-            MaterialLayout.SetLayout(_stageTitle, height: MaterialLayout.SafeLineHeight(42f), flexW: 1f, flexH: 0f);
+            _detailTitle = MaterialLayout.CreateDisplayText(titleCol, "Profile", 40f, MaterialTokens.OnSurface, FontWeight.Heavy);
+            MaterialLayout.SetLayout(_detailTitle, height: MaterialLayout.SafeLineHeight(40f), flexW: 1f, flexH: 0f);
 
-            // Default Linked Player Account Banner ([YELLOW] SWITCH)
-            var linkCard = MaterialLayout.CreatePanel(stageRoot, "LinkedAccountCard", MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.11f), radius: 14, borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.34f), borderThickness: 1, raycastTarget: true);
-            MaterialLayout.SetLayout(linkCard, height: 78f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(linkCard, spacing: 14f, padding: new RectOffset(20, 20, 0, 0), align: TextAnchor.MiddleLeft);
+            _detailSub = MaterialLayout.CreateText(titleCol, string.Empty, 16f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
+            MaterialLayout.SetLayout(_detailSub, height: 24f, flexW: 1f, flexH: 0f);
 
-            var linkCol = MaterialLayout.CreateChild(linkCard, "LinkCol");
-            MaterialLayout.SetLayout(linkCol, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(linkCol, spacing: 3f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+            _hardwareStatusPill = new BadgePill(fontSize: 14.5f, padX: 18, padY: 9, radius: MaterialTokens.RadiusFullPill, weight: FontWeight.Bold);
+            _hardwareStatusPill.Mount(headRow);
 
-            var lkEye = MaterialLayout.CreateText(linkCol, "DEFAULT LINKED PLAYER ACCOUNT", 12.5f, MaterialTokens.EmeraldMint, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            lkEye.characterSpacing = 1.4f;
-            MaterialLayout.SetLayout(lkEye, height: 17f, flexW: 1f, flexH: 0f);
+            // 2. Two-Column Hardware & Controls Cards
+            var cardsRow = MaterialLayout.CreateChild(stageRoot, "TwoCardsRow");
+            MaterialLayout.SetLayout(cardsRow, height: 220f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(cardsRow, spacing: 18f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
 
-            _linkedAccVal = MaterialLayout.CreateText(linkCol, "Unlinked (Guest)", 21f, MaterialTokens.TextBright, FontWeight.Heavy);
-            MaterialLayout.SetLayout(_linkedAccVal, height: 28f, flexW: 1f, flexH: 0f);
+            // Left Card: Connected Hardware & Audio
+            var hwCard = MaterialLayout.CreateSdfSurface(cardsRow, "HardwareCard", MaterialTokens.SurfaceContainer, radius: 26f).rectTransform;
+            MaterialLayout.SetLayout(hwCard, width: 100f, flexW: 1f, flexH: 1f);
+            MaterialLayout.AddVLayout(hwCard, spacing: 12f, padding: new RectOffset(24, 24, 20, 20), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
-            var swTxt = MaterialLayout.CreateText(linkCard, "[YELLOW] SWITCH", 13.5f, MaterialTokens.Gold, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(swTxt, height: 20f, flexW: 0f, flexH: 0f);
-            MaterialLayout.MakeInteractive(linkCard, CycleLinkedAccount);
+            var hwHead = MaterialLayout.CreateChild(hwCard, "HwHead");
+            MaterialLayout.SetLayout(hwHead, height: 24f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(hwHead, spacing: 10f, align: TextAnchor.MiddleLeft);
+            MaterialLayout.CreateIcon(hwHead, "tune", 20f, MaterialTokens.Primary);
+            var hwTitle = MaterialLayout.CreateText(hwHead, "Connected Hardware & Audio", 16f, MaterialTokens.OnSurface, FontWeight.Bold);
+            MaterialLayout.SetLayout(hwTitle, height: 22f, flexW: 1f, flexH: 0f);
 
-            // 3 Stat Cards Row
-            var statsRow = MaterialLayout.CreateChild(stageRoot, "ProfileStatsRow");
-            MaterialLayout.SetLayout(statsRow, height: 96f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(statsRow, spacing: 12f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
-
-            MountStatWell(statsRow, "NOTE SPEED & ENGINE", MaterialTokens.TextBright, out _speedVal, out _speedSub);
-            MountStatWell(statsRow, "EQUIPPED COSMETICS", MaterialTokens.Cyan, out _cosmeticsVal, out _cosmeticsSub);
-            MountStatWell(statsRow, "LINEUP STATUS", MaterialTokens.EmeraldMint, out _statusVal, out _statusSub);
-
-            // Live Input / Vocal Microphone Status Well
-            var healthWell = MaterialLayout.CreatePanel(stageRoot, "InputHealthWell", MaterialTokens.BgWell, radius: 14);
-            MaterialLayout.SetLayout(healthWell, height: 92f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(healthWell, spacing: 8f, padding: new RectOffset(18, 18, 12, 12), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
-
-            var hHead = MaterialLayout.CreateChild(healthWell, "HealthHeader");
-            MaterialLayout.SetLayout(hHead, height: 24f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(hHead, spacing: 10f, align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: false);
-
-            _inputHealthTitle = MaterialLayout.CreateText(hHead, "INPUT & HARDWARE CHANNELS", 13f, MaterialTokens.EmeraldMint, FontWeight.Bold, uppercase: true, allowOverflow: false);
-            MaterialLayout.SetLayout(_inputHealthTitle, width: 0f, height: 18f, flexW: 1f, flexH: 0f, minW: 0f);
-
-            _quickBindMicBtn = MaterialLayout.CreatePanel(hHead, "QuickBindMicChip", MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.16f), radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.45f), borderThickness: 1, raycastTarget: true);
-            MaterialLayout.SetLayout(_quickBindMicBtn, height: 24f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(_quickBindMicBtn, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
-            var qbTxt = MaterialLayout.CreateText(_quickBindMicBtn, "QUICK BIND VOCAL MIC", 11.5f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(qbTxt, height: 16f, flexW: 0f, flexH: 0f);
+            _quickBindMicBtn = MaterialLayout.CreateSdfPill(hwHead, "QuickBindMicChip", MaterialTokens.PrimaryContainer, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(_quickBindMicBtn, height: 28f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_quickBindMicBtn, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleCenter);
+            var qbTxt = MaterialLayout.CreateText(_quickBindMicBtn, "Pick Vocal Mic", 12.5f, MaterialTokens.OnPrimaryContainer, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(qbTxt, height: 18f, flexW: 0f, flexH: 0f);
             MaterialLayout.MakeInteractive(_quickBindMicBtn, OpenQuickVocalMicPicker);
 
-            _inputHealthRow = MaterialLayout.CreateChild(healthWell, "HealthChips");
-            MaterialLayout.SetLayout(_inputHealthRow, height: 34f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(_inputHealthRow, spacing: 8f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
+            _hwModeVal = MountKeyValueRow(hwCard, "Instrument Mode");
+            _hwAudioVal = MountKeyValueRow(hwCard, "Audio & Input");
+            _hwCapoVal = MountKeyValueRow(hwCard, "Default Capo Policy", MaterialTokens.Primary);
+
+            _inputHealthRow = MaterialLayout.CreateChild(hwCard, "HealthChips");
+            MaterialLayout.SetLayout(_inputHealthRow, height: 32f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(_inputHealthRow, spacing: 6f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
+
+            // Right Card: Navigation, Stage Controls & Cosmetics
+            var ctrlCard = MaterialLayout.CreateSdfSurface(cardsRow, "ControlsCard", MaterialTokens.SurfaceContainer, radius: 26f).rectTransform;
+            MaterialLayout.SetLayout(ctrlCard, width: 100f, flexW: 1f, flexH: 1f);
+            MaterialLayout.AddVLayout(ctrlCard, spacing: 12f, padding: new RectOffset(24, 24, 20, 20), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+            var ctrlHead = MaterialLayout.CreateChild(ctrlCard, "CtrlHead");
+            MaterialLayout.SetLayout(ctrlHead, height: 24f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(ctrlHead, spacing: 10f, align: TextAnchor.MiddleLeft);
+            MaterialLayout.CreateIcon(ctrlHead, "sports_esports", 20f, MaterialTokens.Primary);
+            var ctrlTitle = MaterialLayout.CreateText(ctrlHead, "Navigation & Stage Feel", 16f, MaterialTokens.OnSurface, FontWeight.Bold);
+            MaterialLayout.SetLayout(ctrlTitle, height: 22f, flexW: 1f, flexH: 0f);
+
+            _ctrlNavVal = MountKeyValueRow(ctrlCard, "Menu Navigation");
+            _ctrlDiffVal = MountKeyValueRow(ctrlCard, "Preferred Difficulty");
+            _ctrlHighwayVal = MountKeyValueRow(ctrlCard, "Equipped Highway");
+            _ctrlColorsVal = MountKeyValueRow(ctrlCard, "Color Profile & Flip");
+
+            // 3. Tactile M3 Expressive Note Speed Slider Group
+            var sliderCard = MaterialLayout.CreateSdfSurface(stageRoot, "SliderCard", MaterialTokens.SurfaceContainer, radius: 26f).rectTransform;
+            MaterialLayout.SetLayout(sliderCard, height: 112f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(sliderCard, spacing: 12f, padding: new RectOffset(26, 26, 20, 20), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+
+            var slTop = MaterialLayout.CreateChild(sliderCard, "SliderMeta");
+            MaterialLayout.SetLayout(slTop, height: 24f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(slTop, align: TextAnchor.MiddleLeft);
+
+            var slLbl = MaterialLayout.CreateText(slTop, "Note Speed (10-Foot Highway Readability)", 16f, MaterialTokens.OnSurface, FontWeight.Bold);
+            MaterialLayout.SetLayout(slLbl, height: 22f, flexW: 1f, flexH: 0f);
+
+            _noteSpeedValTxt = MaterialLayout.CreateDisplayText(slTop, "5.0", 20f, MaterialTokens.Primary, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_noteSpeedValTxt, height: 24f, flexW: 0f, flexH: 0f);
+
+            _noteSpeedSlider = MaterialLayout.CreateSdfSlider(sliderCard, "NoteSpeedSdfSlider", 1f, 15f, 5f, OnNoteSpeedSliderChanged, trackHeight: 16f);
 
             MaterialLayout.CreateSpacer(stageRoot, flexH: true);
 
-            _editBindingsBtn = new FretActionButton(height: 54f, fontSize: 23f, padX: 24, expandWidth: true);
-            _editBindingsBtn.Mount(stageRoot);
+            // 4. Bottom CTA Bar
+            var ctaBar = MaterialLayout.CreateChild(stageRoot, "CtaBar");
+            MaterialLayout.SetLayout(ctaBar, height: 60f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(ctaBar, spacing: 14f, align: TextAnchor.MiddleLeft);
+
+            _editBindingsBtn = new FretActionButton(height: 60f, fontSize: 20f, padX: 28, expandWidth: true);
+            _editBindingsBtn.Mount(ctaBar);
             _editBindingsBtn.Bind(new FretActionButtonProps(
-                "OPEN BINDINGS & PROFILE EDITOR",
+                "Open Bindings & Profile Editor",
                 FretButtonVariant.PrimaryCyan,
-                MaterialTokens.Emerald,
-                EnterNativeBindingEditor));
+                null,
+                EnterNativeBindingEditor,
+                "tune"));
+
+            _switchAccBtn = new FretActionButton(height: 60f, fontSize: 16f, padX: 24, expandWidth: false);
+            _switchAccBtn.Mount(ctaBar);
+            _switchAccBtn.Bind(new FretActionButtonProps(
+                "Link Account",
+                FretButtonVariant.SecondaryTonal,
+                null,
+                CycleLinkedAccount,
+                "person"));
+
+            _seatToggleBtn = new FretActionButton(height: 60f, fontSize: 16f, padX: 24, expandWidth: false);
+            _seatToggleBtn.Mount(ctaBar);
         }
 
-        private static void MountStatWell(RectTransform parent, string kicker, Color valColor, out TextMeshProUGUI val, out TextMeshProUGUI sub)
+        private static TextMeshProUGUI MountKeyValueRow(RectTransform parent, string keyLabel, Color? valueColor = null)
         {
-            var well = MaterialLayout.CreatePanel(parent, $"Well_{kicker}", MaterialTokens.BgWell, radius: 13);
-            MaterialLayout.SetLayout(well, width: 100f, flexW: 1f, flexH: 1f);
-            MaterialLayout.AddVLayout(well, spacing: 3f, padding: new RectOffset(16, 16, 12, 12), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+            var row = MaterialLayout.CreateChild(parent, $"KV_{keyLabel}");
+            MaterialLayout.SetLayout(row, height: 24f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(row, spacing: 10f, align: TextAnchor.MiddleLeft);
 
-            var k = MaterialLayout.CreateText(well, kicker, 12f, MaterialTokens.TextMuted, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            k.characterSpacing = 1.2f;
-            MaterialLayout.SetLayout(k, height: 16f, flexW: 1f, flexH: 0f);
+            var k = MaterialLayout.CreateText(row, keyLabel, 14.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, allowOverflow: true);
+            MaterialLayout.SetLayout(k, height: 20f, flexW: 0f, flexH: 0f);
 
-            val = MaterialLayout.CreateText(well, "-", 22f, valColor, FontWeight.Heavy, uppercase: true);
-            MaterialLayout.SetLayout(val, height: MaterialLayout.SafeLineHeight(22f), flexW: 1f, flexH: 0f);
+            var v = MaterialLayout.CreateText(row, "-", 14.5f, valueColor ?? MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.MidlineRight);
+            MaterialLayout.SetLayout(v, height: 20f, flexW: 1f, flexH: 0f);
+            return v;
+        }
 
-            sub = MaterialLayout.CreateText(well, string.Empty, 13f, MaterialTokens.TextSecondary, FontWeight.Regular);
-            MaterialLayout.SetLayout(sub, height: 18f, flexW: 1f, flexH: 0f);
+        private void OnNoteSpeedSliderChanged(float val)
+        {
+            if (_suppressSlider) return;
+            var prof = FocusedProfile;
+            if (prof == null) return;
+
+            float snapped = Mathf.Round(val * 4f) * 0.25f;
+            prof.NoteSpeed = snapped;
+            _noteSpeedValTxt.text = $"{snapped:0.##}";
+            PlayerContainer.SaveProfiles();
         }
 
         protected override void RefreshScreen()
@@ -220,29 +300,55 @@ namespace YARG.Menu.ProfileList
 
             _header.Bind(new TopHeaderProps
             {
-                Title = "PROFILES & BINDINGS",
-                TitleFontSize = 36f,
-                LeftChipText = $"CONTROLLER PROFILES ({_profiles.Count})",
+                Title = "Profiles & Bindings",
+                TitleFontSize = 38f,
+                LeftSubtitle = "Manage seated players, controllers, Real Guitar audio inputs, and highway feel",
                 RightPills = new[]
                 {
-                    new HeaderPillItem($"{connectedCount} SEATED IN LINEUP", MaterialTokens.EmeraldBright, MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.16f)),
+                    new HeaderPillItem("+ Create / Edit Profiles", MaterialTokens.Primary, MaterialTokens.SurfaceContainer, EnterNativeBindingEditor),
                 },
+                OnBackClick = () => MenuManager.Instance?.PopMenu(),
             });
 
+            _listKickerTxt.text = $"Player Profiles {dot} {connectedCount} Active on Couch";
+
             var rows = new List<SpineRowProps>(_profiles.Count);
-            foreach (var prof in _profiles)
+            for (int i = 0; i < _profiles.Count; i++)
             {
+                var prof = _profiles[i];
                 var accId = AccountContainer.GetDefaultAccountId(prof.Id);
                 var acc = accId.HasValue ? AccountContainer.GetAccount(accId.Value) : null;
                 bool seated = PlayerContainer.IsProfileTaken(prof);
+                int seatNum = 0;
+                if (seated)
+                {
+                    for (int pi = 0; pi < PlayerContainer.Players.Count; pi++)
+                    {
+                        if (PlayerContainer.Players[pi].Profile == prof)
+                        {
+                            seatNum = pi + 1;
+                            break;
+                        }
+                    }
+                }
+
+                string iconName = prof.GameMode switch
+                {
+                    GameMode.ProGuitar => "music_note",
+                    GameMode.Vocals or GameMode.PartyVocals => "mic",
+                    GameMode.FourLaneDrums or GameMode.FiveLaneDrums or GameMode.EliteDrums => "sports_esports",
+                    _ => "album",
+                };
 
                 rows.Add(new SpineRowProps
                 {
                     Id = prof.Id.ToString(),
+                    IconName = iconName,
                     Title = prof.Name,
-                    Subtitle = $"{prof.GameMode} {dot} {prof.CurrentInstrument}" + (seated ? $" {dot} Seated" : string.Empty),
-                    RightCueText = acc != null ? acc.DisplayName.ToUpperInvariant() : "GUEST",
-                    RightCueColor = acc != null ? MaterialTokens.Cyan : MaterialTokens.TextMuted,
+                    Subtitle = $"{prof.CurrentInstrument} {dot} {(acc != null ? acc.DisplayName : "Guest")}",
+                    RightCueText = seated ? $"Seat {Math.Max(1, seatNum)}" : "Idle",
+                    RightCueColor = seated ? MaterialTokens.StageSage : MaterialTokens.OnSurfaceVariant,
+                    RightCueBg = seated ? MaterialTokens.TertiaryContainer : MaterialTokens.SurfaceContainerHigh,
                 });
             }
 
@@ -256,13 +362,13 @@ namespace YARG.Menu.ProfileList
             {
                 Hints = new[]
                 {
-                    new FretHintItem(MaterialTokens.Emerald, "Edit Bindings", OnFretGreen),
-                    new FretHintItem(MaterialTokens.Crimson, "Back", OnFretRed),
-                    new FretHintItem(MaterialTokens.Gold, "Switch Linked Account", OnFretYellow),
-                    new FretHintItem(MaterialTokens.Blue, "Toggle Seat", OnFretBlue),
-                    new FretHintItem(MaterialTokens.Amber, "New Profile", OnFretOrange),
+                    new FretHintItem(MaterialTokens.FretGreenFill, "Open Bindings Editor", OnFretGreen, FretPromptKind.Green),
+                    new FretHintItem(MaterialTokens.FretRedFill, "Main Menu", OnFretRed, FretPromptKind.Red),
+                    new FretHintItem(MaterialTokens.FretYellowFill, "Switch Linked Account", OnFretYellow, FretPromptKind.Yellow),
+                    new FretHintItem(MaterialTokens.FretBlueFill, "Toggle Seat", OnFretBlue, FretPromptKind.Blue),
+                    new FretHintItem(MaterialTokens.FretOrangeFill, "Create Profile", OnFretOrange, FretPromptKind.Orange),
                 },
-                RightCaption = FretShiftBranding.FooterAttribution,
+                RightCaption = "ASIO, Rocksmith Real Tone USB & 5-Fret Guitar Ready",
             });
         }
 
@@ -271,92 +377,115 @@ namespace YARG.Menu.ProfileList
             var prof = FocusedProfile;
             if (prof == null)
             {
-                _stageTitle.text = "NO PROFILES CREATED";
-                _linkedAccVal.text = "Press [ORANGE] to create a controller profile";
+                _detailTitle.text = "No Profiles Created";
+                _detailSub.text = "Press Orange Fret or click Open Bindings & Profile Editor to create a profile.";
+                _hardwareStatusPill.Bind(new BadgePillProps("Standby", MaterialTokens.SurfaceContainerHigh, MaterialTokens.OnSurfaceVariant));
+                _switchAccBtn.SetVisible(false);
+                _seatToggleBtn.SetVisible(false);
                 return;
             }
 
+            _switchAccBtn.SetVisible(true);
+            _seatToggleBtn.SetVisible(true);
+
             string dot = MaterialTokens.MidDot();
             bool seated = PlayerContainer.IsProfileTaken(prof);
-            _stageKicker.text = $"CONTROLLER PROFILE (PROFILES.JSON) {dot} {prof.GameMode.ToString().ToUpperInvariant()}";
-            _stageTitle.text = $"{prof.Name} ({prof.CurrentInstrument})";
+            _detailTitle.text = $"{prof.Name} {dot} {prof.CurrentInstrument}";
 
             var accId = AccountContainer.GetDefaultAccountId(prof.Id);
             var acc = accId.HasValue ? AccountContainer.GetAccount(accId.Value) : null;
             var badge = acc != null ? AccountContainer.GetEquippedBadge(acc.Id) : null;
-            _linkedAccVal.text = acc != null
-                ? $"{acc.DisplayName}" + (badge != null ? $" <color={badge.ColorHex}>[{badge.Tag}]</color>" : string.Empty) + $"  <size=72%><color=#A6B5C9>{dot} Saves Cash & Trophies</color></size>"
-                : "Unlinked (Guest) · Press [YELLOW] to link an Account";
+            var band = CouchSessionService.GetActiveBand();
 
-            _speedVal.text = $"{prof.NoteSpeed:0.0} SPEED";
-            _speedSub.text = $"Difficulty: {prof.CurrentDifficulty}";
+            string bandPart = band != null ? $" {dot} Active in {band.BandName}" : string.Empty;
+            _detailSub.text = acc != null
+                ? $"Linked to {acc.DisplayName}'s Account (${acc.CurrencyBalance:N0})" + (badge != null ? $" [{badge.Tag}]" : string.Empty) + bandPart
+                : $"Unlinked Guest Profile {dot} Press Yellow Fret to link an Account";
+
+            _hardwareStatusPill.Bind(new BadgePillProps(
+                seated ? "Seated on Stage" : "Standby · Blue Fret to Seat",
+                seated ? MaterialTokens.TertiaryContainer : MaterialTokens.SurfaceContainerHigh,
+                seated ? MaterialTokens.StageSage : MaterialTokens.OnSurfaceVariant));
+
+            _hwModeVal.text = $"{prof.GameMode} ({prof.CurrentInstrument})";
+            bool smartCapo = SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? false;
+            _hwCapoVal.text = smartCapo ? "Smart Capo Auto-Drop" : "Keep Original Capo";
+
+            _ctrlNavVal.text = $"5-Fret Guitar {dot} Strum Nav";
+            _ctrlDiffVal.text = prof.CurrentDifficulty.ToString();
 
             var hw = CustomContentManager.HighwayPresets.GetPresetById(prof.HighwayPreset);
             var cp = CustomContentManager.ColorProfiles.GetPresetById(prof.ColorProfile);
-            _cosmeticsVal.text = hw != null ? hw.Name.Replace("[Shop] ", string.Empty) : "Default Highway";
-            _cosmeticsSub.text = cp != null ? $"+ {cp.Name.Replace("[Shop] ", string.Empty)}" : "+ Default Gems";
+            _ctrlHighwayVal.text = hw != null ? hw.Name.Replace("[Shop] ", string.Empty) : "Default Highway";
+            string colorName = cp != null ? cp.Name.Replace("[Shop] ", string.Empty) : "Default Gems";
+            _ctrlColorsVal.text = $"{colorName} {dot} {(prof.LeftyFlip ? "Lefty Flip" : "Right-Handed")}";
 
-            _statusVal.text = seated ? "CONNECTED" : "STANDBY";
-            _statusSub.text = seated ? "Active in Couch Lineup" : "Press [BLUE] to seat";
+            _suppressSlider = true;
+            _noteSpeedSlider.SetValueWithoutNotify(Mathf.Clamp(prof.NoteSpeed, 1f, 15f));
+            _noteSpeedValTxt.text = $"{prof.NoteSpeed:0.##}";
+            _suppressSlider = false;
+
+            _seatToggleBtn.Bind(new FretActionButtonProps(
+                seated ? "Drop Out" : "Seat Player",
+                FretButtonVariant.SecondaryTonal,
+                null,
+                OnFretBlue));
 
             _inputHealthRow.DestroyChildren();
-            if (prof.GameMode == GameMode.Vocals)
+            if (prof.GameMode == GameMode.Vocals || prof.GameMode == GameMode.PartyVocals)
             {
                 var devInfo = BindingsContainer.GetDeviceInfoForProfile(prof);
                 int liveCount = devInfo?.Microphones.Count ?? 0;
                 int savedCount = devInfo?.UnresolvedMicrophones.Count ?? 0;
                 int connectedCount = MicrophoneWatcher.Connected.Count;
-                _inputHealthTitle.text = $"VOCAL MICROPHONE ({liveCount} LIVE · {connectedCount} CONNECTED)";
+                _hwAudioVal.text = $"{liveCount} Bound Mic {dot} {connectedCount} Connected";
                 _quickBindMicBtn.gameObject.SetActive(true);
 
                 if (devInfo != null && liveCount > 0)
                 {
-                    foreach (var mic in devInfo.Microphones.Take(3))
+                    foreach (var mic in devInfo.Microphones.Take(2))
                     {
-                        var chip = MaterialLayout.CreatePanel(_inputHealthRow, "BoundMic", MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.18f), radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.45f), borderThickness: 1, raycastTarget: true);
-                        MaterialLayout.SetLayout(chip, width: 60f, flexW: 1f, flexH: 1f);
-                        MaterialLayout.AddHLayout(chip, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
-                        var t = MaterialLayout.CreateText(chip, $"BOUND: {mic.DisplayName}", 12.5f, MaterialTokens.EmeraldBright, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: false);
-                        MaterialLayout.SetLayout(t, width: 0f, height: 18f, flexW: 1f, flexH: 0f, minW: 0f);
-                        MaterialLayout.MakeInteractive(chip, OpenQuickVocalMicPicker);
+                        AddHealthChip($"Bound: {mic.DisplayName}", MaterialTokens.TertiaryContainer, MaterialTokens.StageSage, OpenQuickVocalMicPicker);
                     }
                 }
                 else if (devInfo != null && savedCount > 0)
                 {
                     string savedName = devInfo.UnresolvedMicrophones[0].Name;
-                    var chip = MaterialLayout.CreatePanel(_inputHealthRow, "SavedMic", MaterialTokens.WithAlpha(MaterialTokens.Amber, 0.16f), radius: 8, raycastTarget: true);
-                    MaterialLayout.SetLayout(chip, width: 60f, flexW: 1f, flexH: 1f);
-                    MaterialLayout.AddHLayout(chip, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
-                    var t = MaterialLayout.CreateText(chip, $"SAVED (UNPLUGGED): {savedName} — CLICK TO REBIND", 12.5f, MaterialTokens.Gold, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: false);
-                    MaterialLayout.SetLayout(t, width: 0f, height: 18f, flexW: 1f, flexH: 0f, minW: 0f);
-                    MaterialLayout.MakeInteractive(chip, OpenQuickVocalMicPicker);
+                    AddHealthChip($"Unplugged: {savedName} - Click to Rebind", MaterialTokens.PrimaryContainer, MaterialTokens.OnPrimaryContainer, OpenQuickVocalMicPicker);
                 }
                 else
                 {
-                    var chip = MaterialLayout.CreatePanel(_inputHealthRow, "NoMic", MaterialTokens.BgTonal, radius: 8, raycastTarget: true);
-                    MaterialLayout.SetLayout(chip, width: 60f, flexW: 1f, flexH: 1f);
-                    MaterialLayout.AddHLayout(chip, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
-                    var t = MaterialLayout.CreateText(chip, "NO MICROPHONE BOUND — CLICK HERE TO PICK A MICROPHONE", 12.5f, MaterialTokens.TextSecondary, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: false);
-                    MaterialLayout.SetLayout(t, width: 0f, height: 18f, flexW: 1f, flexH: 0f, minW: 0f);
-                    MaterialLayout.MakeInteractive(chip, OpenQuickVocalMicPicker);
+                    AddHealthChip("No Microphone Bound - Click to Pick Mic", MaterialTokens.SurfaceContainerHigh, MaterialTokens.OnSurfaceVariant, OpenQuickVocalMicPicker);
                 }
             }
             else
             {
-                _inputHealthTitle.text = "INPUT & HARDWARE CHANNELS";
                 _quickBindMicBtn.gameObject.SetActive(false);
+                string outMode = SettingsManager.Settings != null ? SettingsManager.Settings.OutputMode.Value.ToString() : "WASAPI";
+                _hwAudioVal.text = prof.GameMode == GameMode.ProGuitar
+                    ? $"{outMode} {dot} Polyphonic 22-Fret Ready"
+                    : $"{outMode} {dot} Low-Latency Polling";
 
                 string[] channels = prof.GameMode == GameMode.ProGuitar
-                    ? new[] { "E · OK", "A · OK", "D · OK", "G · OK", "B · OK", "e · OK" }
-                    : new[] { "GREEN", "RED", "YELLOW", "BLUE", "ORANGE", "STRUM" };
+                    ? new[] { "E", "A", "D", "G", "B", "e" }
+                    : new[] { "Green", "Red", "Yellow", "Blue", "Orange", "Strum" };
                 foreach (var ch in channels)
                 {
-                    var chip = MaterialLayout.CreatePanel(_inputHealthRow, $"Ch_{ch}", MaterialTokens.BgTonal, radius: 8);
-                    MaterialLayout.SetLayout(chip, width: 60f, flexW: 1f, flexH: 1f);
-                    MaterialLayout.AddHLayout(chip, align: TextAnchor.MiddleCenter);
-                    var t = MaterialLayout.CreateText(chip, ch, 12.5f, MaterialTokens.TextLight, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
-                    MaterialLayout.SetLayout(t, height: 18f, flexW: 0f, flexH: 0f);
+                    AddHealthChip(ch, MaterialTokens.SurfaceContainerHigh, MaterialTokens.OnSurface, null);
                 }
+            }
+        }
+
+        private void AddHealthChip(string text, Color bg, Color fg, Action? onClick)
+        {
+            var chip = MaterialLayout.CreateSdfSurface(_inputHealthRow, "HealthChip", bg, radius: 10f, raycastTarget: onClick != null).rectTransform;
+            MaterialLayout.SetLayout(chip, width: 48f, flexW: 1f, flexH: 1f);
+            MaterialLayout.AddHLayout(chip, padding: new RectOffset(8, 8, 0, 0), align: TextAnchor.MiddleCenter);
+            var t = MaterialLayout.CreateText(chip, text, 12.5f, fg, FontWeight.Bold, TextAlignmentOptions.Center);
+            MaterialLayout.SetLayout(t, flexW: 1f, flexH: 0f, height: 18f);
+            if (onClick != null)
+            {
+                MaterialLayout.MakeInteractive(chip, onClick);
             }
         }
 
@@ -375,11 +504,11 @@ namespace YARG.Menu.ProfileList
 
             if (connected.Count == 0)
             {
-                ToastManager.ToastWarning("No microphones detected. Plug in a USB/audio interface mic and try again.");
+                ToastManager.ToastWarning("No microphones detected. Plug in a USB or audio interface mic and try again.");
                 return;
             }
 
-            var dialog = DialogManager.Instance.ShowList($"Bind Vocal Mic — {prof.Name}");
+            var dialog = DialogManager.Instance.ShowList($"Bind Vocal Mic - {prof.Name}");
             foreach (var mic in connected)
             {
                 var captured = mic;
@@ -429,15 +558,24 @@ namespace YARG.Menu.ProfileList
             }
         }
 
-        // ---- Locked 5-Fret Actions ----
-
         protected override void OnNavigateVertical(int delta) => _profileSpine.MoveFocus(delta);
+
+        protected override void OnNavigateHorizontal(int delta)
+        {
+            var prof = FocusedProfile;
+            if (prof == null || delta == 0) return;
+            prof.NoteSpeed = Mathf.Clamp(Mathf.Round((prof.NoteSpeed + delta * 0.25f) * 4f) * 0.25f, 1f, 15f);
+            PlayerContainer.SaveProfiles();
+            BindProfileStage();
+        }
+
         protected override bool OnMouseWheelScroll(int direction, bool fastModifier)
         {
             MaterialLayout.ResetHoverGuardForNewScreen();
             _profileSpine.MoveFocus(direction);
             return true;
         }
+
         protected override void OnFretGreen() => EnterNativeBindingEditor();
         protected override void OnFretYellow() => CycleLinkedAccount();
 

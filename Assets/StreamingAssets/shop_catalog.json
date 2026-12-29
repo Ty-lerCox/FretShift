@@ -473,7 +473,7 @@
     {
       "Id": "shop_tour_badge_rb1_hall_of_fame",
       "Name": "RB1 Hall of Fame Inductee",
-      "Description": "Tour Trophy: permanently unlocked ONLY after completing all 8 gigs of Rock Band 1 — World Tour.",
+      "Description": "Tour Trophy: permanently unlocked ONLY after completing all 8 gigs of Rock Band 1 · World Tour.",
       "Category": "Badge",
       "Price": 1500,
       "RequiredEra": 1,
@@ -874,7 +874,7 @@
     {
       "Id": "shop_venue_era1_basement_dive",
       "Name": "Era 1: The Basement Dive",
-      "Description": "Stage Noir Intimate Brick & Warm Tungsten Garage / Dive Bar Stage — unlocks 1920x1080 concert stage backdrop directly into VenueLoader.",
+      "Description": "Stage Noir Intimate Brick & Warm Tungsten Garage / Dive Bar Stage · unlocks 1920x1080 concert stage backdrop directly into VenueLoader.",
       "Category": "Venue",
       "Price": 800,
       "RequiredEra": 1,
@@ -886,7 +886,7 @@
     {
       "Id": "shop_venue_era2_neon_indie_club",
       "Name": "Era 2: Neon Indie Club",
-      "Description": "Stage Noir Moody Cyan & Amber Underground Indie Club Stage — unlocks 1920x1080 concert stage backdrop directly into VenueLoader.",
+      "Description": "Stage Noir Moody Cyan & Amber Underground Indie Club Stage · unlocks 1920x1080 concert stage backdrop directly into VenueLoader.",
       "Category": "Venue",
       "Price": 1600,
       "RequiredEra": 2,
@@ -898,7 +898,7 @@
     {
       "Id": "shop_venue_era3_festival_truss_arena",
       "Name": "Era 3: Festival Truss Arena",
-      "Description": "Stage Noir Massive Steel Box-Truss Arena & Volumetric Beam Stage — unlocks 1920x1080 concert stage backdrop directly into VenueLoader.",
+      "Description": "Stage Noir Massive Steel Box-Truss Arena & Volumetric Beam Stage · unlocks 1920x1080 concert stage backdrop directly into VenueLoader.",
       "Category": "Venue",
       "Price": 3200,
       "RequiredEra": 3,
@@ -910,7 +910,7 @@
     {
       "Id": "shop_venue_era4_obsidian_stadium",
       "Name": "Era 4: Obsidian Mega-Stadium",
-      "Description": "Stage Noir Futuristic Chamfered Obsidian, 24K Gold & Prism Laser Bowl — unlocks 1920x1080 concert stage backdrop directly into VenueLoader.",
+      "Description": "Stage Noir Futuristic Chamfered Obsidian, 24K Gold & Prism Laser Bowl · unlocks 1920x1080 concert stage backdrop directly into VenueLoader.",
       "Category": "Venue",
       "Price": 6500,
       "RequiredEra": 4,
@@ -1348,4 +1348,5 @@
       ]
     }
   ]
-}
+}
+

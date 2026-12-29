@@ -22,8 +22,7 @@ namespace YARG.UI.Material10Ft
     }
 
     /// <summary>
-    /// Reusable rounded pill/badge atom honoring the >= 13px 10-Foot typography floor,
-    /// supporting in-place <see cref="UiComponent{TProps}.Bind"/> updates.
+    /// Reusable M3 Expressive rounded stadium pill/chip atom rendered via <see cref="SdfRoundedImage"/>.
     /// </summary>
     public sealed class BadgePill : UiComponent<BadgePillProps>
     {
@@ -33,15 +32,15 @@ namespace YARG.UI.Material10Ft
         private readonly int _radius;
         private readonly FontWeight _weight;
 
-        private Image _bg = null!;
+        private SdfRoundedImage _bg = null!;
         private Image _dotImg = null!;
         private TextMeshProUGUI _label = null!;
 
         public BadgePill(
             float fontSize = MaterialTokens.TypeMeta,
-            int padX = 12,
-            int padY = 5,
-            int radius = MaterialTokens.RadiusPill,
+            int padX = 14,
+            int padY = 6,
+            int radius = MaterialTokens.RadiusFullPill,
             FontWeight weight = FontWeight.Bold)
         {
             _fontSize = Mathf.Max(MaterialTokens.TypeFloor, fontSize);
@@ -52,19 +51,19 @@ namespace YARG.UI.Material10Ft
         }
 
         protected override RectTransform CreateRoot(Transform parent) =>
-            MaterialLayout.CreatePanel(parent, "BadgePill", MaterialTokens.BgTonal, radius: _radius);
+            MaterialLayout.CreateSdfSurface(parent, "BadgePill", MaterialTokens.SurfaceContainer, radius: _radius).rectTransform;
 
         protected override void OnMount(RectTransform root)
         {
-            _bg = root.GetComponent<Image>();
+            _bg = root.GetComponent<SdfRoundedImage>();
             MaterialLayout.SetLayout(root, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(
                 root,
-                spacing: 7f,
+                spacing: 8f,
                 padding: new RectOffset(_padX, _padX, _padY, _padY),
                 align: TextAnchor.MiddleCenter);
 
-            var dot = MaterialLayout.CreateStatusDot(root, MaterialTokens.Cyan, size: 7f);
+            var dot = MaterialLayout.CreateStatusDot(root, MaterialTokens.StageSage, size: 8f);
             _dotImg = dot.GetComponent<Image>();
             dot.gameObject.SetActive(false);
 
@@ -72,11 +71,11 @@ namespace YARG.UI.Material10Ft
                 root,
                 string.Empty,
                 _fontSize,
-                MaterialTokens.TextPrimary,
+                MaterialTokens.OnSurface,
                 _weight,
                 TextAlignmentOptions.Center,
                 allowOverflow: true);
-            _label.characterSpacing = 1.2f;
+            _label.characterSpacing = 0.2f;
             MaterialLayout.SetLayout(_label, height: MaterialLayout.SafeLineHeight(_fontSize), flexW: 0f, flexH: 0f);
         }
 

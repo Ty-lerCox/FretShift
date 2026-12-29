@@ -2,9 +2,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using YARG.Accounts;
 using YARG.Core;
 using YARG.Core.Audio;
 using YARG.Core.Chart.RealGuitar;
@@ -21,71 +23,94 @@ using YARG.UI.Material10Ft;
 namespace YARG.Gameplay.HUD
 {
     /// <summary>
-    /// 10-Foot Guitar Material Screen 12 ("Practice Loop &amp; Tour-Aware Pause HUD"):
-    /// Calm Stage Noir gameplay pause &amp; practice overlay mounted cleanly on <see cref="PauseMenuManager"/>
-    /// whenever QuickPlayPause, PracticePause, or SetlistPause is active. Displays Tour/Wager contract
-    /// alerts, Runtime Key-Shift / Practice status, and a 1D Solid-Cyan pause action rail while letting
-    /// native QuickSettings / SelectSections submenus render cleanly on top.
+    /// FretShift AAA UI v3 Unified Adaptive Pause Suite (Screens V3-13A Solo, V3-13B Local Couch Co-Op,
+    /// V3-13C Online Host Authority, V3-13D Online Guest Live Menu):
+    /// Floating frosted M3 Expressive studio sheet (<c>40px</c> SDF radius, <c>glassModalLow</c>) over the
+    /// dimmed live highway, featuring max 1-2 context badges, Warm Alabaster (<c>#F6F3EC</c>) 10-foot inverted
+    /// focus action rail, tactile M3 SDF sliders for Master / Singer / Real Guitar Monitor volumes,
+    /// 0 ms Amp Tone Connected Button Group (<c>Dry | Clean Amp | Crunch | Acoustic</c>), Runtime Key Shift
+    /// &amp; Smart Capo stepper, Online Host/Guest authority, and canonical 5-Fret Guitar legend.
     /// </summary>
     public sealed class PauseHud10FtOverlay : MaterialScreenBase
     {
-        private MaterialScreenShell _shell = null!;
-        private TopHeaderBar _header = null!;
         private readonly PauseKeyShiftController _keyShift = new();
         private static readonly LiveVocalMixerState _vocalMixer = new();
         private static readonly LiveGuitarMonitorState _guitarMixer = new();
 
-        // Left Practice / Song Info Pane
-        private TextMeshProUGUI _leftKicker = null!;
-        private TextMeshProUGUI _leftSongTitle = null!;
-        private TextMeshProUGUI _leftSongMeta = null!;
+        private CancellationTokenSource? _albumCts;
+        private HashWrapper? _loadedSongHash;
+        private bool _suppressSliderCallback;
 
-        // Live Audio Mixer Strip (Zero Song Restart!)
-        private Image _vocalsValBg = null!;
-        private TextMeshProUGUI _vocalsValTxt = null!;
-        private Image _muteSingerBtnBg = null!;
-        private TextMeshProUGUI _muteSingerBtnTxt = null!;
-        private TextMeshProUGUI _masterValTxt = null!;
+        // Top Sheet Song & Adaptive Mode Header
+        private SdfRoundedRawImage _songAlbumArt = null!;
+        private TextMeshProUGUI _modeKickerTxt = null!;
+        private TextMeshProUGUI _songTitleTxt = null!;
+        private TextMeshProUGUI _songMetaTxt = null!;
+        private BadgePill _contextBadgePill = null!;
+        private BadgePill _tourWagerPill = null!;
 
-        // Live Real Guitar Monitor Strip (Zero Song Restart! Shown whenever Real Guitar is active)
-        private RectTransform _guitarMonitorWell = null!;
-        private Image _guitarVolBg = null!;
-        private TextMeshProUGUI _guitarVolTxt = null!;
-        private Image _muteGuitarBtnBg = null!;
-        private TextMeshProUGUI _muteGuitarBtnTxt = null!;
-        private Image _guitarToneBtnBg = null!;
-        private TextMeshProUGUI _guitarToneBtnTxt = null!;
+        // Left Column: Primary Pause Action Rail + Bandmates / Peers Strip
+        private StrumSpineList _pauseSpine = null!;
+        private RectTransform _bandmatesCard = null!;
+        private TextMeshProUGUI _bandmatesTitleTxt = null!;
+        private RectTransform _bandmatesListHost = null!;
 
-        // Runtime Key Shift + Smart Capo Live Instruction Banner
+        // Right Column: 1. Runtime Key Shift & Smart Capo Card
         private TextMeshProUGUI _keyShiftStatusTxt = null!;
-        private Image _keyShiftValueBg = null!;
+        private RectTransform _keyStepControlsWrap = null!;
         private TextMeshProUGUI _keyShiftValueTxt = null!;
-        private RectTransform _smartCapoBannerWell = null!;
-        private Image _smartCapoBannerBg = null!;
+        private RectTransform _guestKeyLockedPill = null!;
+        private RectTransform _smartCapoRow = null!;
         private TextMeshProUGUI _smartCapoBannerTxt = null!;
-        private Image _smartCapoModeChipBg = null!;
+        private SdfRoundedImage _smartCapoModeChipBg = null!;
         private TextMeshProUGUI _smartCapoModeChipTxt = null!;
         private FretActionButton _applyKeyRestartBtn = null!;
-        private RectTransform _speedChipsHost = null!;
 
-        // Right Pause Rail Pane
-        private TextMeshProUGUI _pausedMetaTxt = null!;
-        private RectTransform _tourAlertBox = null!;
-        private TextMeshProUGUI _tourAlertKicker = null!;
-        private TextMeshProUGUI _tourAlertName = null!;
-        private StrumSpineList _pauseSpine = null!;
+        // Right Column: 2. Live Audio Mix Card (Tactile M3 Sliders, Zero Song Restart!)
+        private Slider _masterSlider = null!;
+        private TextMeshProUGUI _masterValTxt = null!;
+        private Slider _vocalsSlider = null!;
+        private TextMeshProUGUI _vocalsValTxt = null!;
+        private SdfRoundedImage _muteSingerBtnBg = null!;
+        private TextMeshProUGUI _muteSingerBtnTxt = null!;
+        private RectTransform _onlineLiveAudioRow = null!;
+        private RectTransform _onlineLiveAudioGroupHost = null!;
+
+        // Right Column: 3. Live Real Guitar Monitor & 0 ms Amp Tone Card
+        private RectTransform _guitarMonitorCard = null!;
+        private Slider _guitarSlider = null!;
+        private TextMeshProUGUI _guitarVolTxt = null!;
+        private SdfRoundedImage _muteGuitarBtnBg = null!;
+        private TextMeshProUGUI _muteGuitarBtnTxt = null!;
+        private RectTransform _ampToneConnectedHost = null!;
+
+        // Right Column: 4. Playback Speed Connected Group (Solo / Practice)
+        private RectTransform _speedCard = null!;
+        private RectTransform _speedConnectedHost = null!;
+
+        // Sheet Bottom Canonical 5-Fret Legend
+        private FretFooterDock _footer = null!;
 
         public PauseMenuManager? Manager { get; set; }
         public GameManager? GameplayManager { get; set; }
 #if UNITY_EDITOR || YARG_DEV_BUILD
         public string? QaTourAlertKicker { get; set; }
         public string? QaTourAlertName { get; set; }
+        /// <summary>0 = Live, 1 = Solo (V3-13A), 2 = Couch Co-Op (V3-13B), 3 = Online Host (V3-13C), 4 = Online Guest (V3-13D).</summary>
+        public int QaForcedPauseVariant { get; set; }
+        public bool QaForceRealGuitarCard { get; set; }
 #endif
 
         protected override int SortingOrder => 140;
+        protected override bool UseV3Native1080pCanvas => true;
 
         protected override void OnScreenOpened()
         {
+            _albumCts?.Cancel();
+            _albumCts?.Dispose();
+            _albumCts = new CancellationTokenSource();
+            _loadedSongHash = null;
+
             SongEntry? song = GameplayManager?.Song ?? GlobalVariables.State.CurrentSong;
             int activeTranspose = GameplayManager != null
                 ? GameplayManager.SongTransposeSemitones
@@ -107,360 +132,335 @@ namespace YARG.Gameplay.HUD
             _pauseSpine?.SetFocusedIndex(0, notify: false, scrollToFocused: false);
         }
 
+        protected override void OnScreenClosed()
+        {
+            _albumCts?.Cancel();
+            _albumCts?.Dispose();
+            _albumCts = null;
+        }
+
         protected override void OnBuildScreen(RectTransform host)
         {
-            _shell = new MaterialScreenShell(new MaterialScreenShellOptions
-            {
-                TopBarHeight = 64f,
-                ShowSubBar = false,
-                FooterHeight = 52f,
-                HorizontalPadding = 36f,
-                CyanGlowAlpha = 0.10f,
-                GoldGlowAlpha = 0.04f,
-            });
-            _shell.Mount(host);
+            // Dimmed scrim over live paused 3D note highway (allows live stage/highway atmosphere underneath!)
+            var scrim = host.gameObject.AddComponent<Image>();
+            scrim.color = MaterialTokens.Hex("#0F0E10", 0.74f);
+            scrim.raycastTarget = true;
 
-            _header = new TopHeaderBar(padX: 36);
-            _header.Mount(_shell.TopBarSlot);
+            MaterialLayout.AddVLayout(
+                host,
+                padding: new RectOffset(140, 140, 64, 54),
+                align: TextAnchor.MiddleCenter,
+                expandWidth: true,
+                expandHeight: true);
 
-            var body = MaterialLayout.CreateChild(_shell.BodySlot, "PauseTwoCol");
-            MaterialLayout.SetLayout(body, flexW: 1f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddHLayout(body, spacing: 28f, padding: new RectOffset(36, 36, 12, 18), align: TextAnchor.UpperLeft, expandWidth: false, expandHeight: true);
-
-            // Left Card (56%): Practice & Song Telemetry Stage
-            var leftCard = new StageSurfaceCard(MaterialTokens.BgTonal, radius: 20, padding: new RectOffset(26, 26, 22, 22), spacing: 11f);
-            leftCard.Mount(body);
-            MaterialLayout.SetLayout(leftCard.Root, flexW: 1.25f, flexH: 1f, minW: 480f, minH: 0f);
-
-            _leftKicker = MaterialLayout.CreateText(leftCard.Root, "GAMEPLAY TELEMETRY", 13f, MaterialTokens.EmeraldMint, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            _leftKicker.characterSpacing = 1.6f;
-            MaterialLayout.SetLayout(_leftKicker, height: 18f, flexW: 1f, flexH: 0f);
-
-            _leftSongTitle = MaterialLayout.CreateText(leftCard.Root, "SONG TITLE", 34f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true);
-            MaterialLayout.SetLayout(_leftSongTitle, height: MaterialLayout.SafeLineHeight(34f), flexW: 1f, flexH: 0f);
-
-            _leftSongMeta = MaterialLayout.CreateText(leftCard.Root, string.Empty, 15f, MaterialTokens.TextSecondary, FontWeight.Regular, wrap: true);
-            MaterialLayout.SetLayout(_leftSongMeta, flexW: 1f, flexH: 0f, minH: 42f);
-
-            MaterialLayout.CreateSpacer(leftCard.Root, flexH: true);
-
-            // Live Audio Mixer Strip (Zero Song Restart! Immediate Singer/Vocals Mute + Master Volume)
-            MountLiveAudioMixerStrip(leftCard.Root);
-
-            // Runtime Key Shift (-6..+6 st) Stepper Well + Smart Capo Live Banner + Apply & Restart Action
-            var keyWell = MaterialLayout.CreatePanel(
-                leftCard.Root,
-                "KeyShiftWell",
-                MaterialTokens.BgWell,
-                radius: 14,
-                borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.30f),
-                borderThickness: 1);
-            MaterialLayout.SetLayout(keyWell, height: 70f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(keyWell, spacing: 14f, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleLeft);
-
-            var kLblCol = MaterialLayout.CreateChild(keyWell, "KeyLabelCol");
-            MaterialLayout.SetLayout(kLblCol, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(kLblCol, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
-            var kk = MaterialLayout.CreateText(kLblCol, "RUNTIME KEY SHIFT (-6..+6 ST)", 12f, MaterialTokens.Cyan, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(kk, height: 15f, flexW: 1f, flexH: 0f);
-            _keyShiftStatusTxt = MaterialLayout.CreateText(kLblCol, "Active: Original Key (0 st)", 14.5f, MaterialTokens.TextBright, FontWeight.Bold);
-            MaterialLayout.SetLayout(_keyShiftStatusTxt, height: 21f, flexW: 1f, flexH: 0f);
-
-            var kCtrlRow = MaterialLayout.CreateChild(keyWell, "KeyStepControls");
-            MaterialLayout.SetLayout(kCtrlRow, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(kCtrlRow, spacing: 8f, align: TextAnchor.MiddleRight);
-
-            var kMinus = MaterialLayout.CreatePanel(kCtrlRow, "PauseKeyMinus", MaterialTokens.BgElevated, radius: 9, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.42f), borderThickness: 1, raycastTarget: true);
-            MaterialLayout.SetLayout(kMinus, width: 38f, height: 36f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(kMinus, align: TextAnchor.MiddleCenter);
-            var kmTxt = MaterialLayout.CreateText(kMinus, "-", 21f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(kmTxt, height: 22f, flexW: 0f, flexH: 0f);
-            MaterialLayout.MakeInteractive(kMinus, () => StepPendingKeyShift(-1));
-
-            var kValPill = MaterialLayout.CreatePanel(kCtrlRow, "PauseKeyValPill", MaterialTokens.BgTonal, radius: 9, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.35f), borderThickness: 1);
-            MaterialLayout.SetLayout(kValPill, width: 88f, height: 36f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(kValPill, align: TextAnchor.MiddleCenter);
-            _keyShiftValueBg = kValPill.GetComponent<Image>();
-            _keyShiftValueTxt = MaterialLayout.CreateText(kValPill, "0 ST", 16.5f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_keyShiftValueTxt, height: 22f, flexW: 0f, flexH: 0f);
-
-            var kPlus = MaterialLayout.CreatePanel(kCtrlRow, "PauseKeyPlus", MaterialTokens.BgElevated, radius: 9, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.42f), borderThickness: 1, raycastTarget: true);
-            MaterialLayout.SetLayout(kPlus, width: 38f, height: 36f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(kPlus, align: TextAnchor.MiddleCenter);
-            var kpTxt = MaterialLayout.CreateText(kPlus, "+", 21f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(kpTxt, height: 22f, flexW: 0f, flexH: 0f);
-            MaterialLayout.MakeInteractive(kPlus, () => StepPendingKeyShift(1));
-
-            // Smart Capo Live Status Banner (right above APPLY KEY & RESTART)
-            _smartCapoBannerWell = MaterialLayout.CreatePanel(
-                leftCard.Root,
-                "SmartCapoLiveBanner",
-                MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.14f),
-                radius: 12,
-                borderColor: MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.44f),
-                borderThickness: 1);
-            _smartCapoBannerBg = _smartCapoBannerWell.GetComponent<Image>();
-            MaterialLayout.SetLayout(_smartCapoBannerWell, height: 50f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(_smartCapoBannerWell, spacing: 10f, padding: new RectOffset(16, 12, 0, 0), align: TextAnchor.MiddleLeft);
-
-            _smartCapoBannerTxt = MaterialLayout.CreateText(
-                _smartCapoBannerWell,
-                "SMART CAPO: DIRECT",
-                14f,
-                MaterialTokens.Gold,
-                FontWeight.Heavy,
-                uppercase: false,
-                allowOverflow: false);
-            MaterialLayout.SetLayout(_smartCapoBannerTxt, width: 0f, height: 22f, flexW: 1f, flexH: 0f, minW: 0f);
-
-            var capoModeChip = MaterialLayout.CreatePanel(
-                _smartCapoBannerWell,
-                "SmartCapoModeChip",
-                MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.22f),
-                radius: 9,
-                borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.45f),
-                borderThickness: 1,
+            // Floating Frosted M3 Expressive Sheet (radius: 40px, deep ambient shadow)
+            var sheetSdf = MaterialLayout.CreateSdfSurface(
+                host,
+                "PauseFloatingSheet",
+                MaterialTokens.GlassModalLow,
+                radius: MaterialTokens.RadiusPauseShell,
+                borderColor: MaterialTokens.OutlineVariant,
+                borderThickness: 1f,
+                shadowSoftness: 44f,
+                shadowOffsetY: -20f,
+                shadowAlpha: 0.68f,
                 raycastTarget: true);
-            _smartCapoModeChipBg = capoModeChip.GetComponent<Image>();
-            MaterialLayout.SetLayout(capoModeChip, height: 32f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(capoModeChip, padding: new RectOffset(11, 11, 0, 0), align: TextAnchor.MiddleCenter);
-            _smartCapoModeChipTxt = MaterialLayout.CreateText(
-                capoModeChip,
-                "Smart Capo: AUTO-DROP",
-                12f,
-                MaterialTokens.EmeraldBright,
-                FontWeight.Heavy,
-                TextAlignmentOptions.Center,
-                allowOverflow: true);
-            MaterialLayout.SetLayout(_smartCapoModeChipTxt, height: 18f, flexW: 0f, flexH: 0f);
-            MaterialLayout.MakeInteractive(capoModeChip, ToggleSmartCapoMode);
-            _smartCapoBannerWell.gameObject.SetActive(false);
+            var sheet = sheetSdf.rectTransform;
+            MaterialLayout.SetLayout(sheet, flexW: 1f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddVLayout(
+                sheet,
+                spacing: 20f,
+                padding: new RectOffset(44, 44, 34, 22),
+                align: TextAnchor.UpperLeft,
+                expandWidth: true,
+                expandHeight: false);
 
-            _applyKeyRestartBtn = new FretActionButton(height: 48f, fontSize: 18.5f, padX: 22, expandWidth: true);
-            _applyKeyRestartBtn.Mount(leftCard.Root);
-            MaterialLayout.SetLayout(_applyKeyRestartBtn.Root, height: 48f, flexW: 1f, flexH: 0f);
-            _applyKeyRestartBtn.SetVisible(false);
+            // 1. Top Adaptive Song & Session Header (Max 1-2 clean pills!)
+            MountSheetHeader(sheet);
 
-            // Speed Stepper Well
-            var speedWell = MaterialLayout.CreatePanel(leftCard.Root, "SpeedWell", MaterialTokens.BgWell, radius: 14);
-            MaterialLayout.SetLayout(speedWell, height: 66f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(speedWell, spacing: 14f, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleLeft);
+            MaterialLayout.CreateDivider(sheet, MaterialTokens.OutlineVariant, 1f);
 
-            var sLblCol = MaterialLayout.CreateChild(speedWell, "SpdLabel");
-            MaterialLayout.SetLayout(sLblCol, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(sLblCol, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
-            var sk = MaterialLayout.CreateText(sLblCol, "PLAYBACK SPEED", 12.5f, MaterialTokens.Cyan, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(sk, height: 16f, flexW: 1f, flexH: 0f);
-            var sv = MaterialLayout.CreateText(sLblCol, "Audio Pitch-Locked DSP", 15.5f, MaterialTokens.TextBright, FontWeight.Bold);
-            MaterialLayout.SetLayout(sv, height: 22f, flexW: 1f, flexH: 0f);
+            // 2. Main 2-Column Body (510px Left Pause Rail | Right Live Studio Mix & Key/Guitar Controls)
+            var twoCol = MaterialLayout.CreateChild(sheet, "PauseTwoCol");
+            MaterialLayout.SetLayout(twoCol, flexW: 1f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddHLayout(twoCol, spacing: 36f, align: TextAnchor.UpperLeft, expandWidth: false, expandHeight: true);
 
-            _speedChipsHost = MaterialLayout.CreateChild(speedWell, "SpeedChips");
-            MaterialLayout.SetLayout(_speedChipsHost, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(_speedChipsHost, spacing: 8f, align: TextAnchor.MiddleRight);
+            MountLeftPauseRail(twoCol);
+            MountRightStudioControls(twoCol);
 
-            // Right Card (44%): Gameplay Paused + Tour Alert + 1D Pause Rail
-            var rightCard = new StageSurfaceCard(MaterialTokens.BgTonal, radius: 20, padding: new RectOffset(28, 28, 24, 24), spacing: 16f);
-            rightCard.Mount(body);
-            MaterialLayout.SetLayout(rightCard.Root, flexW: 1f, flexH: 1f, minW: 420f, minH: 0f);
+            // 3. Sheet Bottom Canonical 5-Fret Guitar Legend
+            _footer = new FretFooterDock(height: 44f, padX: 4, transparent: true);
+            _footer.Mount(sheet);
+        }
 
-            _pausedMetaTxt = MaterialLayout.CreateText(rightCard.Root, "PAUSED", 13f, MaterialTokens.Cyan, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            _pausedMetaTxt.characterSpacing = 1.6f;
-            MaterialLayout.SetLayout(_pausedMetaTxt, height: 18f, flexW: 1f, flexH: 0f);
+        private void MountSheetHeader(RectTransform sheet)
+        {
+            var header = MaterialLayout.CreateChild(sheet, "SheetHeader");
+            MaterialLayout.SetLayout(header, height: 80f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(header, spacing: 20f, align: TextAnchor.MiddleLeft);
 
-            var pHeading = MaterialLayout.CreateText(rightCard.Root, "GAMEPLAY PAUSED", 38f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(pHeading, height: MaterialLayout.SafeLineHeight(38f), flexW: 1f, flexH: 0f);
+            _songAlbumArt = MaterialLayout.CreateSdfArt(
+                header,
+                "PausedSongArt",
+                radius: 18f,
+                texture: V3AssetCache.GetFallbackAlbumTexture(),
+                shadowSoftness: 16f,
+                shadowOffsetY: -6f,
+                shadowAlpha: 0.42f);
+            MaterialLayout.SetLayout(_songAlbumArt, width: 76f, height: 76f, flexW: 0f, flexH: 0f);
 
-            // Tour / Wager Contract Alert Banner
-            _tourAlertBox = MaterialLayout.CreatePanel(rightCard.Root, "TourAlertBox", MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.12f), radius: 13, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.36f), borderThickness: 1);
-            MaterialLayout.SetLayout(_tourAlertBox, height: 74f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(_tourAlertBox, spacing: 3f, padding: new RectOffset(18, 18, 12, 12), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+            var titleCol = MaterialLayout.CreateChild(header, "TitleCol");
+            MaterialLayout.SetLayout(titleCol, flexW: 1f, flexH: 0f, minW: 0f);
+            MaterialLayout.AddVLayout(titleCol, spacing: 3f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
 
-            _tourAlertKicker = MaterialLayout.CreateText(_tourAlertBox, "ACTIVE TOUR GIG", 12.5f, MaterialTokens.Gold, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_tourAlertKicker, height: 17f, flexW: 1f, flexH: 0f);
+            _modeKickerTxt = MaterialLayout.CreateText(titleCol, "PAUSED", 13.5f, MaterialTokens.Primary, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            _modeKickerTxt.characterSpacing = 1.2f;
+            MaterialLayout.SetLayout(_modeKickerTxt, height: 18f, flexW: 1f, flexH: 0f);
 
-            _tourAlertName = MaterialLayout.CreateText(_tourAlertBox, string.Empty, 18f, MaterialTokens.TextBright, FontWeight.Heavy);
-            MaterialLayout.SetLayout(_tourAlertName, height: 24f, flexW: 1f, flexH: 0f);
+            _songTitleTxt = MaterialLayout.CreateDisplayText(titleCol, "Current Song", 34f, MaterialTokens.OnSurface, FontWeight.Heavy);
+            MaterialLayout.SetLayout(_songTitleTxt, height: MaterialLayout.SafeLineHeight(34f), flexW: 1f, flexH: 0f);
+
+            _songMetaTxt = MaterialLayout.CreateText(titleCol, string.Empty, 15.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
+            MaterialLayout.SetLayout(_songMetaTxt, height: 22f, flexW: 1f, flexH: 0f);
+
+            // Right Header Pills (Max 1-2 meaningful badges!)
+            var badgesCol = MaterialLayout.CreateChild(header, "BadgesHost");
+            MaterialLayout.SetLayout(badgesCol, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(badgesCol, spacing: 10f, align: TextAnchor.MiddleRight);
+
+            _tourWagerPill = new BadgePill(13.5f, 16, 7, MaterialTokens.RadiusFullPill);
+            _tourWagerPill.Mount(badgesCol);
+            _tourWagerPill.SetVisible(false);
+
+            _contextBadgePill = new BadgePill(13.5f, 16, 7, MaterialTokens.RadiusFullPill);
+            _contextBadgePill.Mount(badgesCol);
+        }
+
+        private void MountLeftPauseRail(RectTransform twoCol)
+        {
+            var leftCol = MaterialLayout.CreateChild(twoCol, "LeftPauseCol");
+            MaterialLayout.SetLayout(leftCol, width: 510f, flexW: 0f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddVLayout(leftCol, spacing: 14f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
             _pauseSpine = new StrumSpineList(new StrumSpineOptions
             {
                 FocusStyle = SpineFocusStyle.SolidCyanPill,
                 Scrollable = false,
-                RowHeight = 60f,
-                FocusedRowHeight = 68f,
+                RowHeight = 66f,
+                FocusedRowHeight = 76f,
                 Spacing = 10f,
-                TitleFontSize = 22f,
-                FocusedTitleFontSize = 24f,
-                SubtitleFontSize = 13f,
-                RowRadius = 13,
-                RowPadX = 20,
-                UnfocusedAlpha = 0.78f,
+                TitleFontSize = 23f,
+                FocusedTitleFontSize = 26f,
+                SubtitleFontSize = 13.5f,
+                RowRadius = 24,
+                FocusedRowRadius = 28,
+                RowPadX = 24,
+                UnfocusedAlpha = 0.92f,
+                UppercaseTitle = false,
+                ShowFocusGoldArrowCta = true,
             });
-            _pauseSpine.Mount(rightCard.Root);
+            _pauseSpine.Mount(leftCol);
             _pauseSpine.ItemConfirmed += OnPauseOptionConfirmed;
+
+            MaterialLayout.CreateSpacer(leftCol, flexH: true);
+
+            // Adaptive Couch Co-Op / Online Bandmates Status Card (shown in V3-13B/C/D when >= 2 players/peers)
+            _bandmatesCard = MaterialLayout.CreateSdfSurface(leftCol, "BandmatesStatusCard", MaterialTokens.SurfaceContainer, radius: 22f).rectTransform;
+            MaterialLayout.SetLayout(_bandmatesCard, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(_bandmatesCard, spacing: 8f, padding: new RectOffset(20, 20, 14, 14), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+            _bandmatesTitleTxt = MaterialLayout.CreateText(_bandmatesCard, "Active Bandmates", 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold);
+            MaterialLayout.SetLayout(_bandmatesTitleTxt, height: 19f, flexW: 1f, flexH: 0f);
+
+            _bandmatesListHost = MaterialLayout.CreateChild(_bandmatesCard, "BandmatesList");
+            MaterialLayout.SetLayout(_bandmatesListHost, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(_bandmatesListHost, spacing: 10f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+            _bandmatesCard.gameObject.SetActive(false);
         }
 
-        private void MountLiveAudioMixerStrip(RectTransform parent)
+        private void MountRightStudioControls(RectTransform twoCol)
         {
-            var mixerWell = MaterialLayout.CreatePanel(
-                parent,
-                "LiveAudioMixerWell",
-                MaterialTokens.BgWell,
-                radius: 14,
-                borderColor: MaterialTokens.WithAlpha(MaterialTokens.Sky, 0.30f),
-                borderThickness: 1);
-            MaterialLayout.SetLayout(mixerWell, height: 74f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(mixerWell, spacing: 12f, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleLeft);
+            var rightCol = MaterialLayout.CreateChild(twoCol, "RightStudioControls");
+            MaterialLayout.SetLayout(rightCol, flexW: 1f, flexH: 1f, minW: 540f, minH: 0f);
+            MaterialLayout.AddVLayout(rightCol, spacing: 14f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
-            // 1. Singer / Vocals Vol (- / + 10% + 1-Click MUTE SINGER)
-            var vocZone = MaterialLayout.CreateChild(mixerWell, "SingerVolZone");
-            MaterialLayout.SetLayout(vocZone, flexW: 1.35f, flexH: 1f, minW: 0f);
-            MaterialLayout.AddVLayout(vocZone, spacing: 4f, padding: new RectOffset(0, 0, 8, 8), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+            // -----------------------------------------------------------------
+            // Card 1: Runtime Key Shift & Real Guitar Smart Capo
+            // -----------------------------------------------------------------
+            var keyCard = MaterialLayout.CreateSdfSurface(rightCol, "KeyShiftCard", MaterialTokens.SurfaceContainer, radius: 24f).rectTransform;
+            MaterialLayout.SetLayout(keyCard, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(keyCard, spacing: 10f, padding: new RectOffset(22, 22, 16, 16), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
-            var vocLbl = MaterialLayout.CreateText(vocZone, "SINGER / VOCALS VOL (LIVE · 0 RESTART)", 11f, MaterialTokens.Sky, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            vocLbl.characterSpacing = 1.0f;
-            MaterialLayout.SetLayout(vocLbl, height: 14f, flexW: 1f, flexH: 0f);
+            var keyTopRow = MaterialLayout.CreateChild(keyCard, "KeyTopRow");
+            MaterialLayout.SetLayout(keyTopRow, height: 42f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(keyTopRow, spacing: 12f, align: TextAnchor.MiddleLeft);
 
-            var vocCtrls = MaterialLayout.CreateChild(vocZone, "SingerCtrls");
-            MaterialLayout.SetLayout(vocCtrls, height: 34f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(vocCtrls, spacing: 6f, align: TextAnchor.MiddleLeft);
+            MaterialLayout.CreateIcon(keyTopRow, "tune", 20f, MaterialTokens.Primary);
+            var keyTxtCol = MaterialLayout.CreateChild(keyTopRow, "KeyTxtCol");
+            MaterialLayout.SetLayout(keyTxtCol, flexW: 1f, flexH: 0f, minW: 0f);
+            MaterialLayout.AddVLayout(keyTxtCol, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
 
-            var vMinus = MaterialLayout.CreatePanel(vocCtrls, "VocMinus", MaterialTokens.BgElevated, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Sky, 0.40f), borderThickness: 1, raycastTarget: true);
-            MaterialLayout.SetLayout(vMinus, width: 34f, height: 32f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(vMinus, align: TextAnchor.MiddleCenter);
-            var vmTxt = MaterialLayout.CreateText(vMinus, "-", 19f, MaterialTokens.Sky, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(vmTxt, height: 20f, flexW: 0f, flexH: 0f);
-            MaterialLayout.MakeInteractive(vMinus, () => StepLiveVocalsVolume(-1));
+            var kTitle = MaterialLayout.CreateText(keyTxtCol, "Runtime Key Shift", 16f, MaterialTokens.OnSurface, FontWeight.Bold);
+            MaterialLayout.SetLayout(kTitle, height: 21f, flexW: 1f, flexH: 0f);
+            _keyShiftStatusTxt = MaterialLayout.CreateText(keyTxtCol, "Original Key (0 st)", 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
+            MaterialLayout.SetLayout(_keyShiftStatusTxt, height: 18f, flexW: 1f, flexH: 0f);
 
-            var vValPill = MaterialLayout.CreatePanel(vocCtrls, "VocValPill", MaterialTokens.BgTonal, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Sky, 0.32f), borderThickness: 1);
-            _vocalsValBg = vValPill.GetComponent<Image>();
-            MaterialLayout.SetLayout(vValPill, width: 68f, height: 32f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(vValPill, align: TextAnchor.MiddleCenter);
-            _vocalsValTxt = MaterialLayout.CreateText(vValPill, "100%", 14.5f, MaterialTokens.Sky, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_vocalsValTxt, height: 20f, flexW: 0f, flexH: 0f);
+            // Interactive Key Stepper (Host / Local)
+            _keyStepControlsWrap = MaterialLayout.CreateSdfPill(keyTopRow, "KeyStepperPill", MaterialTokens.SurfaceContainerHigh).rectTransform;
+            MaterialLayout.SetLayout(_keyStepControlsWrap, height: 40f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_keyStepControlsWrap, spacing: 8f, padding: new RectOffset(8, 8, 0, 0), align: TextAnchor.MiddleCenter);
 
-            var vPlus = MaterialLayout.CreatePanel(vocCtrls, "VocPlus", MaterialTokens.BgElevated, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Sky, 0.40f), borderThickness: 1, raycastTarget: true);
-            MaterialLayout.SetLayout(vPlus, width: 34f, height: 32f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(vPlus, align: TextAnchor.MiddleCenter);
-            var vpTxt = MaterialLayout.CreateText(vPlus, "+", 19f, MaterialTokens.Sky, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(vpTxt, height: 20f, flexW: 0f, flexH: 0f);
-            MaterialLayout.MakeInteractive(vPlus, () => StepLiveVocalsVolume(1));
+            var kMinus = MaterialLayout.CreateSdfPill(_keyStepControlsWrap, "PauseKeyMinus", Color.clear, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(kMinus, width: 32f, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(kMinus, align: TextAnchor.MiddleCenter);
+            var kmTxt = MaterialLayout.CreateDisplayText(kMinus, "-", 20f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(kmTxt, width: 24f, height: 24f);
+            MaterialLayout.MakeInteractive(kMinus, () => StepPendingKeyShift(-1));
 
-            var muteBtn = MaterialLayout.CreatePanel(vocCtrls, "MuteSingerBtn", MaterialTokens.BgElevated, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Amber, 0.45f), borderThickness: 1, raycastTarget: true);
-            _muteSingerBtnBg = muteBtn.GetComponent<Image>();
-            MaterialLayout.SetLayout(muteBtn, height: 32f, flexW: 1f, flexH: 0f, minW: 104f);
-            MaterialLayout.AddHLayout(muteBtn, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
-            _muteSingerBtnTxt = MaterialLayout.CreateText(muteBtn, "MUTE SINGER", 12.5f, MaterialTokens.Amber, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_muteSingerBtnTxt, height: 18f, flexW: 0f, flexH: 0f);
-            MaterialLayout.MakeInteractive(muteBtn, ToggleLiveSingerMute);
+            _keyShiftValueTxt = MaterialLayout.CreateDisplayText(_keyStepControlsWrap, "0 st", 17f, MaterialTokens.Primary, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(_keyShiftValueTxt, width: 64f, height: 24f, flexW: 0f, flexH: 0f);
 
-            // Vertical Divider
-            var vDiv = MaterialLayout.CreatePanel(mixerWell, "MixerDivider", MaterialTokens.Hairline, radius: 1);
-            MaterialLayout.SetLayout(vDiv, width: 1f, height: 48f, flexW: 0f, flexH: 0f);
+            var kPlus = MaterialLayout.CreateSdfPill(_keyStepControlsWrap, "PauseKeyPlus", Color.clear, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(kPlus, width: 32f, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(kPlus, align: TextAnchor.MiddleCenter);
+            var kpTxt = MaterialLayout.CreateDisplayText(kPlus, "+", 20f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(kpTxt, width: 24f, height: 24f);
+            MaterialLayout.MakeInteractive(kPlus, () => StepPendingKeyShift(1));
 
-            // 2. Master Volume (- / + 5%)
-            var mstZone = MaterialLayout.CreateChild(mixerWell, "MasterVolZone");
-            MaterialLayout.SetLayout(mstZone, flexW: 0.85f, flexH: 1f, minW: 0f);
-            MaterialLayout.AddVLayout(mstZone, spacing: 4f, padding: new RectOffset(2, 0, 8, 8), align: TextAnchor.MiddleRight, expandWidth: true, expandHeight: false);
+            // Read-only Lock Pill for V3-13D Online Guest
+            _guestKeyLockedPill = MaterialLayout.CreateSdfPill(keyTopRow, "GuestKeyLockedPill", MaterialTokens.SurfaceContainerHigh).rectTransform;
+            MaterialLayout.SetLayout(_guestKeyLockedPill, height: 34f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_guestKeyLockedPill, spacing: 6f, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+            MaterialLayout.CreateIcon(_guestKeyLockedPill, "lock", 15f, MaterialTokens.OnSurfaceVariant);
+            var gkTxt = MaterialLayout.CreateText(_guestKeyLockedPill, "Synced to Host", 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold, allowOverflow: true);
+            MaterialLayout.SetLayout(gkTxt, height: 20f);
+            _guestKeyLockedPill.gameObject.SetActive(false);
 
-            var mstLbl = MaterialLayout.CreateText(mstZone, "MASTER VOL", 11f, MaterialTokens.EmeraldMint, FontWeight.Bold, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
-            mstLbl.characterSpacing = 1.0f;
-            MaterialLayout.SetLayout(mstLbl, height: 14f, flexW: 1f, flexH: 0f);
+            // Smart Capo Sub-Row (shown when Real Guitar is active)
+            _smartCapoRow = MaterialLayout.CreateChild(keyCard, "SmartCapoRow");
+            MaterialLayout.SetLayout(_smartCapoRow, height: 34f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(_smartCapoRow, spacing: 10f, align: TextAnchor.MiddleLeft);
 
-            var mstCtrls = MaterialLayout.CreateChild(mstZone, "MasterCtrls");
-            MaterialLayout.SetLayout(mstCtrls, height: 34f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(mstCtrls, spacing: 6f, align: TextAnchor.MiddleRight);
+            _smartCapoBannerTxt = MaterialLayout.CreateText(_smartCapoRow, "Keep Original Capo", 14f, MaterialTokens.OnPrimaryContainer, FontWeight.SemiBold);
+            MaterialLayout.SetLayout(_smartCapoBannerTxt, flexW: 1f, flexH: 0f);
 
-            var mMinus = MaterialLayout.CreatePanel(mstCtrls, "MstMinus", MaterialTokens.BgElevated, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.40f), borderThickness: 1, raycastTarget: true);
-            MaterialLayout.SetLayout(mMinus, width: 34f, height: 32f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(mMinus, align: TextAnchor.MiddleCenter);
-            var mmTxt = MaterialLayout.CreateText(mMinus, "-", 19f, MaterialTokens.EmeraldMint, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(mmTxt, height: 20f, flexW: 0f, flexH: 0f);
-            MaterialLayout.MakeInteractive(mMinus, () => StepLiveMasterVolume(-1));
+            _smartCapoModeChipBg = MaterialLayout.CreateSdfPill(_smartCapoRow, "SmartCapoModeChip", MaterialTokens.PrimaryContainer, raycastTarget: true);
+            MaterialLayout.SetLayout(_smartCapoModeChipBg, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_smartCapoModeChipBg, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+            _smartCapoModeChipTxt = MaterialLayout.CreateText(_smartCapoModeChipBg.rectTransform, "Keep Capo (Digital)", 13f, MaterialTokens.OnPrimaryContainer, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(_smartCapoModeChipTxt, height: 18f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(_smartCapoModeChipBg.rectTransform, ToggleSmartCapoMode);
+            _smartCapoRow.gameObject.SetActive(false);
 
-            var mValPill = MaterialLayout.CreatePanel(mstCtrls, "MstValPill", MaterialTokens.BgTonal, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.32f), borderThickness: 1);
-            MaterialLayout.SetLayout(mValPill, width: 64f, height: 32f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(mValPill, align: TextAnchor.MiddleCenter);
-            _masterValTxt = MaterialLayout.CreateText(mValPill, "75%", 14.5f, MaterialTokens.EmeraldBright, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_masterValTxt, height: 20f, flexW: 0f, flexH: 0f);
+            _applyKeyRestartBtn = new FretActionButton(height: 46f, fontSize: 17f, padX: 22, expandWidth: true);
+            _applyKeyRestartBtn.Mount(keyCard);
+            _applyKeyRestartBtn.SetVisible(false);
 
-            var mPlus = MaterialLayout.CreatePanel(mstCtrls, "MstPlus", MaterialTokens.BgElevated, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.40f), borderThickness: 1, raycastTarget: true);
-            MaterialLayout.SetLayout(mPlus, width: 34f, height: 32f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(mPlus, align: TextAnchor.MiddleCenter);
-            var mpTxt = MaterialLayout.CreateText(mPlus, "+", 19f, MaterialTokens.EmeraldMint, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(mpTxt, height: 20f, flexW: 0f, flexH: 0f);
-            MaterialLayout.MakeInteractive(mPlus, () => StepLiveMasterVolume(1));
+            // -----------------------------------------------------------------
+            // Card 2: Live Studio Mix (Tactile M3 SDF Sliders, Zero Song Restart!)
+            // -----------------------------------------------------------------
+            var mixCard = MaterialLayout.CreateSdfSurface(rightCol, "LiveAudioMixCard", MaterialTokens.SurfaceContainer, radius: 24f).rectTransform;
+            MaterialLayout.SetLayout(mixCard, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(mixCard, spacing: 12f, padding: new RectOffset(22, 22, 16, 16), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
-            // 3. Live Real Guitar Monitor Strip (Shown whenever >= 1 Real Guitar player is active; 0 song restart!)
-            _guitarMonitorWell = MaterialLayout.CreatePanel(
-                parent,
-                "LiveGuitarMonitorWell",
-                MaterialTokens.BgWell,
-                radius: 14,
-                borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.34f),
-                borderThickness: 1);
-            MaterialLayout.SetLayout(_guitarMonitorWell, height: 74f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(_guitarMonitorWell, spacing: 12f, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleLeft);
+            // Row A: Master Volume M3 Slider
+            var mstRow = MaterialLayout.CreateChild(mixCard, "MasterVolRow");
+            MaterialLayout.SetLayout(mstRow, height: 36f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(mstRow, spacing: 14f, align: TextAnchor.MiddleLeft);
 
-            var gtrZone = MaterialLayout.CreateChild(_guitarMonitorWell, "GuitarMonVolZone");
-            MaterialLayout.SetLayout(gtrZone, flexW: 1.35f, flexH: 1f, minW: 0f);
-            MaterialLayout.AddVLayout(gtrZone, spacing: 4f, padding: new RectOffset(0, 0, 8, 8), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.CreateIcon(mstRow, "volume_up", 20f, MaterialTokens.OnSurfaceVariant);
+            var mstLbl = MaterialLayout.CreateText(mstRow, "Master Volume", 15.5f, MaterialTokens.OnSurface, FontWeight.SemiBold);
+            MaterialLayout.SetLayout(mstLbl, width: 146f, height: 22f, flexW: 0f, flexH: 0f);
 
-            var gtrLbl = MaterialLayout.CreateText(gtrZone, "GUITAR MON VOL (LIVE · 0 RESTART)", 11f, MaterialTokens.EmeraldMint, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            gtrLbl.characterSpacing = 1.0f;
-            MaterialLayout.SetLayout(gtrLbl, height: 14f, flexW: 1f, flexH: 0f);
+            _masterSlider = MaterialLayout.CreateSdfSlider(mstRow, "MasterVolSlider", 0f, 1f, 0.75f, OnMasterSliderChanged, trackHeight: 14f);
 
-            var gtrCtrls = MaterialLayout.CreateChild(gtrZone, "GuitarMonCtrls");
-            MaterialLayout.SetLayout(gtrCtrls, height: 34f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(gtrCtrls, spacing: 6f, align: TextAnchor.MiddleLeft);
+            _masterValTxt = MaterialLayout.CreateDisplayText(mstRow, "75%", 16f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_masterValTxt, width: 52f, height: 22f, flexW: 0f, flexH: 0f);
 
-            var gMinus = MaterialLayout.CreatePanel(gtrCtrls, "GtrMonMinus", MaterialTokens.BgElevated, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.42f), borderThickness: 1, raycastTarget: true);
-            MaterialLayout.SetLayout(gMinus, width: 34f, height: 32f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(gMinus, align: TextAnchor.MiddleCenter);
-            var gmTxt = MaterialLayout.CreateText(gMinus, "-", 19f, MaterialTokens.EmeraldMint, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(gmTxt, height: 20f, flexW: 0f, flexH: 0f);
-            MaterialLayout.MakeInteractive(gMinus, () => StepLiveGuitarMonitorVolume(-1));
+            // Row B: Singer / Vocals Volume M3 Slider + 1-Click Mute Singer Pill
+            var vocRow = MaterialLayout.CreateChild(mixCard, "SingerVolRow");
+            MaterialLayout.SetLayout(vocRow, height: 36f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(vocRow, spacing: 14f, align: TextAnchor.MiddleLeft);
 
-            var gValPill = MaterialLayout.CreatePanel(gtrCtrls, "GtrMonValPill", MaterialTokens.BgTonal, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.34f), borderThickness: 1);
-            _guitarVolBg = gValPill.GetComponent<Image>();
-            MaterialLayout.SetLayout(gValPill, width: 68f, height: 32f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(gValPill, align: TextAnchor.MiddleCenter);
-            _guitarVolTxt = MaterialLayout.CreateText(gValPill, "80%", 14.5f, MaterialTokens.EmeraldBright, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_guitarVolTxt, height: 20f, flexW: 0f, flexH: 0f);
+            MaterialLayout.CreateIcon(vocRow, "mic", 20f, MaterialTokens.OnSurfaceVariant);
+            var vocLbl = MaterialLayout.CreateText(vocRow, "Singer / Vocals", 15.5f, MaterialTokens.OnSurface, FontWeight.SemiBold);
+            MaterialLayout.SetLayout(vocLbl, width: 146f, height: 22f, flexW: 0f, flexH: 0f);
 
-            var gPlus = MaterialLayout.CreatePanel(gtrCtrls, "GtrMonPlus", MaterialTokens.BgElevated, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.42f), borderThickness: 1, raycastTarget: true);
-            MaterialLayout.SetLayout(gPlus, width: 34f, height: 32f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(gPlus, align: TextAnchor.MiddleCenter);
-            var gpTxt = MaterialLayout.CreateText(gPlus, "+", 19f, MaterialTokens.EmeraldMint, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(gpTxt, height: 20f, flexW: 0f, flexH: 0f);
-            MaterialLayout.MakeInteractive(gPlus, () => StepLiveGuitarMonitorVolume(1));
+            _vocalsSlider = MaterialLayout.CreateSdfSlider(vocRow, "SingerVolSlider", 0f, 1f, 1f, OnVocalsSliderChanged, trackHeight: 14f);
 
-            var muteGtrBtn = MaterialLayout.CreatePanel(gtrCtrls, "ToggleHearGuitarBtn", MaterialTokens.BgElevated, radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.48f), borderThickness: 1, raycastTarget: true);
-            _muteGuitarBtnBg = muteGtrBtn.GetComponent<Image>();
-            MaterialLayout.SetLayout(muteGtrBtn, height: 32f, flexW: 1f, flexH: 0f, minW: 108f);
-            MaterialLayout.AddHLayout(muteGtrBtn, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
-            _muteGuitarBtnTxt = MaterialLayout.CreateText(muteGtrBtn, "MUTE GUITAR", 12.5f, MaterialTokens.EmeraldBright, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_muteGuitarBtnTxt, height: 18f, flexW: 0f, flexH: 0f);
-            MaterialLayout.MakeInteractive(muteGtrBtn, ToggleLiveHearGuitar);
+            _vocalsValTxt = MaterialLayout.CreateDisplayText(vocRow, "100%", 16f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_vocalsValTxt, width: 52f, height: 22f, flexW: 0f, flexH: 0f);
 
-            var gDiv = MaterialLayout.CreatePanel(_guitarMonitorWell, "GuitarMonDivider", MaterialTokens.Hairline, radius: 1);
-            MaterialLayout.SetLayout(gDiv, width: 1f, height: 48f, flexW: 0f, flexH: 0f);
+            _muteSingerBtnBg = MaterialLayout.CreateSdfPill(vocRow, "MuteSingerBtn", MaterialTokens.SurfaceContainerHigh, raycastTarget: true);
+            MaterialLayout.SetLayout(_muteSingerBtnBg, height: 34f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_muteSingerBtnBg, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+            _muteSingerBtnTxt = MaterialLayout.CreateText(_muteSingerBtnBg.rectTransform, "Mute Singer", 13.5f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(_muteSingerBtnTxt, height: 20f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(_muteSingerBtnBg.rectTransform, ToggleLiveSingerMute);
 
-            var toneZone = MaterialLayout.CreateChild(_guitarMonitorWell, "GuitarToneZone");
-            MaterialLayout.SetLayout(toneZone, flexW: 0.90f, flexH: 1f, minW: 0f);
-            MaterialLayout.AddVLayout(toneZone, spacing: 4f, padding: new RectOffset(2, 0, 8, 8), align: TextAnchor.MiddleRight, expandWidth: true, expandHeight: false);
+            // Row C: Online Bandmate Live Audio Connected Group (shown during Online Co-Op)
+            _onlineLiveAudioRow = MaterialLayout.CreateChild(mixCard, "OnlineLiveAudioRow");
+            MaterialLayout.SetLayout(_onlineLiveAudioRow, height: 40f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(_onlineLiveAudioRow, spacing: 12f, align: TextAnchor.MiddleLeft);
+            var rxLbl = MaterialLayout.CreateText(_onlineLiveAudioRow, "Bandmate Live Audio", 15f, MaterialTokens.OnSurface, FontWeight.SemiBold);
+            MaterialLayout.SetLayout(rxLbl, flexW: 1f, flexH: 0f);
+            _onlineLiveAudioGroupHost = MaterialLayout.CreateChild(_onlineLiveAudioRow, "LiveAudioConnectedHost");
+            MaterialLayout.SetLayout(_onlineLiveAudioGroupHost, height: 38f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_onlineLiveAudioGroupHost, align: TextAnchor.MiddleRight);
+            _onlineLiveAudioRow.gameObject.SetActive(false);
 
-            var toneLbl = MaterialLayout.CreateText(toneZone, "AMP TONE (0 MS)", 11f, MaterialTokens.Cyan, FontWeight.Bold, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
-            toneLbl.characterSpacing = 1.0f;
-            MaterialLayout.SetLayout(toneLbl, height: 14f, flexW: 1f, flexH: 0f);
+            // -----------------------------------------------------------------
+            // Card 3: Live Real Guitar Monitor & 0 ms Amp Tone Connected Group
+            // -----------------------------------------------------------------
+            _guitarMonitorCard = MaterialLayout.CreateSdfSurface(rightCol, "GuitarMonitorCard", MaterialTokens.SurfaceContainer, radius: 24f).rectTransform;
+            MaterialLayout.SetLayout(_guitarMonitorCard, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(_guitarMonitorCard, spacing: 12f, padding: new RectOffset(22, 22, 16, 16), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
-            var toneBtn = MaterialLayout.CreatePanel(toneZone, "CycleGuitarToneBtn", MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.16f), radius: 8, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.45f), borderThickness: 1, raycastTarget: true);
-            _guitarToneBtnBg = toneBtn.GetComponent<Image>();
-            MaterialLayout.SetLayout(toneBtn, height: 32f, flexW: 1f, flexH: 0f, minW: 138f);
-            MaterialLayout.AddHLayout(toneBtn, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
-            _guitarToneBtnTxt = MaterialLayout.CreateText(toneBtn, "TONE: CLEAN AMP", 12.5f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_guitarToneBtnTxt, height: 18f, flexW: 0f, flexH: 0f);
-            MaterialLayout.MakeInteractive(toneBtn, CycleLiveGuitarTone);
-            _guitarMonitorWell.gameObject.SetActive(false);
+            var gtrVolRow = MaterialLayout.CreateChild(_guitarMonitorCard, "GuitarVolRow");
+            MaterialLayout.SetLayout(gtrVolRow, height: 36f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(gtrVolRow, spacing: 14f, align: TextAnchor.MiddleLeft);
+
+            MaterialLayout.CreateIcon(gtrVolRow, "music_note", 20f, MaterialTokens.Primary);
+            var gtrLbl = MaterialLayout.CreateText(gtrVolRow, "Guitar Monitor", 15.5f, MaterialTokens.OnSurface, FontWeight.SemiBold);
+            MaterialLayout.SetLayout(gtrLbl, width: 146f, height: 22f, flexW: 0f, flexH: 0f);
+
+            _guitarSlider = MaterialLayout.CreateSdfSlider(gtrVolRow, "GuitarVolSlider", 0f, LiveGuitarMonitorState.MAX_VOLUME, 0.8f, OnGuitarSliderChanged, trackHeight: 14f);
+
+            _guitarVolTxt = MaterialLayout.CreateDisplayText(gtrVolRow, "80%", 16f, MaterialTokens.StageSage, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_guitarVolTxt, width: 52f, height: 22f, flexW: 0f, flexH: 0f);
+
+            _muteGuitarBtnBg = MaterialLayout.CreateSdfPill(gtrVolRow, "MuteGuitarBtn", MaterialTokens.SurfaceContainerHigh, raycastTarget: true);
+            MaterialLayout.SetLayout(_muteGuitarBtnBg, height: 34f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_muteGuitarBtnBg, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+            _muteGuitarBtnTxt = MaterialLayout.CreateText(_muteGuitarBtnBg.rectTransform, "Mute Guitar", 13.5f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(_muteGuitarBtnTxt, height: 20f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(_muteGuitarBtnBg.rectTransform, ToggleLiveHearGuitar);
+
+            var toneRow = MaterialLayout.CreateChild(_guitarMonitorCard, "AmpToneRow");
+            MaterialLayout.SetLayout(toneRow, height: 40f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(toneRow, spacing: 12f, align: TextAnchor.MiddleLeft);
+
+            var toneLbl = MaterialLayout.CreateText(toneRow, "0 ms Amp Tone", 15f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold);
+            MaterialLayout.SetLayout(toneLbl, flexW: 1f, flexH: 0f);
+
+            _ampToneConnectedHost = MaterialLayout.CreateChild(toneRow, "AmpToneConnectedGroup");
+            MaterialLayout.SetLayout(_ampToneConnectedHost, height: 38f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_ampToneConnectedHost, align: TextAnchor.MiddleRight);
+            _guitarMonitorCard.gameObject.SetActive(false);
+
+            // -----------------------------------------------------------------
+            // Card 4: Playback Speed Connected Group (Solo / Practice)
+            // -----------------------------------------------------------------
+            _speedCard = MaterialLayout.CreateSdfSurface(rightCol, "SpeedCard", MaterialTokens.SurfaceContainer, radius: 24f).rectTransform;
+            MaterialLayout.SetLayout(_speedCard, height: 64f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(_speedCard, spacing: 14f, padding: new RectOffset(22, 22, 0, 0), align: TextAnchor.MiddleLeft);
+
+            var spdLbl = MaterialLayout.CreateText(_speedCard, "Playback Speed (Pitch-Locked)", 15.5f, MaterialTokens.OnSurface, FontWeight.SemiBold);
+            MaterialLayout.SetLayout(spdLbl, flexW: 1f, flexH: 0f);
+
+            _speedConnectedHost = MaterialLayout.CreateChild(_speedCard, "SpeedConnectedGroup");
+            MaterialLayout.SetLayout(_speedConnectedHost, height: 38f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_speedConnectedHost, align: TextAnchor.MiddleRight);
         }
 
         protected override void RefreshScreen()
@@ -468,160 +468,228 @@ namespace YARG.Gameplay.HUD
             string dot = MaterialTokens.MidDot();
             SongEntry? song = GameplayManager?.Song ?? GlobalVariables.State.CurrentSong;
             bool isPractice = GlobalVariables.State.IsPractice;
+            bool isOnline = YARG.Online.OnlineSessionManager.IsOnline;
+            bool isOnlineClient = YARG.Online.OnlineSessionManager.IsClient;
+            int localPlayersCount = PlayerContainer.Players.Count(p => !p.Profile.IsBot);
+            bool isLocalCouchCoop = !isOnline && localPlayersCount >= 2;
+#if UNITY_EDITOR || YARG_DEV_BUILD
+            if (QaForcedPauseVariant == 1) { isOnline = false; isOnlineClient = false; isLocalCouchCoop = false; }
+            else if (QaForcedPauseVariant == 2) { isOnline = false; isOnlineClient = false; isLocalCouchCoop = true; localPlayersCount = Math.Max(2, localPlayersCount); }
+            else if (QaForcedPauseVariant == 3) { isOnline = true; isOnlineClient = false; isLocalCouchCoop = false; }
+            else if (QaForcedPauseVariant == 4) { isOnline = true; isOnlineClient = true; isLocalCouchCoop = false; }
+#endif
+
             int audioCal = SettingsManager.Settings.AudioCalibration.Value;
             int transpose = _keyShift.ActiveSemitones;
             int pendingTranspose = _keyShift.PendingSemitones;
             bool hasPendingKey = _keyShift.HasPendingChange;
             int speedPct = Mathf.RoundToInt(GlobalVariables.State.SongSpeed * 100f);
 
-            string keyPillStr = hasPendingKey && !YARG.Online.OnlineSessionManager.IsOnline
-                ? $"SPEED {speedPct}% {dot} KEY {transpose:+#;-#;0} -> {pendingTranspose:+#;-#;0} ST"
-                : (transpose == 0 ? $"SPEED {speedPct}% {dot} 0 ST" : $"SPEED {speedPct}% {dot} KEY {transpose:+#;-#;0} ST");
-
-            var headerPills = new List<HeaderPillItem>
+            // Album Art
+            if (song != null && (!_loadedSongHash.HasValue || !_loadedSongHash.Value.Equals(song.Hash)))
             {
-                new HeaderPillItem(
-                    keyPillStr,
-                    hasPendingKey && !YARG.Online.OnlineSessionManager.IsOnline ? MaterialTokens.Gold : MaterialTokens.EmeraldBright,
-                    MaterialTokens.WithAlpha(hasPendingKey && !YARG.Online.OnlineSessionManager.IsOnline ? MaterialTokens.Gold : MaterialTokens.Emerald, 0.16f)),
-            };
-            if (YARG.Online.OnlineSessionManager.IsOnline)
+                _loadedSongHash = song.Hash;
+                var fallback = V3AssetCache.GetFallbackAlbumTexture();
+                if (fallback != null)
+                {
+                    _songAlbumArt.texture = fallback;
+                    _songAlbumArt.uvRect = new Rect(0f, 0f, 1f, 1f);
+                    _songAlbumArt.color = Color.white;
+                }
+                if (_albumCts != null)
+                {
+                    _songAlbumArt.LoadAlbumCover(song, _albumCts.Token, 1f, fallback);
+                }
+            }
+
+            // Adaptive Mode Header (V3-13A Solo, V3-13B Local Couch Co-Op, V3-13C Online Host, V3-13D Online Guest)
+            if (isOnlineClient)
+            {
+                _modeKickerTxt.text = "ONLINE GUEST LIVE MENU";
+                _contextBadgePill.Bind(new BadgePillProps(
+                    $"Song Live {dot} Host Clock",
+                    MaterialTokens.TertiaryContainer,
+                    MaterialTokens.StageSage,
+                    MaterialTokens.StageSage));
+            }
+            else if (isOnline)
             {
                 int rtt = YARG.Online.OnlineSessionManager.GetMaxRemoteRttMs();
-                var (qLabel, qCol) = YARG.Online.OnlineSessionManager.GetConnectionQuality(rtt);
-                string role = YARG.Online.OnlineSessionManager.IsHost ? "HOST" : "ONLINE";
-                headerPills.Add(new HeaderPillItem(
-                    $"{role} {dot} {YARG.Online.OnlineSessionManager.ConnectedPeerCount}P {dot} {rtt} MS ({qLabel})",
-                    qCol,
-                    MaterialTokens.WithAlpha(qCol, 0.16f)));
+                _modeKickerTxt.text = "ONLINE HOST AUTHORITY PAUSE";
+                _contextBadgePill.Bind(new BadgePillProps(
+                    $"{YARG.Online.OnlineSessionManager.ConnectedPeerCount} Peers Synced {dot} {rtt} ms",
+                    MaterialTokens.PrimaryContainer,
+                    MaterialTokens.OnPrimaryContainer,
+                    MaterialTokens.Primary));
+            }
+            else if (isLocalCouchCoop)
+            {
+                string leader = PlayerContainer.Players.FirstOrDefault(p => !p.Profile.IsBot) is { } p0
+                    ? (AccountContainer.GetActiveAccount(p0.Profile.Id)?.DisplayName ?? p0.Profile.Name)
+                    : "Leader";
+                _modeKickerTxt.text = $"LOCAL COUCH CO-OP PAUSED {dot} {leader.ToUpperInvariant()}";
+                _contextBadgePill.Bind(new BadgePillProps(
+                    $"{localPlayersCount} Bandmates Seated",
+                    MaterialTokens.PrimaryContainer,
+                    MaterialTokens.OnPrimaryContainer));
+            }
+            else
+            {
+                _modeKickerTxt.text = isPractice ? $"PRACTICE STUDIO PAUSED {dot} {speedPct}% SPEED" : "GAMEPLAY PAUSED";
+                _contextBadgePill.Bind(new BadgePillProps(
+                    transpose == 0 ? "Original Key" : $"Key {transpose:+#;-#;0} st",
+                    MaterialTokens.SurfaceContainerHigh,
+                    MaterialTokens.OnSurface));
             }
 
-            _header.Bind(new TopHeaderProps
-            {
-                Title = isPractice ? "PRACTICE LOOP & PAUSE HUD" : "PAUSE HUD",
-                TitleFontSize = 32f,
-                RightPills = headerPills,
-            });
+            _songTitleTxt.text = song != null ? (song.Name.Original ?? "Current Song") : "Current Song";
+            _songMetaTxt.text = song != null
+                ? $"{song.Artist.Original} {dot} {song.Album.Original} {dot} Offset {audioCal:+#;-#;0} ms"
+                : "Gameplay paused";
 
-            _leftKicker.text = isPractice
-                ? $"PRACTICE MODE {dot} PITCH-LOCKED LOOP"
-                : $"LIVE STAGE {dot} FRETSHIFT RUNTIME DSP";
-            _leftSongTitle.text = song != null ? (song.Name.Original ?? "CURRENT SONG") : "CURRENT SONG";
-            _leftSongMeta.text = song != null
-                ? $"{song.Artist.Original} {dot} {song.Album.Original}\nRuntime Key Shift: {(transpose == 0 ? "Original Key (0 st)" : $"{transpose:+#;-#;0} Semitones")} {dot} Audio Offset: {audioCal:+#;-#;0}ms"
-                : "Gameplay paused.";
-
-            // Live Audio Mixer Strip Bindings
-            float vocVol = SettingsManager.Settings.VocalsVolume.Value;
-            float mstVol = SettingsManager.Settings.MasterMusicVolume.Value;
-            bool vocMuted = LiveVocalMixerState.IsMuted(vocVol);
-            _vocalsValTxt.text = LiveVocalMixerState.FormatPercentOrMuted(vocVol);
-            _vocalsValTxt.color = vocMuted ? MaterialTokens.CrimsonSoft : MaterialTokens.Sky;
-            _vocalsValBg.color = vocMuted ? MaterialTokens.WithAlpha(MaterialTokens.Crimson, 0.20f) : MaterialTokens.BgTonal;
-
-            _muteSingerBtnTxt.text = vocMuted ? "UNMUTE SINGER" : "MUTE SINGER";
-            _muteSingerBtnTxt.color = vocMuted ? MaterialTokens.CyanDarkText : MaterialTokens.Amber;
-            _muteSingerBtnBg.color = vocMuted ? MaterialTokens.Amber : MaterialTokens.BgElevated;
-
-            _masterValTxt.text = $"{Mathf.RoundToInt(mstVol * 100f)}%";
-
-            // Live Real Guitar Monitor Strip Bindings
-            BindLiveGuitarMonitorStrip();
-
-            _keyShiftStatusTxt.text = _keyShift.FormatCurrentVsPendingSummary();
-            _keyShiftStatusTxt.color = hasPendingKey ? MaterialTokens.Gold : MaterialTokens.TextBright;
-            _keyShiftValueTxt.text = PauseKeyShiftController.FormatShortSemitones(pendingTranspose);
-            _keyShiftValueTxt.color = _keyShift.HasPendingKeyChange ? MaterialTokens.CyanDarkText : MaterialTokens.Cyan;
-            _keyShiftValueBg.color = _keyShift.HasPendingKeyChange ? MaterialTokens.Gold : MaterialTokens.BgTonal;
-
-            // Smart Capo Live Instruction Banner (shown whenever Real Guitar is seated or song has RG arrangement)
-            BindSmartCapoBanner(song, pendingTranspose);
-
-            string applyLabel = _keyShift.FormatApplyAndRestartLabel();
-            _applyKeyRestartBtn.SetVisible(hasPendingKey);
-            if (hasPendingKey)
-            {
-                _applyKeyRestartBtn.Bind(new FretActionButtonProps(
-                    applyLabel,
-                    FretButtonVariant.PrimaryCyan,
-                    MaterialTokens.Gold,
-                    ApplyPendingKeyAndRestart));
-            }
-
-            _speedChipsHost.DestroyChildren();
-            int[] speeds = { 50, 75, 90, 100 };
-            foreach (int sp in speeds)
-            {
-                bool active = Math.Abs(speedPct - sp) <= 2;
-                var pill = new BadgePill(13.5f, 12, 6, 9, FontWeight.Heavy);
-                pill.Mount(_speedChipsHost);
-                pill.Bind(new BadgePillProps(
-                    $"{sp}%",
-                    active ? MaterialTokens.Cyan : MaterialTokens.BgTonal,
-                    active ? MaterialTokens.CyanDarkText : MaterialTokens.TextSecondary));
-            }
-
-            // Tour / Wager Alert
+            // Single Clean Tour / Wager Alert Pill (if inside an active Tour or Wager gig)
             var session = TourSessionManager.ActiveSession;
-            bool showAlert = session != null;
+            bool showTourAlert = session != null;
             bool isWager = session?.Gig.IsWager == true;
             if (session != null)
             {
                 int songIdx = Math.Min(session.Outcomes.Count + 1, Math.Max(1, session.Songs.Count));
-                _tourAlertKicker.text = isWager
-                    ? $"ACTIVE WAGER {dot} SONG {songIdx} / {session.Songs.Count} {dot} ${session.Gig.WagerBuyIn:N0} BUY-IN"
-                    : $"ACTIVE TOUR GIG {dot} SONG {songIdx} / {session.Songs.Count}";
-                _tourAlertName.text = session.Gig.Name;
+                string alertText = isWager
+                    ? $"Wager {songIdx}/{session.Songs.Count} (${session.Gig.WagerBuyIn:N0})"
+                    : $"Tour Gig {songIdx}/{session.Songs.Count}";
+                _tourWagerPill.SetVisible(true);
+                _tourWagerPill.Bind(new BadgePillProps(alertText, MaterialTokens.PrimaryContainer, MaterialTokens.Primary));
             }
 #if UNITY_EDITOR || YARG_DEV_BUILD
             else if (!string.IsNullOrWhiteSpace(QaTourAlertName))
             {
-                showAlert = true;
+                showTourAlert = true;
                 isWager = true;
-                _tourAlertKicker.text = QaTourAlertKicker ?? "ACTIVE WAGER";
-                _tourAlertName.text = QaTourAlertName!;
+                _tourWagerPill.SetVisible(true);
+                _tourWagerPill.Bind(new BadgePillProps(QaTourAlertName!, MaterialTokens.PrimaryContainer, MaterialTokens.Primary));
             }
 #endif
-            _tourAlertBox.gameObject.SetActive(showAlert);
+            else
+            {
+                _tourWagerPill.SetVisible(false);
+            }
 
-            bool isOnline = YARG.Online.OnlineSessionManager.IsOnline;
-            bool isOnlineClient = YARG.Online.OnlineSessionManager.IsClient;
-            _pausedMetaTxt.text = isOnline
-                ? $"ONLINE CO-OP PAUSED {dot} {(isOnlineClient ? "GUEST (FOLLOWING HOST)" : "HOST AUTHORITY")}"
-                : $"PAUSED {dot} {FretShiftBranding.DISPLAY_NAME.ToUpperInvariant()}";
+            // Card 1: Runtime Key Shift & Smart Capo
+            _keyStepControlsWrap.gameObject.SetActive(!isOnlineClient);
+            _guestKeyLockedPill.gameObject.SetActive(isOnlineClient);
+            _keyShiftStatusTxt.text = _keyShift.FormatCurrentVsPendingSummary();
+            _keyShiftStatusTxt.color = hasPendingKey ? MaterialTokens.Primary : MaterialTokens.OnSurfaceVariant;
+            _keyShiftValueTxt.text = PauseKeyShiftController.FormatShortSemitones(pendingTranspose);
 
+            BindSmartCapoBanner(song, pendingTranspose);
+
+            string applyLabel = _keyShift.FormatApplyAndRestartLabel();
+            bool showApplyBtn = hasPendingKey && !isOnlineClient;
+            _applyKeyRestartBtn.SetVisible(showApplyBtn);
+            if (showApplyBtn)
+            {
+                _applyKeyRestartBtn.Bind(new FretActionButtonProps(
+                    applyLabel,
+                    FretButtonVariant.PrimaryCyan,
+                    null,
+                    ApplyPendingKeyAndRestart,
+                    iconName: "replay"));
+            }
+
+            // Card 2: Live Audio Mix Sliders
+            float mstVol = SettingsManager.Settings.MasterMusicVolume.Value;
+            float vocVol = SettingsManager.Settings.VocalsVolume.Value;
+            bool vocMuted = LiveVocalMixerState.IsMuted(vocVol);
+
+            _suppressSliderCallback = true;
+            _masterSlider.SetValueWithoutNotify(mstVol);
+            _vocalsSlider.SetValueWithoutNotify(vocVol);
+            _suppressSliderCallback = false;
+
+            _masterValTxt.text = $"{Mathf.RoundToInt(mstVol * 100f)}%";
+            _vocalsValTxt.text = LiveVocalMixerState.FormatPercentOrMuted(vocVol);
+            _vocalsValTxt.color = vocMuted ? MaterialTokens.ErrorWarmCrimson : MaterialTokens.OnSurface;
+
+            _muteSingerBtnTxt.text = vocMuted ? "Unmute Singer" : "Mute Singer";
+            _muteSingerBtnTxt.color = vocMuted ? MaterialTokens.OnPrimary : MaterialTokens.OnSurface;
+            _muteSingerBtnBg.color = vocMuted ? MaterialTokens.Primary : MaterialTokens.SurfaceContainerHigh;
+
+            // Online Live Audio Connected Group
+            _onlineLiveAudioRow.gameObject.SetActive(isOnline);
+            if (isOnline)
+            {
+                _onlineLiveAudioGroupHost.DestroyChildren();
+                var curRx = SettingsManager.Settings.OnlineLiveAudioListenDefault.Value;
+                var rxItems = new List<ConnectedButtonItem>
+                {
+                    new("Off", "Studio Stems", () => SetOnlineLiveAudioMode(YARG.Core.Networking.Protocol.LiveAudioListenMode.Off)),
+                    new("Mix", "Mix 50%", () => SetOnlineLiveAudioMode(YARG.Core.Networking.Protocol.LiveAudioListenMode.Mix50)),
+                    new("Live", "Live 100%", () => SetOnlineLiveAudioMode(YARG.Core.Networking.Protocol.LiveAudioListenMode.Live100)),
+                };
+                string activeRxId = curRx switch
+                {
+                    YARG.Core.Networking.Protocol.LiveAudioListenMode.Mix50 => "Mix",
+                    YARG.Core.Networking.Protocol.LiveAudioListenMode.Live100 => "Live",
+                    _ => "Off",
+                };
+                MaterialLayout.CreateConnectedButtonGroup(_onlineLiveAudioGroupHost, "LiveRxGroup", rxItems, activeRxId, height: 36f, fontSize: 13.5f, padX: 14);
+            }
+
+            // Card 3: Live Real Guitar Monitor & 0 ms Amp Tone Connected Group
+            BindLiveGuitarMonitorCard();
+
+            // Card 4: Playback Speed Connected Group (shown in Solo / Practice when not Online)
+            _speedCard.gameObject.SetActive(!isOnline);
+            if (!isOnline)
+            {
+                _speedConnectedHost.DestroyChildren();
+                int[] speeds = { 50, 75, 90, 100 };
+                string activeSpdId = "100";
+                var spdItems = new List<ConnectedButtonItem>(speeds.Length);
+                foreach (int sp in speeds)
+                {
+                    if (Math.Abs(speedPct - sp) <= 3) activeSpdId = sp.ToString();
+                    int capturedSpd = sp;
+                    spdItems.Add(new ConnectedButtonItem(sp.ToString(), $"{sp}%", () =>
+                    {
+                        if (isPractice)
+                        {
+                            GlobalVariables.State.SongSpeed = capturedSpd / 100f;
+                            RefreshScreen();
+                        }
+                    }));
+                }
+                MaterialLayout.CreateConnectedButtonGroup(_speedConnectedHost, "SpeedGroup", spdItems, activeSpdId, height: 36f, fontSize: 14f, padX: 16);
+            }
+
+            // Left Bandmates / Online Peers Card
+            BindBandmatesStatusCard(isOnline, isLocalCouchCoop, dot);
+
+            // Left Primary Pause Action Rail
             string quitTitle = isOnlineClient
-                ? "LEAVE ONLINE BAND"
+                ? "Leave Online Band"
                 : isOnline
-                    ? (isWager && session != null ? $"ABORT ONLINE WAGER (-${session.Gig.WagerBuyIn:N0})" : "RETURN BAND TO LOBBY")
+                    ? (isWager && session != null ? $"Abort Online Wager (-${session.Gig.WagerBuyIn:N0})" : "Return Band to Lobby")
                     : isWager && session != null
-                        ? $"ABORT WAGER (-${session.Gig.WagerBuyIn:N0})"
+                        ? $"Abort Wager (-${session.Gig.WagerBuyIn:N0})"
                         : isWager
-                            ? "ABORT WAGER (-$500)"
-                            : "QUIT TO MENU";
+                            ? "Abort Wager (-$500)"
+                            : "Quit to Menu";
 
             int prevIdx = _pauseSpine.FocusedIndex;
-            var liveRxMode = SettingsManager.Settings.OnlineLiveAudioListenDefault.Value;
-            string liveRxLabel = YARG.Online.OnlineSessionManager.FormatLiveAudioListenMode(liveRxMode);
-            Color liveRxColor = liveRxMode == YARG.Core.Networking.Protocol.LiveAudioListenMode.Off
-                ? MaterialTokens.TextSecondary
-                : MaterialTokens.Cyan;
-
             var spineRows = new List<SpineRowProps>(6);
             if (isOnlineClient)
             {
-                spineRows.Add(new SpineRowProps { Id = "resume", Title = "WAITING FOR HOST TO RESUME", Subtitle = "Only the Online Host can unpause the band", RightCueText = "HOST", FocusedRightCueText = "LOCKED", RightCueColor = MaterialTokens.TextMuted });
-                spineRows.Add(new SpineRowProps { Id = "live_audio_rx", Title = $"LIVE AUDIO: {liveRxLabel}", Subtitle = "1-click switch between Studio Stems, Mix 50%, or Live 100%", RightCueText = liveRxLabel, FocusedRightCueText = "CYCLE", RightCueColor = liveRxColor });
-                spineRows.Add(new SpineRowProps { Id = "quick_settings", Title = "QUICK AUDIO & OFFSET", RightCueText = $"{audioCal:+#;-#;0} MS", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary });
-                spineRows.Add(new SpineRowProps { Id = "quit", Title = quitTitle, RightCueText = "EXIT", FocusedRightCueText = "CONFIRM", RightCueColor = MaterialTokens.CrimsonSoft });
+                spineRows.Add(new SpineRowProps { Id = "resume", IconName = "play_arrow", Title = "Close Local Menu", Subtitle = "Return to live Host-clocked song" });
+                spineRows.Add(new SpineRowProps { Id = "quick_settings", IconName = "tune", Title = "Quick Audio & Offset", Subtitle = $"Audio Calibration {audioCal:+#;-#;0} ms" });
+                spineRows.Add(new SpineRowProps { Id = "quit", IconName = "logout", Title = quitTitle, Subtitle = "Disconnect from online band session" });
             }
             else if (isOnline)
             {
-                spineRows.Add(new SpineRowProps { Id = "resume", Title = "RESUME BAND", RightCueText = "[GREEN]", FocusedRightCueText = "[GREEN]", RightCueColor = MaterialTokens.Cyan });
-                spineRows.Add(new SpineRowProps { Id = "live_audio_rx", Title = $"LIVE AUDIO: {liveRxLabel}", Subtitle = "1-click switch between Studio Stems, Mix 50%, or Live 100%", RightCueText = liveRxLabel, FocusedRightCueText = "CYCLE", RightCueColor = liveRxColor });
-                spineRows.Add(new SpineRowProps { Id = "quick_settings", Title = "QUICK AUDIO & OFFSET", RightCueText = $"{audioCal:+#;-#;0} MS", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary });
-                spineRows.Add(new SpineRowProps { Id = "restart", Title = "RESTART BAND SONG", RightCueText = "[YELLOW]", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary });
-                spineRows.Add(new SpineRowProps { Id = "quit", Title = quitTitle, RightCueText = "EXIT", FocusedRightCueText = "CONFIRM", RightCueColor = MaterialTokens.CrimsonSoft });
+                spineRows.Add(new SpineRowProps { Id = "resume", IconName = "play_arrow", Title = "Resume Band", Subtitle = "Synced countdown across all peers" });
+                spineRows.Add(new SpineRowProps { Id = "quick_settings", IconName = "tune", Title = "Quick Audio & Offset", Subtitle = $"Audio Calibration {audioCal:+#;-#;0} ms" });
+                spineRows.Add(new SpineRowProps { Id = "restart", IconName = "replay", Title = "Restart Band Song", Subtitle = "Restarts song for all connected bandmates" });
+                spineRows.Add(new SpineRowProps { Id = "quit", IconName = "logout", Title = quitTitle, Subtitle = showTourAlert ? "Forfeits active gig progress" : "Return everyone to Online Band Room" });
             }
             else
             {
@@ -630,34 +698,92 @@ namespace YARG.Gameplay.HUD
                     spineRows.Add(new SpineRowProps
                     {
                         Id = "apply_key_restart",
+                        IconName = "replay",
                         Title = applyLabel,
-                        RightCueText = "[YELLOW]",
-                        FocusedRightCueText = "[GREEN]",
-                        RightCueColor = MaterialTokens.Gold,
+                        Subtitle = "Saves new per-song key and restarts cleanly",
                     });
                 }
-                spineRows.Add(new SpineRowProps { Id = "resume", Title = "RESUME SONG", RightCueText = "[GREEN]", FocusedRightCueText = "[GREEN]", RightCueColor = MaterialTokens.Cyan });
-                spineRows.Add(new SpineRowProps { Id = "quick_settings", Title = "QUICK AUDIO & OFFSET", RightCueText = $"{audioCal:+#;-#;0} MS", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary });
-                spineRows.Add(new SpineRowProps { Id = "restart", Title = "RESTART SONG", RightCueText = hasPendingKey ? "KEEP KEY" : "[YELLOW]", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary });
-                spineRows.Add(new SpineRowProps { Id = "practice", Title = isPractice ? "EXIT PRACTICE MODE" : "PRACTICE THIS SECTION", RightCueText = "->", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary });
-                spineRows.Add(new SpineRowProps { Id = "quit", Title = quitTitle, RightCueText = "EXIT", FocusedRightCueText = "CONFIRM", RightCueColor = MaterialTokens.CrimsonSoft });
+                spineRows.Add(new SpineRowProps { Id = "resume", IconName = "play_arrow", Title = "Resume Song", Subtitle = "Continue playing right where you paused" });
+                spineRows.Add(new SpineRowProps { Id = "quick_settings", IconName = "tune", Title = "Quick Audio & Offset", Subtitle = $"Audio Calibration {audioCal:+#;-#;0} ms" });
+                spineRows.Add(new SpineRowProps { Id = "restart", IconName = "replay", Title = "Restart Song", Subtitle = hasPendingKey ? "Restart keeping active key" : "Start song over from the beginning" });
+                spineRows.Add(new SpineRowProps { Id = "practice", IconName = "school", Title = isPractice ? "Exit Practice Mode" : "Practice Section", Subtitle = "Select sections and loop tricky riffs" });
+                spineRows.Add(new SpineRowProps { Id = "quit", IconName = "logout", Title = quitTitle, Subtitle = showTourAlert ? "Forfeits current Tour/Wager gig" : "Return to library" });
             }
 
             _pauseSpine.Bind(spineRows);
             _pauseSpine.SetFocusedIndex(Mathf.Clamp(prevIdx, 0, spineRows.Count - 1), notify: false, scrollToFocused: false);
 
-            _shell.Footer.Bind(new FretFooterProps
+            _footer.Bind(new FretFooterProps
             {
                 Hints = new[]
                 {
-                    new FretHintItem(MaterialTokens.Emerald, "Resume / Select", OnFretGreen),
-                    new FretHintItem(MaterialTokens.Crimson, "Resume", OnFretRed),
-                    new FretHintItem(MaterialTokens.Gold, hasPendingKey ? applyLabel : "Restart", OnFretYellow),
-                    new FretHintItem(MaterialTokens.Blue, "Quick Settings", OnFretBlue),
-                    new FretHintItem(MaterialTokens.Amber, "Practice", OnFretOrange),
+                    new FretHintItem(MaterialTokens.FretGreenFill, "Select", OnFretGreen),
+                    new FretHintItem(MaterialTokens.FretRedFill, "Resume", OnFretRed),
+                    new FretHintItem(MaterialTokens.FretYellowFill, hasPendingKey && !isOnlineClient ? "Apply Key" : "Restart", OnFretYellow),
+                    new FretHintItem(MaterialTokens.FretBlueFill, "Quick Audio", OnFretBlue),
+                    new FretHintItem(MaterialTokens.FretOrangeFill, "Practice", OnFretOrange),
                 },
                 RightCaption = FretShiftBranding.FooterAttribution,
             });
+        }
+
+        private void BindBandmatesStatusCard(bool isOnline, bool isLocalCouchCoop, string dot)
+        {
+            if (!isOnline && !isLocalCouchCoop)
+            {
+                _bandmatesCard.gameObject.SetActive(false);
+                return;
+            }
+
+            _bandmatesCard.gameObject.SetActive(true);
+            _bandmatesListHost.DestroyChildren();
+
+            if (isOnline)
+            {
+                var peers = YARG.Online.OnlineSessionManager.GetAllPeerSummaries();
+#if UNITY_EDITOR || YARG_DEV_BUILD
+                if (peers.Count == 0 && (QaForcedPauseVariant == 3 || QaForcedPauseVariant == 4))
+                {
+                    _bandmatesTitleTxt.text = "Online Session (3 Connected)";
+                    string[] simTags = { "Alex Mercer (Host)", "Session Lead (14 ms)", "Studio Vox (18 ms)" };
+                    for (int si = 0; si < simTags.Length; si++)
+                    {
+                        var chip = MaterialLayout.CreateSdfPill(_bandmatesListHost, $"SimPeer_{si}", MaterialTokens.SurfaceContainerHigh).rectTransform;
+                        MaterialLayout.SetLayout(chip, height: 32f, flexW: 0f, flexH: 0f);
+                        MaterialLayout.AddHLayout(chip, spacing: 6f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleCenter);
+                        MaterialLayout.CreateStatusDot(chip, MaterialTokens.StageSage, size: 7f);
+                        var txt = MaterialLayout.CreateText(chip, simTags[si], 13f, MaterialTokens.OnSurface, FontWeight.SemiBold, allowOverflow: true);
+                        MaterialLayout.SetLayout(txt, height: 18f);
+                    }
+                    return;
+                }
+#endif
+                _bandmatesTitleTxt.text = $"Online Session ({peers.Count} Connected)";
+                foreach (var peer in peers.Take(4))
+                {
+                    var chip = MaterialLayout.CreateSdfPill(_bandmatesListHost, $"Peer_{peer.PeerId}", MaterialTokens.SurfaceContainerHigh).rectTransform;
+                    MaterialLayout.SetLayout(chip, height: 32f, flexW: 0f, flexH: 0f);
+                    MaterialLayout.AddHLayout(chip, spacing: 6f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleCenter);
+                    MaterialLayout.CreateStatusDot(chip, MaterialTokens.StageSage, size: 7f);
+                    string tag = peer.PeerId == 0 ? $"{peer.DisplayName} (Host)" : $"{peer.DisplayName} ({peer.RttMs} ms)";
+                    var txt = MaterialLayout.CreateText(chip, tag, 13f, MaterialTokens.OnSurface, FontWeight.SemiBold, allowOverflow: true);
+                    MaterialLayout.SetLayout(txt, height: 18f);
+                }
+            }
+            else
+            {
+                var seated = PlayerContainer.Players.Where(p => !p.Profile.IsBot).Take(4).ToList();
+                _bandmatesTitleTxt.text = $"Seated Couch Lineup ({seated.Count} Players)";
+                foreach (var p in seated)
+                {
+                    var acc = AccountContainer.GetActiveAccount(p.Profile.Id);
+                    var chip = MaterialLayout.CreateSdfPill(_bandmatesListHost, $"Seat_{p.Profile.Name}", MaterialTokens.SurfaceContainerHigh).rectTransform;
+                    MaterialLayout.SetLayout(chip, height: 32f, flexW: 0f, flexH: 0f);
+                    MaterialLayout.AddHLayout(chip, spacing: 6f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleCenter);
+                    var txt = MaterialLayout.CreateText(chip, $"{acc?.DisplayName ?? p.Profile.Name} {dot} {p.Profile.CurrentInstrument}", 13f, MaterialTokens.OnSurface, FontWeight.SemiBold, allowOverflow: true);
+                    MaterialLayout.SetLayout(txt, height: 18f);
+                }
+            }
         }
 
         protected override void OnNavigateVertical(int delta) => _pauseSpine.MoveFocus(delta);
@@ -666,7 +792,7 @@ namespace YARG.Gameplay.HUD
         protected override void OnFretRed() => ResumeKeepingActiveKey();
         protected override void OnFretYellow()
         {
-            if (_keyShift.HasPendingChange)
+            if (_keyShift.HasPendingChange && !YARG.Online.OnlineSessionManager.IsClient)
             {
                 ApplyPendingKeyAndRestart();
                 return;
@@ -682,36 +808,33 @@ namespace YARG.Gameplay.HUD
                 YARG.Menu.Persistent.ToastManager.ToastWarning("Practice Mode is disabled during Online Co-Op.");
                 return;
             }
-
-            if (TourSessionManager.HasActiveGig)
+            if (GlobalVariables.State.IsPractice)
             {
-                YARG.Menu.Persistent.ToastManager.ToastWarning("Practice Mode is disabled during an active Tour Gig.");
-                return;
+                Manager?.PushMenu(PauseMenuManager.Menu.SelectSections);
             }
-
-            GlobalVariables.State.IsPractice = !GlobalVariables.State.IsPractice;
-            Manager?.Restart();
+            else if (GameplayManager != null)
+            {
+                GlobalVariables.State.IsPractice = true;
+                Manager?.Restart();
+            }
         }
 
         private void StepPendingKeyShift(int delta)
         {
             if (YARG.Online.OnlineSessionManager.IsOnline)
             {
-                YARG.Menu.Persistent.ToastManager.ToastWarning("Key Shift is locked mid-song during Online Co-Op to keep every player in the same pitch.");
+                YARG.Menu.Persistent.ToastManager.ToastWarning("Key Shift is locked mid-song during Online Co-Op. Adjust it in Pre-Song Lobby.");
                 return;
             }
-
             bool wasPending = _keyShift.HasPendingChange;
-            int before = _keyShift.PendingSemitones;
-            int after = _keyShift.StepPending(delta);
-            if (after == before)
-            {
-                return;
-            }
+            _keyShift.StepPending(delta);
 
             if (!wasPending && _keyShift.HasPendingChange)
             {
-                // Auto-focus the newly surfaced "APPLY KEY & RESTART" row at index 0 for 1-press confirm
+                _pauseSpine.SetFocusedIndex(0, notify: false, scrollToFocused: false);
+            }
+            else if (wasPending && !_keyShift.HasPendingChange)
+            {
                 _pauseSpine.SetFocusedIndex(0, notify: false, scrollToFocused: false);
             }
 
@@ -722,17 +845,9 @@ namespace YARG.Gameplay.HUD
         {
             if (YARG.Online.OnlineSessionManager.IsOnline)
             {
-                YARG.Menu.Persistent.ToastManager.ToastWarning("Key Shift is locked mid-song during Online Co-Op.");
                 return;
             }
-
             SongEntry? song = GameplayManager?.Song ?? GlobalVariables.State.CurrentSong;
-            if (SettingsManager.Settings != null)
-            {
-                SettingsManager.Settings.RealGuitarSmartCapoSubtraction.Value = _keyShift.PendingSmartCapo;
-                SettingsManager.SaveSettings();
-            }
-
             int applied = _keyShift.CommitPendingForRestart(semitones =>
             {
                 if (song != null)
@@ -744,18 +859,24 @@ namespace YARG.Gameplay.HUD
                 }
             });
 
+            if (SettingsManager.Settings != null)
+            {
+                SettingsManager.Settings.RealGuitarSmartCapoSubtraction.Value = _keyShift.PendingSmartCapo;
+                SettingsManager.SaveSettings();
+            }
+
             Manager?.ApplyTransposeAndRestart(applied);
         }
 
         private void ResumeKeepingActiveKey()
         {
-            SongEntry? song = GameplayManager?.Song ?? GlobalVariables.State.CurrentSong;
-            if (SettingsManager.Settings != null && _keyShift.HasPendingCapoChange)
+            if (YARG.Online.OnlineSessionManager.IsClient)
             {
-                SettingsManager.Settings.RealGuitarSmartCapoSubtraction.Value = _keyShift.ActiveSmartCapo;
-                SettingsManager.SaveSettings();
+                gameObject.SetActive(false);
+                return;
             }
 
+            SongEntry? song = GameplayManager?.Song ?? GlobalVariables.State.CurrentSong;
             int active = _keyShift.SyncOnResume(semitones =>
             {
                 if (song != null)
@@ -768,6 +889,37 @@ namespace YARG.Gameplay.HUD
             });
 
             Manager?.ResumeWithSyncedTranspose(active);
+        }
+
+        private void SetOnlineLiveAudioMode(YARG.Core.Networking.Protocol.LiveAudioListenMode mode)
+        {
+            SettingsManager.Settings.OnlineLiveAudioListenDefault.Value = mode;
+            SettingsManager.SaveSettings();
+            GameplayManager?.OnlineCoordinator?.ApplyLiveAudioListenModeToAllRemoteSeats(mode);
+            RefreshScreen();
+        }
+
+        private void OnMasterSliderChanged(float val)
+        {
+            if (_suppressSliderCallback) return;
+            float clamped = Mathf.Clamp01(val);
+            SettingsManager.Settings.MasterMusicVolume.Value = clamped;
+            GlobalAudioHandler.SetMasterVolume(clamped);
+            SettingsManager.SaveSettings();
+            _masterValTxt.text = $"{Mathf.RoundToInt(clamped * 100f)}%";
+        }
+
+        private void OnVocalsSliderChanged(float val)
+        {
+            if (_suppressSliderCallback) return;
+            ApplyLiveVocalsVolume(val);
+        }
+
+        private void OnGuitarSliderChanged(float val)
+        {
+            if (_suppressSliderCallback) return;
+            bool hear = val > 0.01f;
+            ApplyLiveGuitarMonitorState(hear, val);
         }
 
         private ProGuitarPlayer? FindActiveProGuitarPlayer()
@@ -800,37 +952,21 @@ namespace YARG.Gameplay.HUD
                 arr = TryLoadFirstGuitarArrangement(song);
             }
 
-            if (!hasSeatedRg && arr == null)
+            if (!hasSeatedRg)
             {
-                _smartCapoBannerWell.gameObject.SetActive(false);
+                _smartCapoRow.gameObject.SetActive(false);
                 return;
             }
 
+            _smartCapoRow.gameObject.SetActive(true);
             bool keepStandard = SettingsManager.Settings?.RealGuitarKeepStandardTuning?.Value ?? true;
             bool smartCapo = _keyShift.PendingSmartCapo;
             var plan = RealGuitarTranspose.ComputeForArrangement(arr, pendingTranspose, keepStandard, smartCapo);
 
-            // Surface whenever Real Guitar is seated so the guitarist always sees active Capo & Digital Shift mode
-            bool showBanner = hasSeatedRg;
-            _smartCapoBannerWell.gameObject.SetActive(showBanner);
-            if (!showBanner)
-            {
-                return;
-            }
-
-            bool requiresPhysicalCapoMove = smartCapo && plan.CapoDrop > 0;
-            bool highlightGold = requiresPhysicalCapoMove || _keyShift.HasPendingChange;
             _smartCapoBannerTxt.text = plan.FormatCapoStatusBanner();
-            _smartCapoBannerTxt.color = highlightGold ? MaterialTokens.Gold : MaterialTokens.Cyan;
-            _smartCapoBannerBg.color = highlightGold
-                ? MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.14f)
-                : MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.12f);
-
-            _smartCapoModeChipTxt.text = smartCapo ? "SMART CAPO: AUTO-DROP" : "KEEP CAPO (DIGITAL)";
-            _smartCapoModeChipTxt.color = smartCapo ? MaterialTokens.CyanDarkText : MaterialTokens.EmeraldBright;
-            _smartCapoModeChipBg.color = smartCapo
-                ? MaterialTokens.Gold
-                : MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.22f);
+            _smartCapoModeChipTxt.text = smartCapo ? "Smart Capo: Auto-Drop" : "Keep Capo (Digital)";
+            _smartCapoModeChipTxt.color = smartCapo ? MaterialTokens.OnPrimary : MaterialTokens.OnPrimaryContainer;
+            _smartCapoModeChipBg.color = smartCapo ? MaterialTokens.Primary : MaterialTokens.PrimaryContainer;
         }
 
         private static RealGuitarArrangement? TryLoadFirstGuitarArrangement(SongEntry song)
@@ -880,13 +1016,6 @@ namespace YARG.Gameplay.HUD
             RefreshScreen();
         }
 
-        private void StepLiveVocalsVolume(int deltaSteps)
-        {
-            float cur = SettingsManager.Settings.VocalsVolume.Value;
-            float next = _vocalMixer.StepVocalsVolume(cur, deltaSteps);
-            ApplyLiveVocalsVolume(next);
-        }
-
         private void ToggleLiveSingerMute()
         {
             float cur = SettingsManager.Settings.VocalsVolume.Value;
@@ -898,18 +1027,7 @@ namespace YARG.Gameplay.HUD
         {
             float clamped = Mathf.Clamp01(volume);
             SettingsManager.Settings.VocalsVolume.Value = clamped;
-            // Push immediately onto active playing BassSong SongStem.Vocals channel with ZERO song restart!
             GlobalAudioHandler.SetVolumeSetting(SongStem.Vocals, clamped);
-            SettingsManager.SaveSettings();
-            RefreshScreen();
-        }
-
-        private void StepLiveMasterVolume(int deltaSteps)
-        {
-            float cur = SettingsManager.Settings.MasterMusicVolume.Value;
-            float next = _vocalMixer.StepMasterVolume(cur, deltaSteps);
-            SettingsManager.Settings.MasterMusicVolume.Value = next;
-            GlobalAudioHandler.SetMasterVolume(next);
             SettingsManager.SaveSettings();
             RefreshScreen();
         }
@@ -921,6 +1039,12 @@ namespace YARG.Gameplay.HUD
             {
                 return true;
             }
+#if UNITY_EDITOR || YARG_DEV_BUILD
+            if (QaForceRealGuitarCard)
+            {
+                return true;
+            }
+#endif
 
             return PlayerContainer.Players.Any(p => !p.Profile.IsBot && !p.IsRemote && p.Profile.GameMode == GameMode.ProGuitar);
         }
@@ -935,11 +1059,11 @@ namespace YARG.Gameplay.HUD
             return SettingsManager.Settings?.RealGuitarHearGuitar?.Value ?? false;
         }
 
-        private void BindLiveGuitarMonitorStrip()
+        private void BindLiveGuitarMonitorCard()
         {
-            bool showGuitarStrip = HasActiveRealGuitarPlayer(out var rgPlayer);
-            _guitarMonitorWell.gameObject.SetActive(showGuitarStrip);
-            if (!showGuitarStrip || SettingsManager.Settings == null)
+            bool showGuitarCard = HasActiveRealGuitarPlayer(out var rgPlayer);
+            _guitarMonitorCard.gameObject.SetActive(showGuitarCard);
+            if (!showGuitarCard || SettingsManager.Settings == null)
             {
                 return;
             }
@@ -949,22 +1073,33 @@ namespace YARG.Gameplay.HUD
             var tone = SettingsManager.Settings.RealGuitarMonitorTone.Value;
             bool audible = LiveGuitarMonitorState.IsAudible(hearGuitar, gtrVol);
 
+            _suppressSliderCallback = true;
+            _guitarSlider.SetValueWithoutNotify(hearGuitar ? gtrVol : 0f);
+            _suppressSliderCallback = false;
+
             _guitarVolTxt.text = LiveGuitarMonitorState.FormatVolumePill(hearGuitar, gtrVol);
-            _guitarVolTxt.color = audible ? MaterialTokens.EmeraldBright : MaterialTokens.CrimsonSoft;
-            _guitarVolBg.color = audible
-                ? MaterialTokens.BgTonal
-                : MaterialTokens.WithAlpha(MaterialTokens.Crimson, 0.20f);
+            _guitarVolTxt.color = audible ? MaterialTokens.StageSage : MaterialTokens.ErrorWarmCrimson;
 
-            _muteGuitarBtnTxt.text = LiveGuitarMonitorState.FormatToggleButtonLabel(hearGuitar, gtrVol);
-            _muteGuitarBtnTxt.color = audible ? MaterialTokens.EmeraldBright : MaterialTokens.CyanDarkText;
-            _muteGuitarBtnBg.color = audible ? MaterialTokens.BgElevated : MaterialTokens.Amber;
+            _muteGuitarBtnTxt.text = audible ? "Mute Guitar" : "Unmute Guitar";
+            _muteGuitarBtnTxt.color = audible ? MaterialTokens.OnSurface : MaterialTokens.OnPrimary;
+            _muteGuitarBtnBg.color = audible ? MaterialTokens.SurfaceContainerHigh : MaterialTokens.Primary;
 
-            _guitarToneBtnTxt.text = LiveGuitarMonitorState.FormatToneChip(tone);
-            bool isCrunch = tone == RealGuitarMonitorTone.Crunch;
-            _guitarToneBtnTxt.color = isCrunch ? MaterialTokens.Gold : MaterialTokens.Cyan;
-            _guitarToneBtnBg.color = isCrunch
-                ? MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.18f)
-                : MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.16f);
+            // M3 Expressive Connected Button Group: Dry | Clean Amp | Crunch | Acoustic
+            _ampToneConnectedHost.DestroyChildren();
+            var tones = new (RealGuitarMonitorTone Mode, string Label)[]
+            {
+                (RealGuitarMonitorTone.Dry, "Dry"),
+                (RealGuitarMonitorTone.CleanAmp, "Clean Amp"),
+                (RealGuitarMonitorTone.Crunch, "Crunch"),
+                (RealGuitarMonitorTone.Acoustic, "Acoustic"),
+            };
+            var items = new List<ConnectedButtonItem>(tones.Length);
+            foreach (var t in tones)
+            {
+                var captured = t.Mode;
+                items.Add(new ConnectedButtonItem(t.Mode.ToString(), t.Label, () => SetLiveGuitarTone(captured)));
+            }
+            MaterialLayout.CreateConnectedButtonGroup(_ampToneConnectedHost, "AmpToneGroup", items, tone.ToString(), height: 36f, fontSize: 13.5f, padX: 15);
         }
 
         private void ApplyLiveGuitarMonitorState(bool hearGuitar, float volume)
@@ -994,20 +1129,6 @@ namespace YARG.Gameplay.HUD
             RefreshScreen();
         }
 
-        private void StepLiveGuitarMonitorVolume(int deltaSteps)
-        {
-            if (SettingsManager.Settings == null)
-            {
-                return;
-            }
-
-            HasActiveRealGuitarPlayer(out var rgPlayer);
-            bool curHear = ResolveCurrentHearGuitar(rgPlayer);
-            float curVol = SettingsManager.Settings.RealGuitarVolume.Value;
-            var (nextHear, nextVol) = _guitarMixer.StepVolume(curHear, curVol, deltaSteps);
-            ApplyLiveGuitarMonitorState(nextHear, nextVol);
-        }
-
         private void ToggleLiveHearGuitar()
         {
             if (SettingsManager.Settings == null)
@@ -1022,14 +1143,13 @@ namespace YARG.Gameplay.HUD
             ApplyLiveGuitarMonitorState(nextHear, nextVol);
         }
 
-        private void CycleLiveGuitarTone()
+        private void SetLiveGuitarTone(RealGuitarMonitorTone nextTone)
         {
             if (SettingsManager.Settings == null)
             {
                 return;
             }
 
-            var nextTone = LiveGuitarMonitorState.CycleTone(SettingsManager.Settings.RealGuitarMonitorTone.Value);
             SettingsManager.Settings.RealGuitarMonitorTone.Value = nextTone;
 
             if (GameplayManager?.Players != null)
@@ -1057,19 +1177,10 @@ namespace YARG.Gameplay.HUD
                 case "resume":
                     ResumeKeepingActiveKey();
                     break;
-                case "live_audio_rx":
-                {
-                    var next = YARG.Online.OnlineSessionManager.CycleDefaultLiveAudioListenMode();
-                    GameplayManager?.OnlineCoordinator?.ApplyLiveAudioListenModeToAllRemoteSeats(next);
-                    YARG.Menu.Persistent.ToastManager.ToastInformation($"Online Live Audio: {YARG.Online.OnlineSessionManager.FormatLiveAudioListenMode(next)}");
-                    RefreshScreen();
-                    break;
-                }
                 case "quick_settings":
                     Manager?.PushMenu(PauseMenuManager.Menu.QuickSettings);
                     break;
                 case "restart":
-                    // Keep active key cleanly synced if player clicked plain Restart instead of Apply Key & Restart
                     SongEntry? song = GameplayManager?.Song ?? GlobalVariables.State.CurrentSong;
                     _keyShift.SyncOnResume(semitones =>
                     {

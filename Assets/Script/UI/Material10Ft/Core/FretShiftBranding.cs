@@ -6,17 +6,17 @@ using UnityEngine;
 namespace YARG.UI.Material10Ft
 {
     /// <summary>
-    /// FretShift V2-D runtime branding helper:
-    /// - Sets the visible Windows window title to "FretShift — A YARG Fork" without altering
+    /// FretShift AAA UI v3 runtime branding helper:
+    /// - Sets the visible Windows window title to "FretShift - A YARG Fork" without altering
     ///   Unity's productName (keeping PersistentDataPath safely pinned to YARC/YARG).
-    /// - Loads cached sprites for the locked V2-D Highway-F mark and compact wordmark from Resources.
+    /// - Loads cached high-DPI sprites for the FretShift mark and compact wordmark from Resources.
     /// </summary>
     public static class FretShiftBranding
     {
         public const string DISPLAY_NAME = "FretShift";
-        public const string LINEAGE_SUBTITLE = "A YARG FORK";
-        public const string WINDOW_TITLE = "FretShift — A YARG Fork";
-        public static string FooterAttribution => $"FRETSHIFT {MaterialTokens.MidDot()} A YARG FORK";
+        public const string LINEAGE_SUBTITLE = "Real Guitar 22 · Runtime Transpose Ready";
+        public const string WINDOW_TITLE = "FretShift - A YARG Fork";
+        public static string FooterAttribution => $"FretShift {MaterialTokens.MidDot()} A YARG Fork";
 
         private static Sprite? _markSprite;
         private static Sprite? _compactLogoSprite;
@@ -85,9 +85,11 @@ namespace YARG.UI.Material10Ft
             if (!_markLoaded)
             {
                 _markLoaded = true;
-                var tex = Resources.Load<Texture2D>("FretShift/FretShift_Mark");
+                var tex = V3AssetCache.LoadHighDpiResourceTexture("UI_V3/Brand/fretshift_mark_gold_512")
+                    ?? Resources.Load<Texture2D>("FretShift/FretShift_Mark");
                 if (tex != null)
                 {
+                    V3AssetCache.ApplyHighDpiSampling(tex);
                     _markSprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
                 }
             }
@@ -102,6 +104,7 @@ namespace YARG.UI.Material10Ft
                 var tex = Resources.Load<Texture2D>("FretShift/FretShift_Logo_Compact");
                 if (tex != null)
                 {
+                    V3AssetCache.ApplyHighDpiSampling(tex);
                     _compactLogoSprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
                 }
             }

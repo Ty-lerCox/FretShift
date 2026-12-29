@@ -571,7 +571,7 @@ namespace YARG.UI.Material10Ft.Testing
             // 2. End-to-End JSON Persistence Round-Trip Verification across ALL setting data types!
             await VerifyJsonPersistenceRoundTripAsync(screen);
 
-            // 3. Song Folders CRUD E2E (11B — isolated temp directory)
+            // 3. Song Folders CRUD E2E (11B - isolated temp directory)
             screen.SelectCategory(Settings10FtCatalog.CAT_SONGS, 0, enterRows: true);
             await UniTask.NextFrame();
             string tempSongsDir = Path.Combine(outDir, "_e2e_temp_songs_folder");
@@ -586,7 +586,7 @@ namespace YARG.UI.Material10Ft.Testing
             _report.SongFolderCrudPassed = added && persistedAdd && removed && persistedRem;
             try { Directory.Delete(tempSongsDir, true); } catch { }
 
-            // 4. Presets CRUD E2E across ALL 6 Preset Families (11E — Copy -> Rename -> Edit UI Control -> Delete)
+            // 4. Presets CRUD E2E across ALL 6 Preset Families (11E - Copy -> Rename -> Edit UI Control -> Delete)
             _report.PresetFamiliesCrudTotal = 6;
             for (int famIdx = 0; famIdx < 6; famIdx++)
             {
@@ -760,7 +760,7 @@ namespace YARG.UI.Material10Ft.Testing
             double commit03dMs = sw.Elapsed.TotalMilliseconds;
             if (captureScreenshots)
             {
-                await UniTask.Delay(5200); // let Commit toast fully fade so 03D & 05B headers are 100% unobstructed
+                await UniTask.Delay(6200); // let Commit toast fully fade so 03D & 05B headers are 100% unobstructed
                 await CapturePngAsync(Path.Combine(outDir, "03d_active_tour_hub.png"));
             }
 

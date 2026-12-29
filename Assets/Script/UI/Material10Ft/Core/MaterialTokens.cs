@@ -3,81 +3,182 @@ using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.TextCore.LowLevel;
 using YARG.Menu.Persistent;
 
 namespace YARG.UI.Material10Ft
 {
+    public enum FretPromptKind
+    {
+        Green,
+        Red,
+        Yellow,
+        Blue,
+        Orange,
+        Strum,
+        Start,
+        Select,
+    }
+
     /// <summary>
-    /// Single source of truth for the YARG "10-Foot Guitar Material" Design System (DESIGN.md v6).
-    /// Tonal dark-navy elevation ramp, semantic 5-fret &amp; progression accents, >= 13px typography floor,
-    /// font resolution, glyph checks, and cached procedural gradient/glow sprites.
+    /// Single source of truth for the FretShift AAA UI v3 Design System:
+    /// Google Material Design 3 Expressive (Warm Studio Dark, 1920x1080 base / 3840x2160 2x integer 4K).
+    /// Synced 1:1 with <c>v3_tokens_and_assets.json</c> &amp; <c>DESIGN_V3_M3_EXPRESSIVE.md</c>.
     /// </summary>
     public static class MaterialTokens
     {
-        public const float DESIGN_WIDTH = 1440f;
-        public const float DESIGN_HEIGHT = 810f;
+        // Native 1080p Reference Canvas (exact 2.0x integer scale on 3840x2160 4K TVs)
+        public const float DESIGN_WIDTH = 1920f;
+        public const float DESIGN_HEIGHT = 1080f;
+
+        // Wave-2 transitional reference dimensions for screens not yet migrated to 1920x1080 layout metrics
+        public const float LEGACY_DESIGN_WIDTH = 1440f;
+        public const float LEGACY_DESIGN_HEIGHT = 810f;
+
         public const int OVERLAY_SORTING_ORDER = 106;
 
-        // Material 3 Tonal Elevation Surfaces (Kill Box Soup)
-        public static readonly Color BgCanvas = Hex("#090E1A");
-        public static readonly Color BgTonal = Hex("#11192B");
-        public static readonly Color BgTonalSoft = Hex("#11192B", 0.68f);
-        public static readonly Color BgElevated = Hex("#1B2740");
-        public static readonly Color BgWell = Hex("#090E1A", 0.76f);
-        public static readonly Color BgFooter = Hex("#05080F", 0.94f);
-        public static readonly Color BgChipIdle = new(1f, 1f, 1f, 0.055f);
+        // =========================================================================
+        // A. M3 Warm Obsidian Tonal Surface Ramp (Zero 1px Wireframe Box Grids)
+        // =========================================================================
+        public static readonly Color SurfaceContainerLowest = Hex("#0F0E10");
+        public static readonly Color Surface = Hex("#151417");
+        public static readonly Color SurfaceDim = Hex("#151417");
+        public static readonly Color SurfaceContainerLow = Hex("#1D1C20");
+        public static readonly Color SurfaceContainer = Hex("#242328");
+        public static readonly Color SurfaceContainerHigh = Hex("#2D2B32");
+        public static readonly Color SurfaceContainerHighest = Hex("#38363E");
 
-        // Subtle dividers & borders (used sparingly, never heavy box soup)
-        public static readonly Color Divider = new(1f, 1f, 1f, 0.06f);
-        public static readonly Color Hairline = new(1f, 1f, 1f, 0.10f);
-        public static readonly Color HairlineStrong = new(1f, 1f, 1f, 0.18f);
+        public static readonly Color GlassModalLow = Hex("#1D1C20", 0.94f);
+        public static readonly Color GlassFloatingCard = Hex("#1D1C20", 0.86f);
+        public static readonly Color GlassChip = Hex("#1D1C20", 0.82f);
+        public static readonly Color OutlineVariant = Hex("#F6F3EC", 0.08f);
+        public static readonly Color EmptySeatDashedBorder = Hex("#F6F3EC", 0.14f);
 
-        // Semantic Accents & Locked 5-Fret Colors
-        public static readonly Color Cyan = Hex("#00D3FF");
-        public static readonly Color CyanDeep = Hex("#0284C7");
-        public static readonly Color CyanDarkText = Hex("#04131E");
-        public static readonly Color Gold = Hex("#FACC15");
-        public static readonly Color GoldSoft = Hex("#FDE047");
-        public static readonly Color Emerald = Hex("#22C55E");
-        public static readonly Color EmeraldBright = Hex("#4ADE80");
-        public static readonly Color EmeraldMint = Hex("#34D399");
-        public static readonly Color Amber = Hex("#F97316");
+        // =========================================================================
+        // B. M3 Dynamic Seed Color (Studio Gold) & 10-Foot Inverted Focus Tokens
+        // =========================================================================
+        public static readonly Color Primary = Hex("#F5BC4E");
+        public static readonly Color PrimaryGradientEnd = Hex("#D99226");
+        public static readonly Color OnPrimary = Hex("#1F1400");
+        public static readonly Color PrimaryContainer = Hex("#3F2E0D");
+        public static readonly Color OnPrimaryContainer = Hex("#FFE2A8");
+        public static readonly Color PrimarySubtleRing = Hex("#F5BC4E", 0.35f);
+
+        public static readonly Color OnSurface = Hex("#F6F3EC");
+        public static readonly Color OnSurfaceVariant = Hex("#B8B2A8");
+        public static readonly Color OnSurfaceMuted = Hex("#8E887E");
+
+        // Unmistakable 10-Foot Luminous Warm Alabaster Inverted Focus Pill
+        public static readonly Color FocusSurface = Hex("#F6F3EC");
+        public static readonly Color OnFocusSurface = Hex("#151417");
+        public static readonly Color OnFocusSubtext = Hex("#4A453F");
+
+        public static readonly Color StageSage = Hex("#7FD6A0");
+        public static readonly Color TertiaryContainer = Hex("#7FD6A0", 0.16f);
+        public static readonly Color ErrorWarmCrimson = Hex("#F26D63");
+
+        // =========================================================================
+        // C. Canonical 5-Fret Guitar Prompt Glyph Palette
+        // =========================================================================
+        public static readonly Color FretGreenFill = Hex("#4ADE80");
+        public static readonly Color FretGreenInk = Hex("#072412");
+        public static readonly Color FretRedFill = Hex("#F26D63");
+        public static readonly Color FretRedInk = Hex("#2B0806");
+        public static readonly Color FretYellowFill = Hex("#F5C542");
+        public static readonly Color FretYellowInk = Hex("#241900");
+        public static readonly Color FretBlueFill = Hex("#60A5FA");
+        public static readonly Color FretBlueInk = Hex("#061B38");
+        public static readonly Color FretOrangeFill = Hex("#FB923C");
+        public static readonly Color FretOrangeInk = Hex("#2B1202");
+        public static readonly Color FretPillFill = Hex("#2D2B32");
+        public static readonly Color FretPillInk = Hex("#F6F3EC");
+
+        // =========================================================================
+        // D. Harmonized Semantic Aliases (Upgrades Wave-2 Screens to M3 Obsidian/Gold)
+        // =========================================================================
+        public static readonly Color BgCanvas = Surface;
+        public static readonly Color BgTonal = SurfaceContainerLow;
+        public static readonly Color BgTonalSoft = Hex("#1D1C20", 0.88f);
+        public static readonly Color BgElevated = SurfaceContainerHigh;
+        public static readonly Color BgWell = SurfaceContainer;
+        public static readonly Color BgFooter = Hex("#151417", 0.92f);
+        public static readonly Color BgChipIdle = SurfaceContainer;
+
+        public static readonly Color Divider = OutlineVariant;
+        public static readonly Color Hairline = OutlineVariant;
+        public static readonly Color HairlineStrong = EmptySeatDashedBorder;
+
+        public static readonly Color Cyan = Primary;
+        public static readonly Color CyanDeep = PrimaryGradientEnd;
+        public static readonly Color CyanDarkText = OnPrimary;
+        public static readonly Color Gold = Primary;
+        public static readonly Color GoldSoft = OnPrimaryContainer;
+        public static readonly Color Emerald = FretGreenFill;
+        public static readonly Color EmeraldBright = StageSage;
+        public static readonly Color EmeraldMint = StageSage;
+        public static readonly Color Amber = FretOrangeFill;
         public static readonly Color AmberSoft = Hex("#FDBA74");
-        public static readonly Color Crimson = Hex("#EF4444");
+        public static readonly Color Crimson = ErrorWarmCrimson;
         public static readonly Color CrimsonSoft = Hex("#FCA5A5");
-        public static readonly Color Blue = Hex("#3B82F6");
-        public static readonly Color Sky = Hex("#38BDF8");
-        public static readonly Color SkySoft = Hex("#60A5FA");
-        public static readonly Color Purple = Hex("#A855F7");
-        public static readonly Color Pink = Hex("#EC4899");
+        public static readonly Color Blue = FretBlueFill;
+        public static readonly Color Sky = Hex("#7CB8F7");
+        public static readonly Color SkySoft = Hex("#93C5FD");
+        public static readonly Color Purple = Hex("#C4B5FD");
+        public static readonly Color Pink = Hex("#F9A8D4");
 
-        // Text Ramp (high-contrast 10-foot readability)
-        public static readonly Color TextPrimary = Hex("#F8FAFC");
-        public static readonly Color TextBright = Color.white;
-        public static readonly Color TextSecondary = Hex("#A6B5C9");
-        public static readonly Color TextLight = Hex("#E2E8F0");
-        public static readonly Color TextMuted = Hex("#64748B");
+        public static readonly Color TextPrimary = OnSurface;
+        public static readonly Color TextBright = OnSurface;
+        public static readonly Color TextSecondary = OnSurfaceVariant;
+        public static readonly Color TextLight = OnSurface;
+        public static readonly Color TextMuted = OnSurfaceMuted;
 
-        // 10-Foot Typography Floor (>= 13px)
+        // =========================================================================
+        // E. M3 Expressive Type Scale (1920x1080 Base / 4K 2x Integer)
+        // =========================================================================
+        public const float TypeDisplayLarge = 56f;
+        public const float TypeHeadlineLarge = 40f;
+        public const float TypeHeadlineMedium = 32f;
+        public const float TypeTitleLarge = 26f;
+        public const float TypeTitleMedium = 20f;
+        public const float TypeBodyLarge = 17f;
+        public const float TypeLabelLarge = 15f;
+        public const float TypeEyebrow = 13.5f;
+
+        // Legacy compatibility constants
         public const float TypeHero = 46f;
         public const float TypeDisplay = 40f;
         public const float TypePageTitle = 36f;
         public const float TypeSectionTitle = 28f;
         public const float TypeRowTitle = 24f;
-        public const float TypeBodyLarge = 17f;
-        public const float TypeBody = 15f;
-        public const float TypeSub = 14f;
+        public const float TypeBody = 16f;
+        public const float TypeSub = 14.5f;
         public const float TypeMeta = 13.5f;
-        public const float TypeFloor = 13f;
+        public const float TypeFloor = 13.5f;
 
-        // Radii
-        public const int RadiusStage = 22;
-        public const int RadiusCard = 16;
-        public const int RadiusRow = 14;
-        public const int RadiusChip = 10;
-        public const int RadiusPill = 18;
+        // =========================================================================
+        // F. M3 Expressive Radii (1080p Reference Pixels)
+        // =========================================================================
+        public const int RadiusPauseShell = 40;
+        public const int RadiusInspector = 36;
+        public const int RadiusHeroCard = 32;
+        public const int RadiusFocusPill = 30;
+        public const int RadiusCardLarge = 26;
+        public const int RadiusSubCard = 20;
+        public const int RadiusAlbumLarge = 26;
+        public const int RadiusAlbumThumb = 16;
+        public const int RadiusConnectedInner = 8;
+        public const int RadiusFullPill = 9999;
 
-        private static TMP_FontAsset? _cachedFont;
+        // Legacy compatibility radii upgraded to M3 Expressive curves
+        public const int RadiusStage = 32;
+        public const int RadiusCard = 24;
+        public const int RadiusRow = 24;
+        public const int RadiusChip = 16;
+        public const int RadiusPill = 9999;
+
+        private static TMP_FontAsset? _displayFontOutfit;
+        private static TMP_FontAsset? _bodyFontJakarta;
+        private static TMP_FontAsset? _fallbackBarlowFont;
         private static Sprite? _radialGlowSprite;
         private static Sprite? _checkmarkSprite;
         private static readonly Dictionary<string, Sprite> _gradientSprites = new();
@@ -108,19 +209,167 @@ namespace YARG.UI.Material10Ft
             return color;
         }
 
+        /// <summary>
+        /// Resolves the primary living-room body/title/label font (<c>Plus Jakarta Sans</c>, 2048x2048 96px SDFAA,
+        /// weights 400..800 + Unicode/CJK fallbacks).
+        /// </summary>
         public static TMP_FontAsset? GetUiFont()
         {
-            if (_cachedFont != null)
+            if (_bodyFontJakarta != null)
             {
-                return _cachedFont;
+                return _bodyFontJakarta;
+            }
+
+            _bodyFontJakarta = BuildMultiWeightSdfFontFamily(
+                "Fonts/UI_V3/PlusJakartaSans",
+                regularSuffix: "Regular",
+                mediumSuffix: "Medium",
+                semiBoldSuffix: "SemiBold",
+                boldSuffix: "Bold",
+                extraBoldSuffix: "ExtraBold",
+                samplingSize: 88);
+
+            if (_bodyFontJakarta != null)
+            {
+                return _bodyFontJakarta;
+            }
+
+            return GetFallbackBarlowFont();
+        }
+
+        /// <summary>
+        /// Resolves the sculptural M3 Expressive Display &amp; Headline font (<c>Outfit</c>, 2048x2048 96px SDFAA,
+        /// weights 400..800 + Unicode/CJK fallbacks).
+        /// </summary>
+        public static TMP_FontAsset? GetDisplayFont()
+        {
+            if (_displayFontOutfit != null)
+            {
+                return _displayFontOutfit;
+            }
+
+            _displayFontOutfit = BuildMultiWeightSdfFontFamily(
+                "Fonts/UI_V3/Outfit",
+                regularSuffix: "Regular",
+                mediumSuffix: "Medium",
+                semiBoldSuffix: "SemiBold",
+                boldSuffix: "Bold",
+                extraBoldSuffix: "ExtraBold",
+                samplingSize: 96);
+
+            if (_displayFontOutfit != null)
+            {
+                return _displayFontOutfit;
+            }
+
+            return GetUiFont();
+        }
+
+        private static TMP_FontAsset? BuildMultiWeightSdfFontFamily(
+            string baseResourcePrefix,
+            string regularSuffix,
+            string mediumSuffix,
+            string semiBoldSuffix,
+            string boldSuffix,
+            string extraBoldSuffix,
+            int samplingSize)
+        {
+            var regTtf = Resources.Load<Font>($"{baseResourcePrefix}-{regularSuffix}");
+            if (regTtf == null)
+            {
+                return null;
+            }
+
+            var rootAsset = CreateCrispSdfAsset(regTtf, samplingSize);
+            if (rootAsset == null)
+            {
+                return null;
+            }
+
+            var medAsset = CreateCrispSdfAsset(Resources.Load<Font>($"{baseResourcePrefix}-{mediumSuffix}"), samplingSize) ?? rootAsset;
+            var semiAsset = CreateCrispSdfAsset(Resources.Load<Font>($"{baseResourcePrefix}-{semiBoldSuffix}"), samplingSize) ?? medAsset;
+            var boldAsset = CreateCrispSdfAsset(Resources.Load<Font>($"{baseResourcePrefix}-{boldSuffix}"), samplingSize) ?? semiAsset;
+            var heavyAsset = CreateCrispSdfAsset(Resources.Load<Font>($"{baseResourcePrefix}-{extraBoldSuffix}"), samplingSize) ?? boldAsset;
+
+            if (rootAsset.fontWeightTable != null && rootAsset.fontWeightTable.Length >= 10)
+            {
+                rootAsset.fontWeightTable[4].regularTypeface = rootAsset;
+                rootAsset.fontWeightTable[5].regularTypeface = medAsset;
+                rootAsset.fontWeightTable[6].regularTypeface = semiAsset;
+                rootAsset.fontWeightTable[7].regularTypeface = boldAsset;
+                rootAsset.fontWeightTable[8].regularTypeface = heavyAsset;
+                rootAsset.fontWeightTable[9].regularTypeface = heavyAsset;
+            }
+
+            // Attach Barlow + Symbols + CJK fallbacks so ★, ✓, ·, →, ←, and international song titles always render
+            var barlow = GetFallbackBarlowFont();
+            if (barlow != null)
+            {
+                rootAsset.fallbackFontAssetTable ??= new List<TMP_FontAsset>();
+                if (!rootAsset.fallbackFontAssetTable.Contains(barlow))
+                {
+                    rootAsset.fallbackFontAssetTable.Add(barlow);
+                }
+            }
+
+            return rootAsset;
+        }
+
+        private static TMP_FontAsset? CreateCrispSdfAsset(Font? ttf, int samplingSize)
+        {
+            if (ttf == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                var asset = TMP_FontAsset.CreateFontAsset(
+                    ttf,
+                    samplingPointSize: samplingSize,
+                    atlasPadding: 9,
+                    renderMode: GlyphRenderMode.SDFAA,
+                    atlasWidth: 2048,
+                    atlasHeight: 2048,
+                    atlasPopulationMode: AtlasPopulationMode.Dynamic,
+                    enableMultiAtlasSupport: true);
+
+                if (asset != null)
+                {
+                    asset.name = $"{ttf.name}_V3_SDF2048";
+                    if (asset.atlasTextures != null)
+                    {
+                        foreach (var tex in asset.atlasTextures)
+                        {
+                            if (tex != null)
+                            {
+                                tex.filterMode = FilterMode.Bilinear;
+                                tex.anisoLevel = 4;
+                            }
+                        }
+                    }
+                }
+                return asset;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static TMP_FontAsset? GetFallbackBarlowFont()
+        {
+            if (_fallbackBarlowFont != null)
+            {
+                return _fallbackBarlowFont;
             }
 
             foreach (var font in Resources.FindObjectsOfTypeAll<TMP_FontAsset>())
             {
                 if (font != null && string.Equals(font.name, "Barlow", StringComparison.Ordinal))
                 {
-                    _cachedFont = font;
-                    return _cachedFont;
+                    _fallbackBarlowFont = font;
+                    return _fallbackBarlowFont;
                 }
             }
 
@@ -128,8 +377,8 @@ namespace YARG.UI.Material10Ft
             {
                 if (font != null && font.name.StartsWith("Barlow", StringComparison.OrdinalIgnoreCase))
                 {
-                    _cachedFont = font;
-                    return _cachedFont;
+                    _fallbackBarlowFont = font;
+                    return _fallbackBarlowFont;
                 }
             }
 
@@ -138,15 +387,18 @@ namespace YARG.UI.Material10Ft
                 var helpTmp = HelpBar.Instance.GetComponentInChildren<TextMeshProUGUI>(true);
                 if (helpTmp != null && helpTmp.font != null)
                 {
-                    _cachedFont = helpTmp.font;
-                    return _cachedFont;
+                    _fallbackBarlowFont = helpTmp.font;
+                    return _fallbackBarlowFont;
                 }
             }
 
-            _cachedFont = TMP_Settings.defaultFontAsset;
-            return _cachedFont;
+            _fallbackBarlowFont = TMP_Settings.defaultFontAsset;
+            return _fallbackBarlowFont;
         }
 
+        /// <summary>
+        /// High-resolution 256x256 dithered radial ambient bloom sprite for warm tungsten &amp; album-art washes.
+        /// </summary>
         public static Sprite GetRadialGlowSprite()
         {
             if (_radialGlowSprite != null)
@@ -154,10 +406,10 @@ namespace YARG.UI.Material10Ft
                 return _radialGlowSprite;
             }
 
-            const int size = 128;
+            const int size = 256;
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
             {
-                name = "Material10Ft_RadialGlow",
+                name = "Material10Ft_V3_RadialGlow256",
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp,
             };
@@ -173,42 +425,49 @@ namespace YARG.UI.Material10Ft
                     float dist = Mathf.Sqrt(dx * dx + dy * dy);
                     float falloff = Mathf.Clamp01(1f - dist);
                     float smooth = falloff * falloff * (3f - 2f * falloff);
-                    byte a = (byte) Mathf.RoundToInt(smooth * smooth * 255f);
-                    pixels[y * size + x] = new Color32(255, 255, 255, a);
+                    float dither = (Mathf.Repeat(52.9829189f * Mathf.Repeat(x * 0.06711056f + y * 0.00583715f, 1f), 1f) - 0.5f);
+                    int a = Mathf.Clamp(Mathf.RoundToInt(smooth * smooth * 255f + dither), 0, 255);
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte) a);
                 }
             }
 
             tex.SetPixels32(pixels);
-            tex.Apply();
+            tex.Apply(false, true);
             _radialGlowSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
             return _radialGlowSprite;
         }
 
         /// <summary>
-        /// Crisp procedural 32x32 anti-aliased checkmark sprite independent of font glyph tables.
+        /// Crisp 96x96 supersampled checkmark sprite (prefers V3 icon asset when available).
         /// </summary>
         public static Sprite GetCheckmarkSprite()
         {
+            var iconSprite = V3AssetCache.GetIconSprite("check");
+            if (iconSprite != null)
+            {
+                return iconSprite;
+            }
+
             if (_checkmarkSprite != null)
             {
                 return _checkmarkSprite;
             }
 
-            const int size = 32;
-            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            const int size = 96;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, true)
             {
-                name = "Material10Ft_Checkmark",
-                filterMode = FilterMode.Bilinear,
+                name = "Material10Ft_V3_Checkmark96",
+                filterMode = FilterMode.Trilinear,
                 wrapMode = TextureWrapMode.Clamp,
+                anisoLevel = 8,
             };
 
             var pixels = new Color32[size * size];
-            // Two line segments in [0..31] space (y=0 bottom, y=31 top): (6,16)->(13,9) and (13,9)->(26,23)
-            Vector2 p0 = new(6.5f, 15.5f);
-            Vector2 p1 = new(13.0f, 9.0f);
-            Vector2 p2 = new(25.5f, 22.5f);
-            const float radius = 2.0f;
-            const float aa = 1.25f;
+            Vector2 p0 = new(21f, 47f);
+            Vector2 p1 = new(40f, 28f);
+            Vector2 p2 = new(76f, 67f);
+            const float radius = 5.5f;
+            const float aa = 1.5f;
 
             for (int y = 0; y < size; y++)
             {
@@ -222,7 +481,7 @@ namespace YARG.UI.Material10Ft
             }
 
             tex.SetPixels32(pixels);
-            tex.Apply();
+            tex.Apply(true, true);
             _checkmarkSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
             return _checkmarkSprite;
         }
@@ -244,11 +503,11 @@ namespace YARG.UI.Material10Ft
                 return cached;
             }
 
-            const int width = 64;
+            const int width = 256;
             const int height = 16;
             var tex = new Texture2D(width, height, TextureFormat.RGBA32, false)
             {
-                name = $"Material10Ft_Grad_{key}",
+                name = $"Material10Ft_V3_Grad_{key}",
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp,
             };
@@ -257,8 +516,7 @@ namespace YARG.UI.Material10Ft
             for (int x = 0; x < width; x++)
             {
                 float t = x / (float) (width - 1);
-                Color c = Color.Lerp(left, right, t);
-                Color32 c32 = c;
+                Color32 c32 = Color.Lerp(left, right, t);
                 for (int y = 0; y < height; y++)
                 {
                     pixels[y * width + x] = c32;
@@ -266,47 +524,85 @@ namespace YARG.UI.Material10Ft
             }
 
             tex.SetPixels32(pixels);
-            tex.Apply();
+            tex.Apply(false, true);
             var sprite = Sprite.Create(tex, new Rect(0, 0, width, height), new Vector2(0.5f, 0.5f), 100f);
             _gradientSprites[key] = sprite;
             return sprite;
         }
 
+        public static (string Glyph, Color Fill, Color Ink, bool IsPill) ResolveFretPromptVisual(FretPromptKind kind)
+        {
+            return kind switch
+            {
+                FretPromptKind.Green => ("G", FretGreenFill, FretGreenInk, false),
+                FretPromptKind.Red => ("R", FretRedFill, FretRedInk, false),
+                FretPromptKind.Yellow => ("Y", FretYellowFill, FretYellowInk, false),
+                FretPromptKind.Blue => ("B", FretBlueFill, FretBlueInk, false),
+                FretPromptKind.Orange => ("O", FretOrangeFill, FretOrangeInk, false),
+                FretPromptKind.Strum => ("Strum", FretPillFill, FretPillInk, true),
+                FretPromptKind.Start => ("Start", FretPillFill, FretPillInk, true),
+                _ => ("Select", FretPillFill, FretPillInk, true),
+            };
+        }
+
+        public static FretPromptKind ClassifyFretColor(Color color)
+        {
+            float dG = ColorDistSq(color, FretGreenFill);
+            float dR = ColorDistSq(color, FretRedFill);
+            float dY = ColorDistSq(color, FretYellowFill);
+            float dB = ColorDistSq(color, FretBlueFill);
+            float dO = ColorDistSq(color, FretOrangeFill);
+
+            float min = Mathf.Min(dG, Mathf.Min(dR, Mathf.Min(dY, Mathf.Min(dB, dO))));
+            if (Mathf.Approximately(min, dG)) return FretPromptKind.Green;
+            if (Mathf.Approximately(min, dR)) return FretPromptKind.Red;
+            if (Mathf.Approximately(min, dY)) return FretPromptKind.Yellow;
+            if (Mathf.Approximately(min, dB)) return FretPromptKind.Blue;
+            return FretPromptKind.Orange;
+        }
+
+        private static float ColorDistSq(Color a, Color b)
+        {
+            float dr = a.r - b.r;
+            float dg = a.g - b.g;
+            float db = a.b - b.b;
+            return dr * dr + dg * dg + db * db;
+        }
+
         public static string CheckGlyph()
         {
-            var font = GetUiFont();
+            var font = GetFallbackBarlowFont() ?? GetUiFont();
             return font != null && font.HasCharacter('\u2713', true) ? "\u2713" : "OK";
         }
 
         public static string StarGlyph()
         {
-            var font = GetUiFont();
+            var font = GetFallbackBarlowFont() ?? GetUiFont();
             return font != null && font.HasCharacter('\u2605', true) ? "\u2605" : "*";
+        }
+
+        public static string EmptyStarGlyph()
+        {
+            var font = GetFallbackBarlowFont() ?? GetUiFont();
+            return font != null && font.HasCharacter('\u2606', true) ? "\u2606" : "*";
         }
 
         public static string ArrowRight()
         {
-            var font = GetUiFont();
+            var font = GetFallbackBarlowFont() ?? GetUiFont();
             return font != null && font.HasCharacter('\u2192', true) ? "\u2192" : "->";
         }
 
         public static string ArrowLeft()
         {
-            var font = GetUiFont();
+            var font = GetFallbackBarlowFont() ?? GetUiFont();
             return font != null && font.HasCharacter('\u2190', true) ? "\u2190" : "<-";
         }
 
-        public static string MidDot()
-        {
-            var font = GetUiFont();
-            return font != null && font.HasCharacter('\u00B7', true) ? "\u00B7" : "|";
-        }
+        public static string MidDot() => "\u00B7";
 
-        public static string EmDash()
-        {
-            var font = GetUiFont();
-            return font != null && font.HasCharacter('\u2014', true) ? "\u2014" : "-";
-        }
+        // Strict V3 guardrail: ZERO em dashes in UI copy
+        public static string EmDash() => "-";
 
         public static string BuildMonogram(string? name)
         {
@@ -364,33 +660,22 @@ namespace YARG.UI.Material10Ft
 
         public static (string Tag, Color Bg, Color Text) GetCampaignStyle(string? campaignId, string? sourceHint = null, bool isWager = false)
         {
-            if (!string.IsNullOrWhiteSpace(sourceHint))
-            {
-                string hint = sourceHint!.ToLowerInvariant();
-                if (hint.Contains("rb1")) return ("RB1", WithAlpha(Blue, 0.20f), Hex("#93C5FD"));
-                if (hint.Contains("rb2")) return ("RB2", WithAlpha(Sky, 0.20f), Hex("#7DD3FC"));
-                if (hint.Contains("rb3")) return ("RB3", WithAlpha(Purple, 0.20f), Hex("#D8B4FE"));
-                if (hint.Contains("gh80")) return ("GH80s", WithAlpha(Pink, 0.20f), Hex("#F9A8D4"));
-                if (hint.Contains("gh2")) return ("GH2", WithAlpha(Amber, 0.20f), AmberSoft);
-                if (hint.Contains("gh3") || hint.Contains("gh")) return ("GH3", WithAlpha(Amber, 0.20f), AmberSoft);
-            }
-
             if (isWager ||
                 string.Equals(campaignId, "wager_circuit", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(campaignId, "promoter_wagers", StringComparison.OrdinalIgnoreCase))
             {
-                return ("WAGER", WithAlpha(Crimson, 0.18f), CrimsonSoft);
+                return ("Wager", WithAlpha(ErrorWarmCrimson, 0.18f), ErrorWarmCrimson);
             }
 
-            string key = (campaignId ?? string.Empty).ToLowerInvariant();
-            if (key.Contains("rb1")) return ("RB1", WithAlpha(Blue, 0.20f), Hex("#93C5FD"));
-            if (key.Contains("rb2")) return ("RB2", WithAlpha(Sky, 0.20f), Hex("#7DD3FC"));
-            if (key.Contains("rb3")) return ("RB3", WithAlpha(Purple, 0.20f), Hex("#D8B4FE"));
-            if (key.Contains("gh80")) return ("GH80s", WithAlpha(Pink, 0.20f), Hex("#F9A8D4"));
-            if (key.Contains("gh2")) return ("GH2", WithAlpha(Amber, 0.20f), AmberSoft);
-            if (key.Contains("gh3") || key.Contains("gh")) return ("GH3", WithAlpha(Amber, 0.20f), AmberSoft);
+            string combined = $"{sourceHint} {campaignId}".ToLowerInvariant();
+            if (combined.Contains("rb1")) return ("RB1", PrimaryContainer, OnPrimaryContainer);
+            if (combined.Contains("rb2")) return ("RB2", PrimaryContainer, OnPrimaryContainer);
+            if (combined.Contains("rb3")) return ("RB3", PrimaryContainer, OnPrimaryContainer);
+            if (combined.Contains("gh80")) return ("GH80s", PrimaryContainer, OnPrimaryContainer);
+            if (combined.Contains("gh2")) return ("GH2", PrimaryContainer, OnPrimaryContainer);
+            if (combined.Contains("gh3") || combined.Contains("gh")) return ("GH3", PrimaryContainer, OnPrimaryContainer);
 
-            return ("TOUR", WithAlpha(Cyan, 0.16f), Cyan);
+            return ("Curated", PrimaryContainer, OnPrimaryContainer);
         }
     }
 }

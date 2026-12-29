@@ -29,10 +29,11 @@ using YARG.Song;
 namespace YARG.UI.Material10Ft.Settings
 {
     /// <summary>
-    /// Unified 10-Foot Guitar Material Settings Suite (Stitch Zone 3 · 11A–11G — APPROVED FOR CODE).
-    /// Renders 100% of <see cref="SettingsManager.AllSettingsTabs"/> (~170+ settings &amp; actions across all 11 native tabs)
-    /// inside ONE persistent, pooled 2-level 10-Foot shell with zero legacy fallback, zero per-switch allocations,
-    /// full mouse + scroll wheel + keyboard + gamepad + 5-fret guitar support, and live Track / DMX / Preset previews.
+    /// FretShift AAA UI v3 Unified 10-Foot Settings Suite (Screens V3-11A through V3-11G):
+    /// Native 1920x1080 M3 Expressive shell rendering 100% of <see cref="SettingsManager.AllSettingsTabs"/>
+    /// (~206 controls &amp; actions across all 11 native tabs) with Warm Alabaster (#F6F3EC) 10-foot
+    /// inverted category focus, 4-step Visual Live Guitar Signal Chain (V3-11C), tactile M3 switches/sliders,
+    /// zero-allocation pooled switches (&lt;15 ms), Global Search, and live Track / DMX / Preset previews.
     /// </summary>
     public sealed class Settings10FtScreen : MaterialScreenBase
     {
@@ -41,8 +42,8 @@ namespace YARG.UI.Material10Ft.Settings
             public int Index;
             public RectTransform Root = null!;
             public CanvasGroup Group = null!;
-            public Image Bg = null!;
-            public Image LeftBar = null!;
+            public SdfRoundedImage Bg = null!;
+            public Image? IconImg;
             public TextMeshProUGUI LabelTxt = null!;
             public TextMeshProUGUI CountTxt = null!;
         }
@@ -50,15 +51,28 @@ namespace YARG.UI.Material10Ft.Settings
         private sealed class SubTabPillView
         {
             public RectTransform Root = null!;
-            public Image Bg = null!;
+            public SdfRoundedImage Bg = null!;
             public TextMeshProUGUI LabelTxt = null!;
         }
+
+        private static readonly string[] CategoryIcons =
+        {
+            "av_timer",
+            "folder_open",
+            "graphic_eq",
+            "tv",
+            "palette",
+            "wb_incandescent",
+            "sports_esports",
+            "memory",
+        };
 
         protected override int SortingOrder => 130;
         protected override bool AllowsMusicPlayer => true;
         protected override bool SuppressHelpBar => true;
+        protected override bool UseV3Native1080pCanvas => true;
 
-        // Focus depth: 0 = Left 8-Category Spine, 1 = Right Interactive Setting Rows
+        // Focus depth: 0 = Left 8-Category Rail, 1 = Right Interactive Setting Rows
         private int _focusDepth = 1;
         private int _categoryIndex;
         private int _subTabIndex;
@@ -71,24 +85,33 @@ namespace YARG.UI.Material10Ft.Settings
         private Image _stageGlowImg = null!;
         private TMP_InputField _searchInput = null!;
         private RectTransform _searchClearBtn = null!;
-        private Image _searchPillBg = null!;
-        private Image _searchPillBorder = null!;
-        private Image _statusChipBg = null!;
+        private SdfRoundedImage _searchPillBg = null!;
+        private SdfRoundedImage _statusChipBg = null!;
         private TextMeshProUGUI _statusChipTxt = null!;
 
-        // Left 8-Category Rail
+        // Left 8-Category M3 Rail
         private readonly List<CategoryRailView> _categoryViews = new();
 
         // Right Stage Header & Toolbars
         private readonly List<SubTabPillView> _subTabPool = new();
+        private TextMeshProUGUI _paneTitleTxt = null!;
+        private TextMeshProUGUI _paneSubTxt = null!;
         private RectTransform _secBarRoot = null!;
         private RectTransform _subTabsHost = null!;
         private TextMeshProUGUI _depthBadgeTxt = null!;
 
-        // Song Folders Toolbar (11B)
+        // Visual 4-Step Live Guitar Signal Chain Banner (V3-11C)
+        private RectTransform _signalChainBar = null!;
+        private TextMeshProUGUI _sigNode1Val = null!;
+        private TextMeshProUGUI _sigNode2Val = null!;
+
+        // Song Folders Toolbar (V3-11B)
         private RectTransform _songFoldersBar = null!;
         private TextMeshProUGUI _rescanAllLabel = null!;
         private TextMeshProUGUI _songScanStatsTxt = null!;
+
+        // Presets Toolbar Mount (V3-11E)
+        private RectTransform _presetsToolbarMount = null!;
 
         // Search Summary Bar
         private RectTransform _searchSummaryBar = null!;
@@ -102,12 +125,15 @@ namespace YARG.UI.Material10Ft.Settings
         private SettingsDropdownPopover _popover = null!;
         private Settings10FtPresetsController _presetsCtrl = null!;
 
-        // Bottom Context Help Bar + Locked 5-Fret Footer
+        // Bottom Context Help Bar + Canonical 5-Fret Footer
         private TextMeshProUGUI _helpTxt = null!;
         private TextMeshProUGUI _helpDefTxt = null!;
         private FretFooterDock _footer = null!;
 
         private readonly List<SettingsCatalogEntry> _searchResults = new();
+        private readonly Dictionary<string, int> _cachedFolderTrackCounts = new(StringComparer.OrdinalIgnoreCase);
+        private int _cachedFolderCountsRevision = -1;
+        private string _cachedFolderPathsKey = string.Empty;
 
         public int CurrentCategoryIndex => _categoryIndex;
         public int CurrentSubTabIndex => _subTabIndex;
@@ -122,21 +148,31 @@ namespace YARG.UI.Material10Ft.Settings
         {
             Settings10FtCatalog.EnsureBuilt();
 
-            // 1. Stage Noir Obsidian Backdrop + dynamic category ambient glow
-            var bg = MaterialLayout.CreatePanel(host, "Backdrop", MaterialTokens.Hex("#070B14"), radius: 0, raycastTarget: true);
+            // 1. M3 Warm Obsidian Backdrop + subtle studio texture + warm radial ambient glow
+            var bg = MaterialLayout.CreatePanel(host, "Backdrop", MaterialTokens.Surface, radius: 0, raycastTarget: true);
             MaterialLayout.Stretch(bg);
 
+            var studioPhoto = V3AssetCache.GetQuickplayStudioBackdrop();
+            if (studioPhoto != null)
+            {
+                var photoRt = MaterialLayout.CreateChild(host, "StudioBackdrop");
+                MaterialLayout.Stretch(photoRt);
+                var raw = photoRt.gameObject.AddComponent<RawImage>();
+                raw.texture = studioPhoto;
+                raw.color = new Color(1f, 1f, 1f, 0.16f);
+                raw.raycastTarget = false;
+            }
+
             var glowRt = MaterialLayout.CreateChild(host, "AmbientGlow");
-            glowRt.anchorMin = new Vector2(0.45f, 0.45f);
-            glowRt.anchorMax = new Vector2(1.05f, 1.10f);
+            glowRt.anchorMin = new Vector2(0.42f, 0.36f);
+            glowRt.anchorMax = new Vector2(1.12f, 1.15f);
             glowRt.offsetMin = Vector2.zero;
             glowRt.offsetMax = Vector2.zero;
             _stageGlowImg = glowRt.gameObject.AddComponent<Image>();
             _stageGlowImg.sprite = MaterialTokens.GetRadialGlowSprite();
-            _stageGlowImg.color = MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.12f);
+            _stageGlowImg.color = MaterialTokens.WithAlpha(MaterialTokens.Primary, 0.12f);
             _stageGlowImg.raycastTarget = false;
 
-            // Main vertical column: Topbar (64) + Main Body (flex) + Footer (52)
             var frame = MaterialLayout.CreateChild(host, "Frame");
             MaterialLayout.Stretch(frame);
             MaterialLayout.AddVLayout(frame, spacing: 0f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
@@ -145,99 +181,109 @@ namespace YARG.UI.Material10Ft.Settings
             BuildMainSplit(frame);
             BuildFooter(frame);
 
-            // Popover sits on top of everything inside this canvas
             _popover = new SettingsDropdownPopover(host);
             _presetsCtrl = new Settings10FtPresetsController(_presetsToolbarMount, _popover, OnPresetsStateChanged);
 
-            // Pre-warm all 6 pooled widget archetypes once!
             _rowPool.Prewarm();
         }
-
-        private RectTransform _presetsToolbarMount = null!;
 
         private void BuildTopbar(RectTransform parent)
         {
             var bar = MaterialLayout.CreateChild(parent, "Topbar");
-            MaterialLayout.SetLayout(bar, height: 64f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(bar, spacing: 14f, padding: new RectOffset(36, 36, 0, 0), align: TextAnchor.MiddleLeft);
+            MaterialLayout.SetLayout(bar, height: 86f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(bar, spacing: 18f, padding: new RectOffset(60, 60, 14, 4), align: TextAnchor.MiddleLeft);
 
-            var markRt = MaterialLayout.CreateChild(bar, "BrandMark");
-            MaterialLayout.SetLayout(markRt, width: 28f, height: 28f, flexW: 0f, flexH: 0f);
-            var markImg = markRt.gameObject.AddComponent<Image>();
-            markImg.sprite = FretShiftBranding.GetMarkSprite();
-            markImg.preserveAspect = true;
-            markImg.raycastTarget = false;
+            // Circular Back Button
+            var backBtn = MaterialLayout.CreateSdfPill(bar, "BackCircleBtn", MaterialTokens.SurfaceContainer, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(backBtn, width: 48f, height: 48f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(backBtn, align: TextAnchor.MiddleCenter);
+            if (MaterialLayout.CreateIcon(backBtn, "arrow_back", 22f, MaterialTokens.OnSurface) == null)
+            {
+                var arr = MaterialLayout.CreateDisplayText(backBtn, MaterialTokens.ArrowLeft(), 20f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+                MaterialLayout.SetLayout(arr, width: 24f, height: 24f);
+            }
+            MaterialLayout.MakeInteractive(backBtn, CloseSettingsMenu);
 
-            var title = MaterialLayout.CreateText(bar, "SETTINGS", 36f, MaterialTokens.TextPrimary, FontWeight.Heavy, uppercase: true, allowOverflow: true);
-            title.characterSpacing = 1.6f;
-            MaterialLayout.SetLayout(title, height: 44f, flexW: 0f, flexH: 0f);
+            var titleCol = MaterialLayout.CreateChild(bar, "TitleCol");
+            MaterialLayout.SetLayout(titleCol, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddVLayout(titleCol, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: false);
 
-            // Interactive [BLUE] Global Search Pill
-            var searchPill = MaterialLayout.CreatePanel(bar, "GlobalSearchPill", MaterialTokens.BgTonal, radius: 18, raycastTarget: true);
-            MaterialLayout.SetLayout(searchPill, width: 340f, height: 38f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(searchPill, spacing: 8f, padding: new RectOffset(14, 10, 0, 0), align: TextAnchor.MiddleLeft);
-            _searchPillBg = searchPill.GetComponent<Image>();
-            _searchPillBorder = MaterialLayout.AddBorderOverlay(searchPill, 18, 2, MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.55f), "SearchBorder");
-            _searchPillBorder.gameObject.SetActive(false);
+            var title = MaterialLayout.CreateDisplayText(titleCol, "Settings", 36f, MaterialTokens.OnSurface, FontWeight.Heavy, allowOverflow: true);
+            MaterialLayout.SetLayout(title, height: 40f, flexW: 0f, flexH: 0f);
 
-            MaterialLayout.CreateFretDot(searchPill, MaterialTokens.Blue, width: 16f, height: 10f);
-
-            var inputBox = MaterialLayout.CreateChild(searchPill, "SearchInputHost");
-            MaterialLayout.SetLayout(inputBox, flexW: 1f, flexH: 1f);
-            _searchInput = TextChipRowWidget.CreateInlineInputField(inputBox, "Search all 170+ settings...", fontSize: 14f);
-            _searchInput.onValueChanged.AddListener(OnSearchInputChanged);
-
-            _searchClearBtn = MaterialLayout.CreatePanel(searchPill, "SearchClearBtn", MaterialTokens.BgElevated, radius: 10, raycastTarget: true);
-            MaterialLayout.SetLayout(_searchClearBtn, width: 24f, height: 24f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(_searchClearBtn, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
-            var xTxt = MaterialLayout.CreateText(_searchClearBtn, "×", 15f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(xTxt, flexW: 1f, flexH: 1f);
-            MaterialLayout.MakeInteractive(_searchClearBtn, ClearSearch);
-            _searchClearBtn.gameObject.SetActive(false);
+            var sub = MaterialLayout.CreateText(titleCol, "Unified 10-Foot Living Room Configuration · Saved Immediately", 14f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, allowOverflow: true);
+            MaterialLayout.SetLayout(sub, height: 20f, flexW: 0f, flexH: 0f);
 
             MaterialLayout.CreateSpacer(bar, flexW: true);
 
             // Right Live Status Pill
-            var statusChip = MaterialLayout.CreatePanel(bar, "StatusChip", MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.14f), radius: 16);
-            MaterialLayout.SetLayout(statusChip, height: 32f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(statusChip, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
-            _statusChipBg = statusChip.GetComponent<Image>();
-            _statusChipTxt = MaterialLayout.CreateText(statusChip, "AUTO-SAVED", 13f, MaterialTokens.EmeraldBright, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            _statusChipBg = MaterialLayout.CreateSdfPill(bar, "StatusChip", MaterialTokens.TertiaryContainer);
+            MaterialLayout.SetLayout(_statusChipBg, height: 38f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_statusChipBg, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleCenter);
+            _statusChipTxt = MaterialLayout.CreateText(_statusChipBg.rectTransform, "Auto-Saved", 13.5f, MaterialTokens.StageSage, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(_statusChipTxt, height: 20f, flexW: 0f, flexH: 0f);
+
+            // Interactive Global Search Pill (Blue Fret)
+            _searchPillBg = MaterialLayout.CreateSdfPill(bar, "GlobalSearchPill", MaterialTokens.SurfaceContainerLow, raycastTarget: true);
+            MaterialLayout.SetLayout(_searchPillBg, width: 410f, height: 46f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_searchPillBg, spacing: 10f, padding: new RectOffset(18, 12, 0, 0), align: TextAnchor.MiddleLeft);
+
+            if (MaterialLayout.CreateIcon(_searchPillBg.rectTransform, "search", 20f, MaterialTokens.OnSurfaceVariant) == null)
+            {
+                MaterialLayout.CreateFretPromptBadge(_searchPillBg.rectTransform, FretPromptKind.Blue, size: 22f);
+            }
+
+            var inputBox = MaterialLayout.CreateChild(_searchPillBg.rectTransform, "SearchInputHost");
+            MaterialLayout.SetLayout(inputBox, flexW: 1f, flexH: 1f);
+            _searchInput = TextChipRowWidget.CreateInlineInputField(inputBox, "Search all 206 settings...", fontSize: 15f);
+            _searchInput.onValueChanged.AddListener(OnSearchInputChanged);
+
+            _searchClearBtn = MaterialLayout.CreateSdfPill(_searchPillBg.rectTransform, "SearchClearBtn", MaterialTokens.SurfaceContainerHigh, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(_searchClearBtn, width: 28f, height: 28f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_searchClearBtn, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
+            var xTxt = MaterialLayout.CreateText(_searchClearBtn, "x", 14f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(xTxt, flexW: 1f, flexH: 1f);
+            MaterialLayout.MakeInteractive(_searchClearBtn, ClearSearch);
+            _searchClearBtn.gameObject.SetActive(false);
         }
 
         private void BuildMainSplit(RectTransform parent)
         {
             var main = MaterialLayout.CreateChild(parent, "MainSplit");
             MaterialLayout.SetLayout(main, flexW: 1f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddHLayout(main, spacing: 24f, padding: new RectOffset(36, 36, 4, 14), align: TextAnchor.UpperLeft, expandWidth: false, expandHeight: true);
+            MaterialLayout.AddHLayout(main, spacing: 30f, padding: new RectOffset(60, 60, 12, 12), align: TextAnchor.UpperLeft, expandWidth: false, expandHeight: true);
 
-            // 1. Left 8-Category Spine (322px — fits all 8 full names with zero truncation!)
+            // 1. Left 8-Category M3 Expressive Navigation Rail (352px)
             var rail = MaterialLayout.CreateChild(main, "CategoryRail");
-            MaterialLayout.SetLayout(rail, width: 322f, flexW: 0f, flexH: 1f);
-            MaterialLayout.AddVLayout(rail, spacing: 7f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
+            MaterialLayout.SetLayout(rail, width: 352f, flexW: 0f, flexH: 1f);
+            MaterialLayout.AddVLayout(rail, spacing: 8f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
 
             var cats = Settings10FtCatalog.Categories;
             for (int i = 0; i < cats.Count; i++)
             {
                 int idx = i;
                 var cat = cats[i];
-                var item = MaterialLayout.CreatePanel(rail, $"Cat_{cat.Id}", MaterialTokens.Hex("#11192B", 0.65f), radius: 12, raycastTarget: true);
-                MaterialLayout.SetLayout(item, flexW: 1f, flexH: 1f, minH: 56f);
-                var group = item.gameObject.AddComponent<CanvasGroup>();
-                var leftBar = MaterialLayout.AddLeftEdgeBar(item, 5f, MaterialTokens.Cyan, "SeatedBar", verticalInset: 6f);
-                leftBar.gameObject.SetActive(false);
+                var itemSdf = MaterialLayout.CreateSdfSurface(
+                    rail,
+                    $"Cat_{cat.Id}",
+                    Color.clear,
+                    radius: 24f,
+                    raycastTarget: true);
+                MaterialLayout.SetLayout(itemSdf, flexW: 1f, flexH: 1f, minH: 58f);
+                var group = itemSdf.gameObject.AddComponent<CanvasGroup>();
 
-                MaterialLayout.AddHLayout(item, spacing: 6f, padding: new RectOffset(16, 14, 0, 0), align: TextAnchor.MiddleLeft);
+                MaterialLayout.AddHLayout(itemSdf, spacing: 14f, padding: new RectOffset(20, 18, 0, 0), align: TextAnchor.MiddleLeft);
 
-                var lbl = MaterialLayout.CreateText(item, cat.Label, 17.5f, MaterialTokens.TextSecondary, FontWeight.Bold, uppercase: true, allowOverflow: false);
-                lbl.characterSpacing = 0.4f;
-                MaterialLayout.SetLayout(lbl, height: 24f, flexW: 1f, flexH: 0f);
+                string iconKey = i < CategoryIcons.Length ? CategoryIcons[i] : "settings";
+                var iconImg = MaterialLayout.CreateIcon(itemSdf.rectTransform, iconKey, 23f, MaterialTokens.OnSurfaceVariant);
 
-                var cnt = MaterialLayout.CreateText(item, cat.SubTabs.Count.ToString(), 12.5f, MaterialTokens.TextMuted, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-                MaterialLayout.SetLayout(cnt, width: 20f, height: 20f, flexW: 0f, flexH: 0f);
+                var lbl = MaterialLayout.CreateText(itemSdf.rectTransform, cat.Label, 17.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold, allowOverflow: false);
+                MaterialLayout.SetLayout(lbl, height: 26f, flexW: 1f, flexH: 0f);
 
-                MaterialLayout.MakeInteractive(item, () =>
+                var cnt = MaterialLayout.CreateText(itemSdf.rectTransform, cat.SubTabs.Count.ToString(), 13f, MaterialTokens.OnSurfaceMuted, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+                MaterialLayout.SetLayout(cnt, width: 22f, height: 22f, flexW: 0f, flexH: 0f);
+
+                MaterialLayout.MakeInteractive(itemSdf.rectTransform, () =>
                 {
                     if (_searchActive)
                     {
@@ -249,176 +295,245 @@ namespace YARG.UI.Material10Ft.Settings
                 _categoryViews.Add(new CategoryRailView
                 {
                     Index = idx,
-                    Root = item,
+                    Root = itemSdf.rectTransform,
                     Group = group,
-                    Bg = item.GetComponent<Image>(),
-                    LeftBar = leftBar,
+                    Bg = itemSdf,
+                    IconImg = iconImg,
                     LabelTxt = lbl,
                     CountTxt = cnt,
                 });
             }
 
-            // 2. Right Interactive Stage (#11192B rounded card)
-            var stage = MaterialLayout.CreatePanel(main, "RightStage", MaterialTokens.BgTonal, radius: 20);
+            // 2. Right Sculpted M3 Interactive Stage (36px radius, SurfaceContainerLow)
+            var stage = MaterialLayout.CreateSdfSurface(
+                main,
+                "RightStage",
+                MaterialTokens.SurfaceContainerLow,
+                radius: 36f,
+                shadowSoftness: 28f,
+                shadowOffsetY: -12f,
+                shadowAlpha: 0.44f).rectTransform;
             MaterialLayout.SetLayout(stage, flexW: 1f, flexH: 1f, minW: 0f);
-            MaterialLayout.AddVLayout(stage, spacing: 11f, padding: new RectOffset(22, 22, 16, 16), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(stage, spacing: 12f, padding: new RectOffset(30, 30, 22, 20), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
-            // 2a. Sub-Section Pivot Bar ([ORANGE] dot + pooled pills + depth badge)
+            // 2a. Pane Headline + Sub-Tab Connected Bar
+            var paneHead = MaterialLayout.CreateChild(stage, "PaneHeaderRow");
+            MaterialLayout.SetLayout(paneHead, height: 42f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(paneHead, spacing: 14f, align: TextAnchor.MiddleLeft);
+
+            _paneTitleTxt = MaterialLayout.CreateDisplayText(paneHead, "Calibration & General", 30f, MaterialTokens.OnSurface, FontWeight.Heavy, allowOverflow: true);
+            MaterialLayout.SetLayout(_paneTitleTxt, height: 38f, flexW: 0f, flexH: 0f);
+
+            _paneSubTxt = MaterialLayout.CreateText(paneHead, string.Empty, 14.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
+            MaterialLayout.SetLayout(_paneSubTxt, height: 22f, flexW: 1f, flexH: 0f);
+
+            _depthBadgeTxt = MaterialLayout.CreateText(paneHead, "Editing Settings · Red Fret Categories", 13f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_depthBadgeTxt, height: 20f, flexW: 0f, flexH: 0f);
+
+            // Sub-Tab Pill Bar
             _secBarRoot = MaterialLayout.CreateChild(stage, "SubSectionBar");
-            MaterialLayout.SetLayout(_secBarRoot, height: 34f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(_secBarRoot, spacing: 8f, align: TextAnchor.MiddleLeft);
+            MaterialLayout.SetLayout(_secBarRoot, height: 40f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(_secBarRoot, spacing: 10f, align: TextAnchor.MiddleLeft);
 
-            MaterialLayout.CreateFretDot(_secBarRoot, MaterialTokens.Amber, width: 16f, height: 10f);
+            MaterialLayout.CreateFretPromptBadge(_secBarRoot, FretPromptKind.Orange, size: 24f);
 
             _subTabsHost = MaterialLayout.CreateChild(_secBarRoot, "SubTabsHost");
             MaterialLayout.SetLayout(_subTabsHost, flexW: 1f, flexH: 1f);
             MaterialLayout.AddHLayout(_subTabsHost, spacing: 6f, align: TextAnchor.MiddleLeft);
 
-            // Pre-create 8 reusable sub-tab pills (zero Destroy on switch!)
             for (int i = 0; i < 8; i++)
             {
                 int slot = i;
-                var pill = MaterialLayout.CreatePanel(_subTabsHost, $"SubTabPill_{i}", MaterialTokens.BgChipIdle, radius: 16, raycastTarget: true);
-                MaterialLayout.SetLayout(pill, height: 32f, flexW: 0f, flexH: 0f);
-                MaterialLayout.AddHLayout(pill, padding: new RectOffset(11, 11, 0, 0), align: TextAnchor.MiddleCenter);
-                var pTxt = MaterialLayout.CreateText(pill, string.Empty, 13f, MaterialTokens.TextSecondary, FontWeight.SemiBold, TextAlignmentOptions.Center, allowOverflow: true);
-                MaterialLayout.SetLayout(pTxt, height: 20f, flexW: 0f, flexH: 0f);
-                MaterialLayout.MakeInteractive(pill, () => SelectSubTab(slot));
-                pill.gameObject.SetActive(false);
+                var pillSdf = MaterialLayout.CreateSdfPill(_subTabsHost, $"SubTabPill_{i}", MaterialTokens.SurfaceContainer, raycastTarget: true);
+                MaterialLayout.SetLayout(pillSdf, height: 36f, flexW: 0f, flexH: 0f);
+                MaterialLayout.AddHLayout(pillSdf, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleCenter);
+                var pTxt = MaterialLayout.CreateText(pillSdf.rectTransform, string.Empty, 14f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold, TextAlignmentOptions.Center, allowOverflow: true);
+                MaterialLayout.SetLayout(pTxt, height: 22f, flexW: 0f, flexH: 0f);
+                MaterialLayout.MakeInteractive(pillSdf.rectTransform, () => SelectSubTab(slot));
+                pillSdf.gameObject.SetActive(false);
 
                 _subTabPool.Add(new SubTabPillView
                 {
-                    Root = pill,
-                    Bg = pill.GetComponent<Image>(),
+                    Root = pillSdf.rectTransform,
+                    Bg = pillSdf,
                     LabelTxt = pTxt,
                 });
             }
 
-            _depthBadgeTxt = MaterialLayout.CreateText(_secBarRoot, "EDITING SETTINGS · [RED] CATEGORIES", 12f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_depthBadgeTxt, height: 20f, flexW: 0f, flexH: 0f);
+            // 2b. Visual 4-Step Live Guitar Signal Chain (V3-11C Sound & Real Guitar)
+            BuildSignalChainBanner(stage);
 
-            // 2b. Song Folders Action Toolbar (11B)
+            // 2c. Song Folders Action Toolbar (V3-11B)
             BuildSongFoldersToolbar(stage);
 
-            // 2c. Presets Toolbar Mount Point (11E)
+            // 2d. Presets Toolbar Mount Point (V3-11E)
             _presetsToolbarMount = MaterialLayout.CreateChild(stage, "PresetsToolbarMount");
             MaterialLayout.SetLayout(_presetsToolbarMount, flexW: 1f, flexH: 0f);
             MaterialLayout.AddVLayout(_presetsToolbarMount, expandWidth: true, expandHeight: false);
 
-            // 2d. Global Search Summary Bar
-            _searchSummaryBar = MaterialLayout.CreatePanel(stage, "SearchSummaryBar", MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.12f), radius: 11);
-            MaterialLayout.SetLayout(_searchSummaryBar, height: 40f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(_searchSummaryBar, spacing: 12f, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleLeft);
-            _searchSummaryTxt = MaterialLayout.CreateText(_searchSummaryBar, "GLOBAL SEARCH", 14f, MaterialTokens.TextBright, FontWeight.Bold, allowOverflow: true);
-            MaterialLayout.SetLayout(_searchSummaryTxt, height: 22f, flexW: 1f, flexH: 0f);
-            var exitSearchBtn = MaterialLayout.CreatePanel(_searchSummaryBar, "ExitSearchBtn", MaterialTokens.BgElevated, radius: 8, raycastTarget: true);
-            MaterialLayout.SetLayout(exitSearchBtn, height: 28f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(exitSearchBtn, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleCenter);
-            var esTxt = MaterialLayout.CreateText(exitSearchBtn, "CLEAR SEARCH", 12.5f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            // 2e. Global Search Summary Bar
+            _searchSummaryBar = MaterialLayout.CreateSdfSurface(stage, "SearchSummaryBar", MaterialTokens.PrimaryContainer, radius: 18f).rectTransform;
+            MaterialLayout.SetLayout(_searchSummaryBar, height: 46f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(_searchSummaryBar, spacing: 12f, padding: new RectOffset(18, 14, 0, 0), align: TextAnchor.MiddleLeft);
+            _searchSummaryTxt = MaterialLayout.CreateText(_searchSummaryBar, "Global Search", 15f, MaterialTokens.OnPrimaryContainer, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(_searchSummaryTxt, height: 24f, flexW: 1f, flexH: 0f);
+            var exitSearchBtn = MaterialLayout.CreateSdfPill(_searchSummaryBar, "ExitSearchBtn", MaterialTokens.SurfaceContainerHigh, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(exitSearchBtn, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(exitSearchBtn, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+            var esTxt = MaterialLayout.CreateText(exitSearchBtn, "Clear Search", 13f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(esTxt, height: 18f, flexW: 0f, flexH: 0f);
             MaterialLayout.MakeInteractive(exitSearchBtn, ClearSearch);
             _searchSummaryBar.gameObject.SetActive(false);
 
-            // 2e. Middle Split: Pooled Rows ScrollRect + Optional Right Preview Card
+            // 2f. Middle Split: Pooled Rows ScrollRect + Optional Right Preview Card
             var bodySplit = MaterialLayout.CreateChild(stage, "StageBodySplit");
             MaterialLayout.SetLayout(bodySplit, flexW: 1f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddHLayout(bodySplit, spacing: 16f, align: TextAnchor.UpperLeft, expandWidth: false, expandHeight: true);
+            MaterialLayout.AddHLayout(bodySplit, spacing: 20f, align: TextAnchor.UpperLeft, expandWidth: false, expandHeight: true);
 
             var rowsShell = MaterialLayout.CreateChild(bodySplit, "RowsShell");
             MaterialLayout.SetLayout(rowsShell, flexW: 1f, flexH: 1f, minW: 0f, minH: 0f);
-            MaterialLayout.AddHLayout(rowsShell, spacing: 6f, align: TextAnchor.UpperLeft, expandWidth: false, expandHeight: true);
+            MaterialLayout.AddHLayout(rowsShell, spacing: 8f, align: TextAnchor.UpperLeft, expandWidth: false, expandHeight: true);
 
-            _rowsScroll = MaterialLayout.CreateVerticalScrollView(rowsShell, "SettingsRowsScroll", spacing: 8f, padding: new RectOffset(2, 6, 2, 6));
+            _rowsScroll = MaterialLayout.CreateVerticalScrollView(rowsShell, "SettingsRowsScroll", spacing: 10f, padding: new RectOffset(2, 8, 2, 8));
             AttachVerticalScrollbar(rowsShell, _rowsScroll);
             _rowPool = new SettingsRowPool(_rowsScroll.content);
 
             _previewHost = new Settings10FtPreviewHost(bodySplit);
 
-            // 2f. Pinned Bottom Context Help & Reset Bar (48px)
-            var helpBar = MaterialLayout.CreatePanel(stage, "ContextHelpBar", MaterialTokens.Hex("#070B14", 0.86f), radius: 12);
-            MaterialLayout.SetLayout(helpBar, height: 46f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(helpBar, spacing: 14f, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleLeft);
+            // 2g. Pinned Bottom Context Help & Reset Bar
+            var helpBar = MaterialLayout.CreateSdfSurface(stage, "ContextHelpBar", MaterialTokens.SurfaceContainer, radius: 18f).rectTransform;
+            MaterialLayout.SetLayout(helpBar, height: 50f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(helpBar, spacing: 16f, padding: new RectOffset(20, 20, 0, 0), align: TextAnchor.MiddleLeft);
 
-            _helpTxt = MaterialLayout.CreateText(helpBar, string.Empty, 13.5f, MaterialTokens.TextSecondary, FontWeight.Regular, allowOverflow: false);
-            MaterialLayout.SetLayout(_helpTxt, width: 0f, height: 22f, flexW: 1f, flexH: 0f, minW: 0f);
+            _helpTxt = MaterialLayout.CreateText(helpBar, string.Empty, 14f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, allowOverflow: false);
+            MaterialLayout.SetLayout(_helpTxt, width: 0f, height: 24f, flexW: 1f, flexH: 0f, minW: 0f);
 
-            var resetChip = MaterialLayout.CreatePanel(helpBar, "HelpResetChip", Color.clear, radius: 8, raycastTarget: true);
-            MaterialLayout.SetLayout(resetChip, height: 28f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(resetChip, padding: new RectOffset(8, 4, 0, 0), align: TextAnchor.MiddleRight);
-            _helpDefTxt = MaterialLayout.CreateText(resetChip, "[YELLOW] RESET", 12.5f, MaterialTokens.Gold, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_helpDefTxt, height: 18f, flexW: 0f, flexH: 0f);
+            var resetChip = MaterialLayout.CreateSdfPill(helpBar, "HelpResetChip", Color.clear, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(resetChip, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(resetChip, padding: new RectOffset(10, 4, 0, 0), align: TextAnchor.MiddleRight);
+            _helpDefTxt = MaterialLayout.CreateText(resetChip, "Yellow Fret Reset", 13f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_helpDefTxt, height: 20f, flexW: 0f, flexH: 0f);
             MaterialLayout.MakeInteractive(resetChip, OnFretYellow);
+        }
+
+        private void BuildSignalChainBanner(Transform parent)
+        {
+            _signalChainBar = MaterialLayout.CreateSdfSurface(parent, "SignalChainBanner", MaterialTokens.SurfaceContainer, radius: 24f).rectTransform;
+            MaterialLayout.SetLayout(_signalChainBar, height: 92f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(_signalChainBar, spacing: 12f, padding: new RectOffset(18, 18, 12, 12), align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: true);
+
+            _sigNode1Val = MountSignalNode(_signalChainBar, "1. Guitar Input", "ASIO / Rocksmith USB", "Low-latency capture", highlightGold: false);
+            MountSignalArrow(_signalChainBar);
+            _sigNode2Val = MountSignalNode(_signalChainBar, "2. Live Amp Tone", "Crunch · 0 ms", "Direct studio amp modeling", highlightGold: true);
+            MountSignalArrow(_signalChainBar);
+            MountSignalNode(_signalChainBar, "3. Pitch Transpose", "12.7 ms Low-Latency", "Real-time key shift DSP", highlightGold: false);
+            MountSignalArrow(_signalChainBar);
+            MountSignalNode(_signalChainBar, "4. Living Room Mix", "Stereo 48 kHz", "Zero clipping limiter", highlightGold: false);
+
+            _signalChainBar.gameObject.SetActive(false);
+        }
+
+        private static TextMeshProUGUI MountSignalNode(RectTransform parent, string stepLbl, string defaultVal, string sub, bool highlightGold)
+        {
+            var node = MaterialLayout.CreateSdfSurface(
+                parent,
+                $"Sig_{stepLbl}",
+                highlightGold ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainerHigh,
+                radius: 18f).rectTransform;
+            MaterialLayout.SetLayout(node, width: 100f, flexW: 1f, flexH: 1f);
+            MaterialLayout.AddVLayout(node, spacing: 2f, padding: new RectOffset(14, 14, 10, 10), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+
+            var k = MaterialLayout.CreateText(node, stepLbl, 11.5f, highlightGold ? MaterialTokens.Primary : MaterialTokens.OnSurfaceVariant, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            MaterialLayout.SetLayout(k, height: 15f, flexW: 1f, flexH: 0f);
+
+            var v = MaterialLayout.CreateDisplayText(node, defaultVal, 17f, MaterialTokens.OnSurface, FontWeight.Heavy);
+            MaterialLayout.SetLayout(v, height: 22f, flexW: 1f, flexH: 0f);
+
+            var s = MaterialLayout.CreateText(node, sub, 12f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
+            MaterialLayout.SetLayout(s, height: 16f, flexW: 1f, flexH: 0f);
+
+            return v;
+        }
+
+        private static void MountSignalArrow(RectTransform parent)
+        {
+            var wrap = MaterialLayout.CreateChild(parent, "SigArrow");
+            MaterialLayout.SetLayout(wrap, width: 20f, height: 24f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(wrap, align: TextAnchor.MiddleCenter);
+            if (MaterialLayout.CreateIcon(wrap, "arrow_forward", 18f, MaterialTokens.Primary) == null)
+            {
+                var t = MaterialLayout.CreateDisplayText(wrap, MaterialTokens.ArrowRight(), 16f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+                MaterialLayout.SetLayout(t, flexW: 1f, flexH: 1f);
+            }
         }
 
         private void BuildSongFoldersToolbar(Transform parent)
         {
             _songFoldersBar = MaterialLayout.CreateChild(parent, "SongFoldersCrudBar");
-            MaterialLayout.SetLayout(_songFoldersBar, height: 44f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(_songFoldersBar, spacing: 10f, align: TextAnchor.MiddleLeft);
+            MaterialLayout.SetLayout(_songFoldersBar, height: 48f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(_songFoldersBar, spacing: 12f, align: TextAnchor.MiddleLeft);
 
-            var addBtn = MaterialLayout.CreatePanel(_songFoldersBar, "AddFolderBtn", MaterialTokens.Cyan, radius: 11, raycastTarget: true);
-            MaterialLayout.SetLayout(addBtn, height: 42f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(addBtn, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleCenter);
-            var addTxt = MaterialLayout.CreateText(addBtn, "+ ADD SONG FOLDER", 18f, MaterialTokens.CyanDarkText, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            var addBtn = MaterialLayout.CreateSdfPill(_songFoldersBar, "AddFolderBtn", MaterialTokens.Primary, shadowSoftness: 14f, shadowOffsetY: -4f, shadowAlpha: 0.25f, shadowIsGoldGlow: true, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(addBtn, height: 44f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(addBtn, padding: new RectOffset(22, 22, 0, 0), align: TextAnchor.MiddleCenter);
+            var addTxt = MaterialLayout.CreateDisplayText(addBtn, "+ Add Song Folder", 17f, MaterialTokens.OnPrimary, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(addTxt, height: 24f, flexW: 0f, flexH: 0f);
             MaterialLayout.MakeInteractive(addBtn, AddSongFolderInteractive);
 
-            var rescanBtn = MaterialLayout.CreatePanel(_songFoldersBar, "RescanAllBtn", MaterialTokens.BgElevated, radius: 11, raycastTarget: true);
-            MaterialLayout.SetLayout(rescanBtn, height: 42f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(rescanBtn, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleCenter);
-            _rescanAllLabel = MaterialLayout.CreateText(rescanBtn, "RESCAN ALL", 17f, MaterialTokens.Gold, FontWeight.Bold, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_rescanAllLabel, height: 24f, flexW: 0f, flexH: 0f);
+            var rescanBtn = MaterialLayout.CreateSdfPill(_songFoldersBar, "RescanAllBtn", MaterialTokens.SurfaceContainerHigh, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(rescanBtn, height: 44f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(rescanBtn, padding: new RectOffset(20, 20, 0, 0), align: TextAnchor.MiddleCenter);
+            _rescanAllLabel = MaterialLayout.CreateText(rescanBtn, "Rescan All", 15.5f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(_rescanAllLabel, height: 22f, flexW: 0f, flexH: 0f);
             MaterialLayout.MakeInteractive(rescanBtn, () => TriggerSongRefresh(quick: false));
 
-            var quickBtn = MaterialLayout.CreatePanel(_songFoldersBar, "QuickRefreshBtn", MaterialTokens.BgElevated, radius: 11, raycastTarget: true);
-            MaterialLayout.SetLayout(quickBtn, height: 42f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(quickBtn, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleCenter);
-            var qTxt = MaterialLayout.CreateText(quickBtn, "QUICK REFRESH", 17f, MaterialTokens.TextBright, FontWeight.Bold, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(qTxt, height: 24f, flexW: 0f, flexH: 0f);
+            var quickBtn = MaterialLayout.CreateSdfPill(_songFoldersBar, "QuickRefreshBtn", MaterialTokens.SurfaceContainerHigh, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(quickBtn, height: 44f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(quickBtn, padding: new RectOffset(20, 20, 0, 0), align: TextAnchor.MiddleCenter);
+            var qTxt = MaterialLayout.CreateText(quickBtn, "Quick Refresh", 15.5f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(qTxt, height: 22f, flexW: 0f, flexH: 0f);
             MaterialLayout.MakeInteractive(quickBtn, () => TriggerSongRefresh(quick: true));
 
             MaterialLayout.CreateSpacer(_songFoldersBar, flexW: true);
 
-            _songScanStatsTxt = MaterialLayout.CreateText(_songFoldersBar, "0 TRACKS INDEXED", 12.5f, MaterialTokens.TextMuted, FontWeight.Bold, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_songScanStatsTxt, height: 20f, flexW: 0f, flexH: 0f);
+            _songScanStatsTxt = MaterialLayout.CreateText(_songFoldersBar, "0 Tracks Indexed", 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_songScanStatsTxt, height: 22f, flexW: 0f, flexH: 0f);
 
             _songFoldersBar.gameObject.SetActive(false);
         }
 
         private void BuildFooter(RectTransform parent)
         {
-            _footer = new FretFooterDock(height: 52f, padX: 36);
+            _footer = new FretFooterDock(height: 56f, padX: 60);
             _footer.Mount(parent);
         }
 
         private static void AttachVerticalScrollbar(RectTransform parent, ScrollRect scroll)
         {
-            var sbRt = MaterialLayout.CreatePanel(parent, "SettingsScrollbar", new Color(1f, 1f, 1f, 0.06f), radius: 5, raycastTarget: true);
+            var sbRt = MaterialLayout.CreateSdfPill(parent, "SettingsScrollbar", MaterialTokens.WithAlpha(MaterialTokens.OnSurface, 0.06f), raycastTarget: true).rectTransform;
             MaterialLayout.SetLayout(sbRt, width: 10f, flexW: 0f, flexH: 1f);
 
             var slideArea = MaterialLayout.CreateChild(sbRt, "SlidingArea");
             MaterialLayout.Stretch(slideArea, 1f, 4f, 1f, 4f);
 
-            var handle = MaterialLayout.CreatePanel(slideArea, "Handle", MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.50f), radius: 4, raycastTarget: true);
+            var handle = MaterialLayout.CreateSdfPill(slideArea, "Handle", MaterialTokens.WithAlpha(MaterialTokens.Primary, 0.55f), raycastTarget: true).rectTransform;
             MaterialLayout.Stretch(handle);
 
             var sb = sbRt.gameObject.AddComponent<Scrollbar>();
             sb.direction = Scrollbar.Direction.BottomToTop;
             sb.handleRect = handle;
-            sb.targetGraphic = handle.GetComponent<Image>();
+            sb.targetGraphic = handle.GetComponent<Graphic>();
             sb.transition = Selectable.Transition.None;
 
             scroll.verticalScrollbar = sb;
             scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHideAndExpandViewport;
-            scroll.verticalScrollbarSpacing = 4f;
+            scroll.verticalScrollbarSpacing = 6f;
         }
 
         protected override void OnScreenOpened()
         {
             Settings10FtCatalog.EnsureBuilt();
             SongContainer.LibraryRefreshed += HandleLibraryRefreshed;
-            // Audio/WASAPI devices & resolutions are already initialized at startup by SettingsManager.LoadSettings()
-            // and DropdownSetting<T>(), so opening Settings and switching tabs stays <15ms SPA-instant.
         }
 
         protected override void OnScreenClosed()
@@ -503,8 +618,8 @@ namespace YARG.UI.Material10Ft.Settings
                 _searchInput.SetTextWithoutNotify(_searchQuery);
             }
             _searchClearBtn.gameObject.SetActive(_searchActive);
-            _searchPillBorder.gameObject.SetActive(_searchActive);
-            _searchPillBg.color = _searchActive ? MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.14f) : MaterialTokens.BgTonal;
+            _searchPillBg.color = _searchActive ? MaterialTokens.SurfaceContainer : MaterialTokens.SurfaceContainerLow;
+            _searchPillBg.SetBorder(_searchActive ? 2f : 0f, _searchActive ? MaterialTokens.Primary : Color.clear);
 
             _focusDepth = 1;
             _focusedRowIndex = 0;
@@ -540,29 +655,43 @@ namespace YARG.UI.Material10Ft.Settings
             var cat = cats[_categoryIndex];
             var sub = cat.SubTabs[_subTabIndex];
 
-            // Note: OutputDevice, AsioBufferSize, OutputChannel*, RealGuitarInput, and Resolution dropdowns
-            // are already populated at startup by SettingsManager.LoadSettings() and DropdownSetting<T>()
-            // and refreshed on OutputMode/OutputDevice changes or RescanRealGuitarInputs. Calling Win32
-            // WASAPI/BASS enumeration synchronously here would stall the main thread (~115ms) on category switch.
-
-            // 1. Update Category Rail visuals (O(8), zero allocations)
-            _stageGlowImg.color = MaterialTokens.WithAlpha(cat.GlowAccent, 0.11f);
+            // 1. Update Left Category Rail (Warm Alabaster #F6F3EC 10-foot inverted active pill!)
+            _stageGlowImg.color = MaterialTokens.WithAlpha(MaterialTokens.Primary, 0.11f);
             for (int i = 0; i < _categoryViews.Count; i++)
             {
                 var v = _categoryViews[i];
                 bool seated = !_searchActive && i == _categoryIndex;
-                bool railFocused = seated && _focusDepth == 0;
-                v.LeftBar.gameObject.SetActive(seated);
-                v.Bg.color = railFocused
-                    ? MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.24f)
-                    : (seated ? MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.14f) : MaterialTokens.Hex("#11192B", 0.62f));
-                v.LabelTxt.color = seated ? MaterialTokens.TextBright : MaterialTokens.TextSecondary;
-                v.LabelTxt.fontWeight = seated ? FontWeight.Heavy : FontWeight.Bold;
-                v.CountTxt.color = seated ? MaterialTokens.Cyan : MaterialTokens.TextMuted;
-                v.Group.alpha = seated ? 1f : (_focusDepth == 1 ? 0.60f : 0.78f);
+                if (seated)
+                {
+                    v.Bg.color = MaterialTokens.FocusSurface;
+                    v.Bg.SetElevationShadow(22f, -8f, 0.48f);
+                    v.Bg.SetBorder(_focusDepth == 0 ? 2.5f : 0f, _focusDepth == 0 ? MaterialTokens.Primary : Color.clear);
+                    v.LabelTxt.color = MaterialTokens.OnFocusSurface;
+                    v.LabelTxt.fontWeight = FontWeight.Heavy;
+                    v.CountTxt.color = MaterialTokens.OnFocusSubtext;
+                    if (v.IconImg != null) v.IconImg.color = MaterialTokens.OnPrimary;
+                    v.Group.alpha = 1f;
+                }
+                else
+                {
+                    v.Bg.color = Color.clear;
+                    v.Bg.ClearShadow();
+                    v.Bg.SetBorder(0f, Color.clear);
+                    v.LabelTxt.color = MaterialTokens.OnSurfaceVariant;
+                    v.LabelTxt.fontWeight = FontWeight.SemiBold;
+                    v.CountTxt.color = MaterialTokens.OnSurfaceMuted;
+                    if (v.IconImg != null) v.IconImg.color = MaterialTokens.OnSurfaceVariant;
+                    v.Group.alpha = _focusDepth == 0 ? 0.92f : 0.78f;
+                }
             }
 
-            // 2. Update Sub-Tab Pills (pooled, zero Destroy; hide entire bar during Global Search!)
+            // Pane Headline
+            _paneTitleTxt.text = _searchActive ? "Global Settings Search" : cat.Label;
+            _paneSubTxt.text = _searchActive
+                ? $"Searching across all {Settings10FtCatalog.AllEntries.Count} controls"
+                : $"Section: {sub.Label}";
+
+            // 2. Update Sub-Tab Pills
             if (_secBarRoot.gameObject.activeSelf != !_searchActive)
             {
                 _secBarRoot.gameObject.SetActive(!_searchActive);
@@ -574,9 +703,10 @@ namespace YARG.UI.Material10Ft.Settings
                     var st = cat.SubTabs[i];
                     bool active = i == _subTabIndex;
                     _subTabPool[i].Root.gameObject.SetActive(true);
-                    _subTabPool[i].Bg.color = active ? MaterialTokens.Cyan : MaterialTokens.BgChipIdle;
+                    _subTabPool[i].Bg.color = active ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainer;
+                    _subTabPool[i].Bg.SetBorder(active ? 1.5f : 0f, active ? MaterialTokens.PrimarySubtleRing : Color.clear);
                     _subTabPool[i].LabelTxt.text = st.Label;
-                    _subTabPool[i].LabelTxt.color = active ? MaterialTokens.CyanDarkText : MaterialTokens.TextSecondary;
+                    _subTabPool[i].LabelTxt.color = active ? MaterialTokens.OnPrimaryContainer : MaterialTokens.OnSurfaceVariant;
                     _subTabPool[i].LabelTxt.fontWeight = active ? FontWeight.Heavy : FontWeight.SemiBold;
                 }
                 else
@@ -585,14 +715,24 @@ namespace YARG.UI.Material10Ft.Settings
                 }
             }
 
-            bool showDepthBadge = !_searchActive && cat.SubTabs.Count <= 5;
-            if (_depthBadgeTxt.gameObject.activeSelf != showDepthBadge)
+            _depthBadgeTxt.gameObject.SetActive(!_searchActive);
+            if (!_searchActive)
             {
-                _depthBadgeTxt.gameObject.SetActive(showDepthBadge);
+                _depthBadgeTxt.text = _focusDepth == 1 ? "Editing Rows · Red Fret Categories" : "Category Rail · Green Fret Edit";
             }
-            if (showDepthBadge)
+
+            // Show 4-Step Live Guitar Signal Chain Banner on Sound -> Output & ASIO / Input & Mic (V3-11C)
+            bool showSignalChain = !_searchActive &&
+                cat.Index == Settings10FtCatalog.CAT_SOUND &&
+                (_subTabIndex == 0 || _subTabIndex == 2);
+            if (_signalChainBar.gameObject.activeSelf != showSignalChain)
             {
-                _depthBadgeTxt.text = _focusDepth == 1 ? "EDITING SETTINGS · [RED] CATEGORIES" : "CATEGORIES · [GREEN] EDIT";
+                _signalChainBar.gameObject.SetActive(showSignalChain);
+            }
+            if (showSignalChain && SettingsManager.Settings != null)
+            {
+                _sigNode1Val.text = $"{SettingsManager.Settings.OutputMode.Value} / USB";
+                _sigNode2Val.text = $"{SettingsManager.Settings.RealGuitarMonitorTone.Value} · 0 ms";
             }
 
             // 3. Populate pooled setting rows (ZERO Instantiate/Destroy!)
@@ -665,7 +805,7 @@ namespace YARG.UI.Material10Ft.Settings
         private void PopulateSearchResults()
         {
             Settings10FtCatalog.Search(_searchQuery, _searchResults, maxResults: 50);
-            _searchSummaryTxt.text = $"GLOBAL SEARCH: \"{_searchQuery}\"  ·  {_searchResults.Count} MATCH{(_searchResults.Count == 1 ? "" : "ES")}";
+            _searchSummaryTxt.text = $"Global Search: \"{_searchQuery}\"  ·  {_searchResults.Count} {(_searchResults.Count == 1 ? "Match" : "Matches")}";
 
             if (_searchResults.Count == 0)
             {
@@ -674,9 +814,9 @@ namespace YARG.UI.Material10Ft.Settings
                     "Search:Empty",
                     "No Matching Settings Found",
                     "Try keywords like calibration, guitar, volume, resolution, dmx, font, or export.",
-                    "Global Search scans all 170+ settings and actions across all 11 categories.",
-                    "0 MATCHES",
-                    MaterialTokens.TextMuted,
+                    "Global Search scans all 200+ settings and actions across all categories.",
+                    "0 Matches",
+                    MaterialTokens.OnSurfaceMuted,
                     OnRowFocused);
                 _activeRows.Add(empty);
                 return;
@@ -689,8 +829,8 @@ namespace YARG.UI.Material10Ft.Settings
         {
             var folders = SettingsManager.Settings.SongFolders;
             int totalTracks = SongContainer.Count;
-            _rescanAllLabel.text = $"RESCAN ALL ({totalTracks:N0})";
-            _songScanStatsTxt.text = $"{folders.Count} FOLDER{(folders.Count == 1 ? "" : "S")} · {totalTracks:N0} TRACKS INDEXED";
+            _rescanAllLabel.text = $"Rescan All ({totalTracks:N0})";
+            _songScanStatsTxt.text = $"{folders.Count} {(folders.Count == 1 ? "Folder" : "Folders")} · {totalTracks:N0} Tracks Indexed";
 
             if (folders.Count == 0)
             {
@@ -700,10 +840,10 @@ namespace YARG.UI.Material10Ft.Settings
                     "No Song Folders Configured Yet",
                     "Add a directory containing your Rock Band, Guitar Hero, or AI-charted songs.",
                     "Click + Add Song Folder to browse for a song directory.",
-                    "CLICK + ADD SONG FOLDER",
+                    "Click + Add Song Folder",
                     new[]
                     {
-                        new SettingsActionChipSpec("AddFolder", "+ Add Song Folder", MaterialTokens.Cyan, MaterialTokens.CyanDarkText, AddSongFolderInteractive, SettingsButtonSafety.OpensFileBrowser),
+                        new SettingsActionChipSpec("AddFolder", "+ Add Song Folder", MaterialTokens.Primary, MaterialTokens.OnPrimary, AddSongFolderInteractive, SettingsButtonSafety.OpensFileBrowser),
                     },
                     OnRowFocused,
                     OnRowValueMutated);
@@ -711,6 +851,7 @@ namespace YARG.UI.Material10Ft.Settings
             }
             else
             {
+                EnsureFolderTrackCountsCached(folders);
                 for (int i = 0; i < folders.Count; i++)
                 {
                     int idx = i;
@@ -720,11 +861,11 @@ namespace YARG.UI.Material10Ft.Settings
                         : Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
                     if (string.IsNullOrWhiteSpace(folderName)) folderName = path;
 
-                    int count = string.IsNullOrWhiteSpace(path)
-                        ? 0
-                        : SongContainer.UnfilteredSongs.Count(s => s.SortBasedLocation != null && s.SortBasedLocation.StartsWith(path, StringComparison.OrdinalIgnoreCase));
+                    int count = (!string.IsNullOrWhiteSpace(path) && _cachedFolderTrackCounts.TryGetValue(path, out int cachedCount))
+                        ? cachedCount
+                        : 0;
 
-                    string title = $"{folderName}   <size=80%><color=#4ADE80>{count:N0} TRACKS</color></size>";
+                    string title = $"{folderName}   <size=80%><color=#7FD6A0>{count:N0} Tracks</color></size>";
                     string sub = string.IsNullOrWhiteSpace(path) ? "No folder chosen yet" : path;
 
                     var row = _rowPool.RentAction();
@@ -733,12 +874,12 @@ namespace YARG.UI.Material10Ft.Settings
                         title,
                         sub,
                         $"Song directory: {sub}. Browse to change path, refresh songs, or remove.",
-                        "[YELLOW] RESCAN ALL SONGS",
+                        "Yellow Fret Rescans All Songs",
                         new[]
                         {
-                            new SettingsActionChipSpec("Browse", "Browse Path", MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.18f), MaterialTokens.Cyan, () => BrowseSongFolderAt(idx), SettingsButtonSafety.OpensFileBrowser),
-                            new SettingsActionChipSpec("Refresh", "Refresh", MaterialTokens.BgElevated, MaterialTokens.TextLight, () => TriggerSongRefresh(quick: false), SettingsButtonSafety.SafeImmediate),
-                            new SettingsActionChipSpec("Remove", "Remove", MaterialTokens.WithAlpha(MaterialTokens.Crimson, 0.18f), MaterialTokens.CrimsonSoft, () => RemoveSongFolderAt(idx), SettingsButtonSafety.MutatesSettings),
+                            new SettingsActionChipSpec("Browse", "Browse Path", MaterialTokens.PrimaryContainer, MaterialTokens.OnPrimaryContainer, () => BrowseSongFolderAt(idx), SettingsButtonSafety.OpensFileBrowser),
+                            new SettingsActionChipSpec("Refresh", "Refresh", MaterialTokens.SurfaceContainerHigh, MaterialTokens.OnSurface, () => TriggerSongRefresh(quick: false), SettingsButtonSafety.SafeImmediate),
+                            new SettingsActionChipSpec("Remove", "Remove", MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.18f), MaterialTokens.ErrorWarmCrimson, () => RemoveSongFolderAt(idx), SettingsButtonSafety.MutatesSettings),
                         },
                         OnRowFocused,
                         OnRowValueMutated);
@@ -746,12 +887,11 @@ namespace YARG.UI.Material10Ft.Settings
                 }
             }
 
-            // Stitch 11B Quick Library & Scanning Controls right below folders
             var hideStock = _rowPool.RentToggle();
             hideStock.Bind(
                 "FretShift:HideYargStockSongsQuick",
                 "Hide Upstream YARG Stock Songs",
-                "Keeps Quickplay & Classic Band Tours 100% classic/custom tracks",
+                "Keeps Quickplay & Classic Band Tours focused strictly on your library",
                 "Hides built-in YARG stock charts so Quickplay and Classic Band Tours show only your library.",
                 () => FiltersMenu.HideYargStockSongs,
                 v => FiltersMenu.HideYargStockSongs = v,
@@ -772,6 +912,47 @@ namespace YARG.UI.Material10Ft.Settings
             }
         }
 
+        private void EnsureFolderTrackCountsCached(IReadOnlyList<string> folders)
+        {
+            int rev = SongContainer.LibraryRevision;
+            string key = string.Join("|", folders);
+            if (_cachedFolderCountsRevision == rev && string.Equals(_cachedFolderPathsKey, key, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _cachedFolderCountsRevision = rev;
+            _cachedFolderPathsKey = key;
+            _cachedFolderTrackCounts.Clear();
+
+            var validFolders = new List<string>(folders.Count);
+            for (int i = 0; i < folders.Count; i++)
+            {
+                string f = folders[i];
+                if (!string.IsNullOrWhiteSpace(f))
+                {
+                    _cachedFolderTrackCounts[f] = 0;
+                    validFolders.Add(f);
+                }
+            }
+
+            if (validFolders.Count == 0) return;
+
+            foreach (var song in SongContainer.UnfilteredSongs)
+            {
+                string? loc = song.SortBasedLocation;
+                if (string.IsNullOrEmpty(loc)) continue;
+                for (int f = 0; f < validFolders.Count; f++)
+                {
+                    string folder = validFolders[f];
+                    if (loc.StartsWith(folder, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _cachedFolderTrackCounts[folder]++;
+                    }
+                }
+            }
+        }
+
         private void PopulateIgnoredDevicesSection()
         {
             var all = IgnoredDevices.All;
@@ -783,8 +964,8 @@ namespace YARG.UI.Material10Ft.Settings
                     "No Ignored Input Devices",
                     "Controllers or peripherals you ignore from Profiles & Bindings appear here so you can restore them anytime.",
                     "There are currently no ignored controllers or HID peripherals.",
-                    "ALL DEVICES ACTIVE",
-                    MaterialTokens.EmeraldBright,
+                    "All Devices Active",
+                    MaterialTokens.StageSage,
                     OnRowFocused);
                 _activeRows.Add(empty);
                 return;
@@ -797,8 +978,8 @@ namespace YARG.UI.Material10Ft.Settings
                 row.Bind(
                     $"IgnoredDevice:{dev.Hash}",
                     dev.Name,
-                    $"Layout: {dev.Layout} · Toggle OFF to stop ignoring this device",
-                    $"Ignored device '{dev.Name}' ({dev.Layout}). Set to ACTIVE to re-enable it.",
+                    $"Layout: {dev.Layout} · Toggle Off to stop ignoring this device",
+                    $"Ignored device '{dev.Name}' ({dev.Layout}). Set to Active to re-enable it.",
                     () => IgnoredDevices.All.Any(d => d.Hash == dev.Hash),
                     ignored =>
                     {
@@ -809,8 +990,8 @@ namespace YARG.UI.Material10Ft.Settings
                     setting: null,
                     OnRowFocused,
                     OnRowValueMutated,
-                    onLabel: "IGNORED",
-                    offLabel: "ACTIVE");
+                    onLabel: "Ignored",
+                    offLabel: "Active");
                 _activeRows.Add(row);
             }
         }
@@ -826,8 +1007,8 @@ namespace YARG.UI.Material10Ft.Settings
                     "No Recent Notifications",
                     "System alerts, song scan summaries, and device connection notices appear here.",
                     "Toast history is currently empty.",
-                    "EMPTY",
-                    MaterialTokens.TextMuted,
+                    "Empty",
+                    MaterialTokens.OnSurfaceMuted,
                     OnRowFocused);
                 _activeRows.Add(empty);
                 return;
@@ -840,10 +1021,10 @@ namespace YARG.UI.Material10Ft.Settings
                 try { text = toast.Text?.Invoke() ?? string.Empty; } catch { }
                 Color badgeCol = toast.Type switch
                 {
-                    ToastManager.ToastType.Success => MaterialTokens.EmeraldBright,
-                    ToastManager.ToastType.Warning => MaterialTokens.Gold,
-                    ToastManager.ToastType.Error => MaterialTokens.CrimsonSoft,
-                    _ => MaterialTokens.Cyan,
+                    ToastManager.ToastType.Success => MaterialTokens.StageSage,
+                    ToastManager.ToastType.Warning => MaterialTokens.Primary,
+                    ToastManager.ToastType.Error => MaterialTokens.ErrorWarmCrimson,
+                    _ => MaterialTokens.OnPrimaryContainer,
                 };
 
                 var row = _rowPool.RentChip();
@@ -852,7 +1033,7 @@ namespace YARG.UI.Material10Ft.Settings
                     string.IsNullOrWhiteSpace(text) ? toast.Type.ToString() : text,
                     $"Notification #{i + 1} · Category: {toast.Type}",
                     text,
-                    toast.Type.ToString().ToUpperInvariant(),
+                    toast.Type.ToString(),
                     badgeCol,
                     OnRowFocused);
                 _activeRows.Add(row);
@@ -876,7 +1057,7 @@ namespace YARG.UI.Material10Ft.Settings
         private void BindCatalogEntry(SettingsCatalogEntry e, bool showCategoryBreadcrumb)
         {
             string sub = showCategoryBreadcrumb
-                ? $"{e.CategoryLabel} › {e.SubTabLabel}  ·  {e.Description}"
+                ? $"{e.CategoryLabel} > {e.SubTabLabel}  ·  {e.Description}"
                 : e.Description;
 
             if (e.Kind == SettingsEntryKind.VocalMicQuickBind)
@@ -908,8 +1089,8 @@ namespace YARG.UI.Material10Ft.Settings
                     new SettingsActionChipSpec(
                         "PickVocalMic",
                         "Pick Vocal Mic...",
-                        MaterialTokens.Cyan,
-                        MaterialTokens.CyanDarkText,
+                        MaterialTokens.Primary,
+                        MaterialTokens.OnPrimary,
                         OpenQuickVocalMicPopover,
                         SettingsButtonSafety.SafeImmediate),
                 };
@@ -919,8 +1100,8 @@ namespace YARG.UI.Material10Ft.Settings
                     e.Key,
                     e.DisplayName,
                     boundSummary,
-                    "Click Pick Vocal Mic to bind any connected microphone directly to your Vocals profile without tap-only hunting.",
-                    "CLICK OR PRESS [GREEN] TO PICK MIC",
+                    "Click Pick Vocal Mic to bind any connected microphone directly to your Vocals profile.",
+                    "Click or press Green Fret to pick mic",
                     chips,
                     OnRowFocused,
                     OnRowValueMutated);
@@ -935,7 +1116,7 @@ namespace YARG.UI.Material10Ft.Settings
                     ? AccountContainer.GetVocalRange(account.Id)
                     : (VocalAutoFitCalculator.DEFAULT_MIN_MIDI, VocalAutoFitCalculator.DEFAULT_MAX_MIDI);
 
-                string presetLabel = VocalAutoFitCalculator.FormatPresetOrCustom(minMidi, maxMidi);
+                string presetLabel = VocalAutoFitCalculator.FormatPresetOrCustom(minMidi, maxMidi).Replace("–", " to ");
                 string minNote = VocalAutoFitCalculator.FormatMidiNote(minMidi);
                 string maxNote = VocalAutoFitCalculator.FormatMidiNote(maxMidi);
                 string rangeSummary = account != null
@@ -946,30 +1127,30 @@ namespace YARG.UI.Material10Ft.Settings
                 {
                     new SettingsActionChipSpec(
                         "PickVocalPreset",
-                        "Preset ▾",
-                        MaterialTokens.Cyan,
-                        MaterialTokens.CyanDarkText,
+                        "Preset",
+                        MaterialTokens.Primary,
+                        MaterialTokens.OnPrimary,
                         OpenVocalPresetPopover,
                         SettingsButtonSafety.OpensPopover),
                     new SettingsActionChipSpec(
                         "PickVocalLow",
-                        $"Low: {minNote} ▾",
-                        MaterialTokens.BgElevated,
-                        MaterialTokens.TextBright,
+                        $"Low: {minNote}",
+                        MaterialTokens.SurfaceContainerHigh,
+                        MaterialTokens.OnSurface,
                         () => OpenVocalMidiNotePopover(isMin: true),
                         SettingsButtonSafety.OpensPopover),
                     new SettingsActionChipSpec(
                         "PickVocalHigh",
-                        $"High: {maxNote} ▾",
-                        MaterialTokens.BgElevated,
-                        MaterialTokens.TextBright,
+                        $"High: {maxNote}",
+                        MaterialTokens.SurfaceContainerHigh,
+                        MaterialTokens.OnSurface,
                         () => OpenVocalMidiNotePopover(isMin: false),
                         SettingsButtonSafety.OpensPopover),
                     new SettingsActionChipSpec(
                         "ResetVocalRange",
-                        "Reset C3–D4",
-                        MaterialTokens.BgElevated,
-                        MaterialTokens.Gold,
+                        "Reset C3 to D4",
+                        MaterialTokens.SurfaceContainerHigh,
+                        MaterialTokens.Primary,
                         ResetVocalRangeToDefault,
                         SettingsButtonSafety.SafeImmediate),
                 };
@@ -979,8 +1160,8 @@ namespace YARG.UI.Material10Ft.Settings
                     e.Key,
                     e.DisplayName,
                     rangeSummary,
-                    "Pick a named vocal range preset (Bass to Soprano) or tune exact Low/High MIDI notes for 1-Click Auto-Fit My Voice.",
-                    "DEFAULT: BARITENOR C3–D4",
+                    "Pick a named vocal range preset (Bass to Soprano) or tune exact Low/High MIDI notes for 1-Click Auto-Fit Voice.",
+                    "Default: Baritenor C3 to D4",
                     chips,
                     OnRowFocused,
                     OnRowValueMutated);
@@ -1013,14 +1194,14 @@ namespace YARG.UI.Material10Ft.Settings
                     e.DisplayName,
                     calSub,
                     e.Description,
-                    "LAUNCH INTERACTIVE CALIBRATOR",
+                    "Run Interactive Calibrator",
                     new[]
                     {
                         new SettingsActionChipSpec(
                             nameof(SettingsManager.Settings.OpenCalibrator),
-                            "LAUNCH CALIBRATOR →",
-                            MaterialTokens.Amber,
-                            MaterialTokens.Hex("#1A0B02"),
+                            "Run Interactive Calibrator",
+                            MaterialTokens.Primary,
+                            MaterialTokens.OnPrimary,
                             () => SettingsManager.InvokeButton(nameof(SettingsManager.Settings.OpenCalibrator)),
                             SettingsButtonSafety.LeavesScene),
                     },
@@ -1039,11 +1220,11 @@ namespace YARG.UI.Material10Ft.Settings
                     string btnName = e.ButtonNames[b];
                     var safety = Settings10FtCatalog.ClassifyButtonSafety(btnName);
                     Color bg = b == 0 && e.ButtonNames.Length > 1
-                        ? MaterialTokens.Cyan
-                        : (safety == SettingsButtonSafety.DestructiveConfirm ? MaterialTokens.WithAlpha(MaterialTokens.Crimson, 0.20f) : MaterialTokens.BgElevated);
+                        ? MaterialTokens.Primary
+                        : (safety == SettingsButtonSafety.DestructiveConfirm ? MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.20f) : MaterialTokens.SurfaceContainerHigh);
                     Color fg = b == 0 && e.ButtonNames.Length > 1
-                        ? MaterialTokens.CyanDarkText
-                        : (safety == SettingsButtonSafety.DestructiveConfirm ? MaterialTokens.CrimsonSoft : MaterialTokens.TextBright);
+                        ? MaterialTokens.OnPrimary
+                        : (safety == SettingsButtonSafety.DestructiveConfirm ? MaterialTokens.ErrorWarmCrimson : MaterialTokens.OnSurface);
 
                     string captured = btnName;
                     specs.Add(new SettingsActionChipSpec(
@@ -1056,12 +1237,11 @@ namespace YARG.UI.Material10Ft.Settings
                 }
 
                 var row = _rowPool.RentAction();
-                row.Bind(e.Key, e.DisplayName, sub, e.Description, "CLICK OR PRESS [GREEN] TO RUN", specs, OnRowFocused, OnRowValueMutated);
+                row.Bind(e.Key, e.DisplayName, sub, e.Description, "Click or press Green Fret to run", specs, OnRowFocused, OnRowValueMutated);
                 _activeRows.Add(row);
                 return;
             }
 
-            // Standard ISettingType dispatch
             var s = e.Setting;
             if (s == null) return;
 
@@ -1078,8 +1258,8 @@ namespace YARG.UI.Material10Ft.Settings
                     defBool,
                     toggle,
                     OnRowFocused, OnRowValueMutated,
-                    onLabel: s is EffectsModeSetting ? "QUALITY" : "ON",
-                    offLabel: s is EffectsModeSetting ? "PERF" : "OFF");
+                    onLabel: s is EffectsModeSetting ? "Quality" : "On",
+                    offLabel: s is EffectsModeSetting ? "Perf" : "Off");
                 _activeRows.Add(row);
             }
             else if (s is IDropdownSetting dropdown)
@@ -1140,10 +1320,9 @@ namespace YARG.UI.Material10Ft.Settings
             {
                 int def = e.DefaultValueSnapshot is int di ? di : intSet.Value;
                 bool unbounded = intSet.Min <= -1000000 || intSet.Max >= 1000000;
-                double min = unbounded ? (intSet.Min < 0 ? -1000.0 : 0.0) : intSet.Min;
                 double max = unbounded ? (e.Key.Contains("Fps") ? 500.0 : 1000.0) : intSet.Max;
                 double step = e.Key.Contains("Fps") ? 10.0 : (e.Key.Contains("Calibration") || e.Key.Contains("Pulse") || e.Key.Contains("Buffer") ? 5.0 : 1.0);
-                Color? accent = e.Key == nameof(SettingsManager.Settings.VideoCalibration) ? MaterialTokens.EmeraldBright : (Color?) null;
+                Color? accent = e.Key == nameof(SettingsManager.Settings.VideoCalibration) ? MaterialTokens.StageSage : (Color?) null;
 
                 var row = _rowPool.RentSlider();
                 row.Bind(
@@ -1223,7 +1402,6 @@ namespace YARG.UI.Material10Ft.Settings
 
         private static YargProfile? ResolveTargetVocalProfile()
         {
-            // Prefer a currently seated human Vocals player, then any saved human Vocals profile
             var seated = PlayerContainer.Players.FirstOrDefault(p =>
                 !p.Profile.IsBot && (p.Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals));
             if (seated != null) return seated.Profile;
@@ -1259,8 +1437,8 @@ namespace YARG.UI.Material10Ft.Settings
 
             var (curMin, curMax) = AccountContainer.GetVocalRange(account.Id);
             var presets = VocalAutoFitCalculator.Presets;
-            var labels = presets.Select(p => p.DisplayLabel).ToList();
-            int currentIdx = 2; // Baritenor C3–D4 [Default]
+            var labels = presets.Select(p => p.DisplayLabel.Replace("–", " to ")).ToList();
+            int currentIdx = 2;
             for (int i = 0; i < presets.Count; i++)
             {
                 if (presets[i].MinMidi == curMin && presets[i].MaxMidi == curMax)
@@ -1270,13 +1448,13 @@ namespace YARG.UI.Material10Ft.Settings
                 }
             }
 
-            _popover.Open($"VOCAL RANGE PRESET -> {account.DisplayName.ToUpperInvariant()}", labels, currentIdx, idx =>
+            _popover.Open($"Vocal Range Preset -> {account.DisplayName}", labels, currentIdx, idx =>
             {
                 if (idx >= 0 && idx < presets.Count)
                 {
                     var picked = presets[idx];
                     AccountContainer.SetVocalRange(account.Id, picked.MinMidi, picked.MaxMidi);
-                    ToastManager.ToastSuccess($"Saved Vocal Range: {picked.DisplayLabel}");
+                    ToastManager.ToastSuccess($"Saved Vocal Range: {picked.DisplayLabel.Replace("–", " to ")}");
                     if (isActiveAndEnabled)
                     {
                         RebuildCurrentView(resetScroll: false);
@@ -1317,8 +1495,8 @@ namespace YARG.UI.Material10Ft.Settings
                 labels.Add($"{VocalAutoFitCalculator.FormatMidiNote(m)}  (MIDI {m})");
             }
 
-            string which = isMin ? "LOWEST NOTE" : "HIGHEST NOTE";
-            _popover.Open($"{which} -> {account.DisplayName.ToUpperInvariant()}", labels, selectedIdx, idx =>
+            string which = isMin ? "Lowest Note" : "Highest Note";
+            _popover.Open($"{which} -> {account.DisplayName}", labels, selectedIdx, idx =>
             {
                 if (idx >= 0 && idx < midiValues.Count)
                 {
@@ -1326,7 +1504,7 @@ namespace YARG.UI.Material10Ft.Settings
                     int newMin = isMin ? chosen : curMin;
                     int newMax = isMin ? curMax : chosen;
                     AccountContainer.SetVocalRange(account.Id, newMin, newMax);
-                    ToastManager.ToastSuccess($"Saved Vocal Range: {VocalAutoFitCalculator.FormatPresetOrCustom(newMin, newMax)}");
+                    ToastManager.ToastSuccess($"Saved Vocal Range: {VocalAutoFitCalculator.FormatPresetOrCustom(newMin, newMax).Replace("–", " to ")}");
                     if (isActiveAndEnabled)
                     {
                         RebuildCurrentView(resetScroll: false);
@@ -1347,7 +1525,7 @@ namespace YARG.UI.Material10Ft.Settings
                 account.Id,
                 VocalAutoFitCalculator.DEFAULT_MIN_MIDI,
                 VocalAutoFitCalculator.DEFAULT_MAX_MIDI);
-            ToastManager.ToastSuccess($"Reset Vocal Range: {VocalAutoFitCalculator.DefaultPreset.DisplayLabel}");
+            ToastManager.ToastSuccess($"Reset Vocal Range: {VocalAutoFitCalculator.DefaultPreset.DisplayLabel.Replace("–", " to ")}");
             if (isActiveAndEnabled)
             {
                 RebuildCurrentView(resetScroll: false);
@@ -1380,7 +1558,7 @@ namespace YARG.UI.Material10Ft.Settings
                     : m.DisplayName)
                 .ToList();
 
-            _popover.Open($"VOCAL MIC -> {vocalProfile.Name.ToUpperInvariant()}", labels, 0, idx =>
+            _popover.Open($"Vocal Mic -> {vocalProfile.Name}", labels, 0, idx =>
             {
                 if (idx >= 0 && idx < connected.Count)
                 {
@@ -1428,7 +1606,7 @@ namespace YARG.UI.Material10Ft.Settings
                 labels.Add(Settings10FtCatalog.FormatDropdownValue(widget.FieldName, dd, i, widget.IsPresetDropdown, widget.PresetTypeName));
             }
 
-            _popover.Open(widget.Title.ToUpperInvariant(), labels, dd.CurrentIndex, idx =>
+            _popover.Open(widget.Title, labels, dd.CurrentIndex, idx =>
             {
                 widget.SelectIndexFromPopover(idx);
             });
@@ -1447,8 +1625,6 @@ namespace YARG.UI.Material10Ft.Settings
 
         private void OnRowValueMutated(ISettingsRowWidget row)
         {
-            // Refresh sibling editability (e.g., MuteOnlyWhenAllPlayersMiss depends on MuteOnMiss)
-            // and live previews (TrackPreview / DMX Channel Map / Top Status Chip)
             for (int i = 0; i < _activeRows.Count; i++)
             {
                 if (!ReferenceEquals(_activeRows[i], row))
@@ -1460,12 +1636,18 @@ namespace YARG.UI.Material10Ft.Settings
             var cat = Settings10FtCatalog.Categories[_categoryIndex];
             var sub = cat.SubTabs[_subTabIndex];
             UpdateTopStatusChip(cat, sub);
+
+            if (_signalChainBar.gameObject.activeSelf && SettingsManager.Settings != null)
+            {
+                _sigNode1Val.text = $"{SettingsManager.Settings.OutputMode.Value} / USB";
+                _sigNode2Val.text = $"{SettingsManager.Settings.RealGuitarMonitorTone.Value} · 0 ms";
+            }
+
             _previewHost.RefreshActivePreview(
                 sub.IsPresetsSection ? _presetsCtrl.GetSelectedPreset() : null,
                 sub.IsPresetsSection ? _presetsCtrl.ActiveFamily.Name : null,
                 sub.IsPresetsSection ? _presetsCtrl.GetPreviewDetailsSummary() : null);
 
-            // Visibility-affecting settings (OutputMode toggles AsioBufferSize / OpenAsioControlPanel)
             if (row.BoundKey == nameof(SettingsManager.Settings.OutputMode))
             {
                 RebuildCurrentView(resetScroll: false);
@@ -1482,13 +1664,13 @@ namespace YARG.UI.Material10Ft.Settings
             if (_activeRows.Count > 0 && _focusedRowIndex >= 0 && _focusedRowIndex < _activeRows.Count)
             {
                 var r = _activeRows[_focusedRowIndex];
-                _helpTxt.text = $"<b><color=#FFFFFF>{r.Title}:</color></b> {r.Description}";
+                _helpTxt.text = $"<b><color=#F6F3EC>{r.Title}:</color></b> {r.Description}";
                 _helpDefTxt.text = r.DefaultHint;
             }
             else
             {
-                _helpTxt.text = "<b><color=#FFFFFF>Settings:</color></b> Select a category on the left or press [BLUE] to search all 170+ settings.";
-                _helpDefTxt.text = "AUTO-SAVED";
+                _helpTxt.text = "<b><color=#F6F3EC>Settings:</color></b> Select a category on the left or press Blue Fret to search all settings.";
+                _helpDefTxt.text = "Auto-Saved";
             }
         }
 
@@ -1499,7 +1681,7 @@ namespace YARG.UI.Material10Ft.Settings
 
             if (_searchActive)
             {
-                SetStatusChip($"GLOBAL SEARCH · {_searchResults.Count} MATCH{(_searchResults.Count == 1 ? "" : "ES")}", MaterialTokens.Cyan);
+                SetStatusChip($"Global Search · {_searchResults.Count} {(_searchResults.Count == 1 ? "Match" : "Matches")}", MaterialTokens.Primary);
                 return;
             }
 
@@ -1509,32 +1691,32 @@ namespace YARG.UI.Material10Ft.Settings
                 {
                     int a = s.AudioCalibration.Value;
                     int v = s.VideoCalibration.Value;
-                    SetStatusChip($"AUDIO {(a >= 0 ? "+" : "")}{a} MS · VIDEO {(v >= 0 ? "+" : "")}{v} MS · AUTO-SAVED", MaterialTokens.EmeraldBright);
+                    SetStatusChip($"Audio {(a >= 0 ? "+" : "")}{a} ms · Video {(v >= 0 ? "+" : "")}{v} ms · Auto-Saved", MaterialTokens.StageSage);
                     break;
                 }
                 case Settings10FtCatalog.CAT_SONGS:
-                    SetStatusChip($"{s.SongFolders.Count} SONG FOLDERS · {SongContainer.Count:N0} TRACKS INDEXED", MaterialTokens.Cyan);
+                    SetStatusChip($"{s.SongFolders.Count} Folders · {SongContainer.Count:N0} Tracks Indexed", MaterialTokens.Primary);
                     break;
                 case Settings10FtCatalog.CAT_SOUND:
-                    SetStatusChip($"OUTPUT: {s.OutputMode.Value.ToString().ToUpperInvariant()} · MASTER {Math.Round(s.MasterMusicVolume.Value * 100f):0}%", MaterialTokens.EmeraldBright);
+                    SetStatusChip($"Output: {s.OutputMode.Value} · Master {Math.Round(s.MasterMusicVolume.Value * 100f):0}%", MaterialTokens.StageSage);
                     break;
                 case Settings10FtCatalog.CAT_GRAPHICS:
                 {
-                    string res = s.Resolution.Value is Resolution r ? $"{r.width} × {r.height}" : $"{Screen.width} × {Screen.height}";
-                    SetStatusChip($"{res} · {(s.VSync.Value ? "VSYNC ON" : $"{s.FpsCap.Value} FPS")}", MaterialTokens.Cyan);
+                    string res = s.Resolution.Value is Resolution r ? $"{r.width}x{r.height}" : $"{Screen.width}x{Screen.height}";
+                    SetStatusChip($"{res} · {(s.VSync.Value ? "VSync On" : $"{s.FpsCap.Value} FPS")}", MaterialTokens.Primary);
                     break;
                 }
                 case Settings10FtCatalog.CAT_PRESETS:
-                    SetStatusChip("CUSTOMIZATION HOT-RELOAD ACTIVE", MaterialTokens.Gold);
+                    SetStatusChip("Customization Hot-Reload Active", MaterialTokens.Primary);
                     break;
                 case Settings10FtCatalog.CAT_LIGHTING:
-                    SetStatusChip($"STAGE KIT {(s.StageKitEnabled.Value ? "ON" : "OFF")} · DMX {(s.DMXEnabled.Value ? $"UNIV {s.DMXUniverseChannel.Value}" : "OFF")}", MaterialTokens.AmberSoft);
+                    SetStatusChip($"StageKit {(s.StageKitEnabled.Value ? "On" : "Off")} · DMX {(s.DMXEnabled.Value ? $"Univ {s.DMXUniverseChannel.Value}" : "Off")}", MaterialTokens.Primary);
                     break;
                 case Settings10FtCatalog.CAT_DEVICES:
-                    SetStatusChip($"{IgnoredDevices.All.Count} IGNORED DEVICE{(IgnoredDevices.All.Count == 1 ? "" : "S")} · POLLING {s.InputPollingFrequency.Value:0} HZ", MaterialTokens.SkySoft);
+                    SetStatusChip($"{IgnoredDevices.All.Count} Ignored · Polling {s.InputPollingFrequency.Value:0} Hz", MaterialTokens.StageSage);
                     break;
                 default:
-                    SetStatusChip("ALL 11 NATIVE TABS UNIFIED · AUTO-SAVED", MaterialTokens.EmeraldBright);
+                    SetStatusChip("All 11 Native Tabs Unified · Auto-Saved", MaterialTokens.StageSage);
                     break;
             }
         }
@@ -1543,7 +1725,7 @@ namespace YARG.UI.Material10Ft.Settings
         {
             _statusChipTxt.text = text;
             _statusChipTxt.color = accent;
-            _statusChipBg.color = MaterialTokens.WithAlpha(accent, 0.15f);
+            _statusChipBg.color = MaterialTokens.WithAlpha(accent, 0.14f);
         }
 
         private void UpdateFooter(SettingsCategoryDef cat, SettingsSubTabDef sub)
@@ -1553,25 +1735,22 @@ namespace YARG.UI.Material10Ft.Settings
                 : (sub.IsPresetsSection ? "Copy Preset" : "Reset Default");
             string redLabel = _searchActive
                 ? "Clear Search"
-                : (_focusDepth == 1 ? "Back to Categories" : "Close Settings");
+                : (_focusDepth == 1 ? "Categories" : "Close Settings");
 
             _footer.Bind(new FretFooterProps
             {
                 Hints = new[]
                 {
-                    new FretHintItem(MaterialTokens.Emerald, "Edit / Toggle", OnFretGreen),
-                    new FretHintItem(MaterialTokens.Crimson, redLabel, OnFretRed),
-                    new FretHintItem(MaterialTokens.Gold, yellowLabel, OnFretYellow),
-                    new FretHintItem(MaterialTokens.Blue, "Search Settings", OnFretBlue),
-                    new FretHintItem(MaterialTokens.Amber, "Next Sub-Tab", OnFretOrange),
+                    new FretHintItem(MaterialTokens.FretGreenFill, "Adjust / Toggle", OnFretGreen, FretPromptKind.Green),
+                    new FretHintItem(MaterialTokens.FretRedFill, redLabel, OnFretRed, FretPromptKind.Red),
+                    new FretHintItem(MaterialTokens.FretYellowFill, yellowLabel, OnFretYellow, FretPromptKind.Yellow),
+                    new FretHintItem(MaterialTokens.FretBlueFill, "Search Settings", OnFretBlue, FretPromptKind.Blue),
+                    new FretHintItem(MaterialTokens.FretOrangeFill, "Next Sub-Tab", OnFretOrange, FretPromptKind.Orange),
                 },
-                RightCaption = $"FRETSHIFT SETTINGS {cat.ScreenCode}",
+                RightCaption = $"FretShift Settings {cat.ScreenCode} · Native yarg_audio.dll + BASS Active",
             });
         }
 
-        // ----------------------------------------------------------------------------------------
-        // SONG FOLDERS CRUD HELPERS (11B — wired directly to Settings.SongFolders)
-        // ----------------------------------------------------------------------------------------
         private void AddSongFolderInteractive()
         {
             FileExplorerHelper.OpenChooseFolder(string.Empty, folder =>
@@ -1627,9 +1806,6 @@ namespace YARG.UI.Material10Ft.Settings
             SongContainer.RunRefreshWithLoadingUiAsync(quick: quick).Forget();
         }
 
-        // ----------------------------------------------------------------------------------------
-        // LOCKED 5-FRET + KEYBOARD + MOUSE WHEEL NAVIGATION (ZERO UNEXPECTED KICKS TO MAIN MENU!)
-        // ----------------------------------------------------------------------------------------
         protected override void OnFretGreen()
         {
             if (_popover.IsOpen) return;
@@ -1664,13 +1840,11 @@ namespace YARG.UI.Material10Ft.Settings
 
             if (_focusDepth == 1)
             {
-                // Step back 1 level to Categories (NEVER kick straight to Main Menu!)
                 _focusDepth = 0;
                 RebuildCurrentView(resetScroll: false);
                 return;
             }
 
-            // Depth 0 Red -> Save & Close Settings cleanly back to caller
             CloseSettingsMenu();
         }
 
@@ -1771,7 +1945,6 @@ namespace YARG.UI.Material10Ft.Settings
             if (_rowsScroll == null || _rowsScroll.viewport == null || _rowsScroll.content == null) return;
             if (_focusedRowIndex < 0 || _focusedRowIndex >= _activeRows.Count) return;
 
-            // Fast O(1) normalized scroll estimate without Canvas.ForceUpdateCanvases() stall!
             if (_activeRows.Count <= 6)
             {
                 _rowsScroll.verticalNormalizedPosition = 1f;

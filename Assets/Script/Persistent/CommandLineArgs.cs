@@ -54,7 +54,19 @@ namespace YARG
         public static string OnlineJoinInviteUri   { get; private set; }
 
 
+        private static bool _initialized;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSplashScreen)]
+        public static void EnsureInitialized()
+        {
+            if (_initialized)
+            {
+                return;
+            }
+            _initialized = true;
+            InitCommandLineArgs();
+        }
+
         private static void InitCommandLineArgs()
         {
             var args = Environment.GetCommandLineArgs();
