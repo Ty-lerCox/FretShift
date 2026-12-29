@@ -223,13 +223,23 @@ namespace YARG.Online
                 foreach (var ch in _remoteChannels.Values)
                 {
                     float targetGain = ch.ListenMode == LiveAudioListenMode.Off ? 1.0f : ch.LastComputedStemGain;
-                    if (Mathf.Abs(targetGain - ch.LastAppliedStemGain) < 0.015f) continue;
+
+                    // Honor live user settings (e.g. Live Singer Mute 0% in Pause HUD) as the baseline ceiling
+                    double liveBaseline = ch.TargetStem == SongStem.Vocals && SettingsManager.Settings != null
+                        ? SettingsManager.Settings.VocalsVolume.Value
+                        : (ch.HasCapturedBaseline ? ch.BaselineStemVolume : GlobalAudioHandler.GetVolumeSetting(ch.TargetStem));
 
                     if (!ch.HasCapturedBaseline)
                     {
-                        ch.BaselineStemVolume = GlobalAudioHandler.GetVolumeSetting(ch.TargetStem);
+                        ch.BaselineStemVolume = liveBaseline;
                         ch.HasCapturedBaseline = true;
                     }
+                    else if (ch.TargetStem == SongStem.Vocals)
+                    {
+                        ch.BaselineStemVolume = liveBaseline;
+                    }
+
+                    if (Mathf.Abs(targetGain - ch.LastAppliedStemGain) < 0.015f) continue;
 
                     ch.LastAppliedStemGain = targetGain;
                     GlobalAudioHandler.SetVolumeSetting(ch.TargetStem, ch.BaselineStemVolume * targetGain);

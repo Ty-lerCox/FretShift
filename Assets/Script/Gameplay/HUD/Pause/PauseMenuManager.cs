@@ -240,7 +240,12 @@ namespace YARG.Gameplay.HUD
                         transpose,
                         out _))
                     {
-                        GlobalVariables.Instance.LoadScene(SceneIndex.Gameplay);
+                        PopAllMenus();
+                        Time.timeScale = 1f;
+                        YARG.Tour.TourSessionManager.ExecutePreservingActiveGigRestart(() =>
+                        {
+                            GlobalVariables.Instance.LoadScene(SceneIndex.Gameplay);
+                        });
                     }
                 }
                 else

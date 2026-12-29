@@ -126,7 +126,8 @@ namespace YARG.Gameplay.Player
             GameManager.TogglePause();
         }
 
-        private bool CanDropOut => GameManager.ActivePlayerCount > 1 &&
+        private bool CanDropOut => GameManager.LocalActivePlayerCount > 1 &&
+            !YARG.Online.OnlineSessionManager.IsOnline &&
             !GameManager.IsReplay &&
             !GameManager.IsPractice &&
             !GameManager.PlayingAShow;

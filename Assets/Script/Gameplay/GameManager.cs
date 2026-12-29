@@ -90,6 +90,7 @@ namespace YARG.Gameplay
 
         public int TotalPlayers      => _players.Count;
         public int ActivePlayerCount => _players.Count(player => player.IsActive);
+        public int LocalActivePlayerCount => _players.Count(player => player.IsActive && !player.Player.IsRemote);
 
         public bool IsSongStarted { get; private set; } = false;
 

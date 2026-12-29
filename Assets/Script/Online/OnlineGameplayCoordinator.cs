@@ -896,7 +896,8 @@ namespace YARG.Online
                 if ((snap.Flags & TelemetryFlags.IsStarPowerActive) != 0) remoteActiveSp++;
                 if ((snap.Flags & TelemetryFlags.IsFailed) != 0) anyRemoteFailed = true;
 
-                bool remoteCanMuteStem = seatDesc.GameMode is not (GameMode.Vocals or GameMode.PartyVocals);
+                bool remoteLiveAudioActive = OnlineSessionManager.GetRemoteSeatListenMode(snap.SeatId) != LiveAudioListenMode.Off;
+                bool remoteCanMuteStem = !remoteLiveAudioActive && seatDesc.GameMode is not (GameMode.Vocals or GameMode.PartyVocals);
                 bool mutedNow = remoteCanMuteStem && (snap.Flags & TelemetryFlags.IsStemMuted) != 0;
                 if (_remoteStemMuted.TryGetValue(snap.SeatId, out bool mutedPrev) && mutedNow != mutedPrev)
                 {
