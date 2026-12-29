@@ -492,6 +492,9 @@ namespace YARG.Menu.MusicLibrary
                 : SongContainer.Songs;
 
             bool hideStock = FiltersMenu.ShouldHideYargStockSongs();
+            bool filterSharedOnline = _sharedOnlineOnly &&
+                YARG.Online.OnlineSessionManager.IsOnline &&
+                YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1;
             string[] searchTokens = QuickplayLibraryFilter.TokenizeQuery(_searchQuery);
 
             _allBaseCount = 0;
@@ -503,6 +506,11 @@ namespace YARG.Menu.MusicLibrary
             foreach (var s in baseSource)
             {
                 if (hideStock && TourSlotMatcher.IsYargStockSong(s.Source.Original))
+                {
+                    continue;
+                }
+
+                if (filterSharedOnline && !YARG.Online.OnlineSessionManager.IsSongOwnedByAllPeers(s.Hash))
                 {
                     continue;
                 }
@@ -532,11 +540,6 @@ namespace YARG.Menu.MusicLibrary
                 {
                     matched.Add(s);
                 }
-            }
-
-            if (_sharedOnlineOnly && YARG.Online.OnlineSessionManager.IsOnline && YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1)
-            {
-                source = source.Where(s => YARG.Online.OnlineSessionManager.IsSongOwnedByAllPeers(s.Hash));
             }
 
             IEnumerable<SongEntry> sorted = _sortMode switch

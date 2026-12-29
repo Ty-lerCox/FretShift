@@ -997,7 +997,7 @@ namespace YARG.Tour.UI
             Color badgeCol = equipped ? MaterialTokens.EmeraldBright : entry.ScopePillColor;
             _stageBadge.Bind(new BadgePillProps(badgeText, MaterialTokens.WithAlpha(badgeCol, 0.16f), badgeCol));
 
-            ResolveBandTourContext(band, out var activeTour, out _, out _, out _);
+            ResolveBandTourContext(ResolveEffectiveShopBand(band), shopper?.Id ?? Guid.Empty, out var activeTour, out _, out _, out _);
             _comboPillTxt.text = item.UnlockScope != ShopUnlockScope.Core
                 ? (activeTour != null
                     ? $"Active Tour: <color=#FACC15><b>{activeTour.Name}</b></color> {dot} Permanent once owned"
@@ -1663,7 +1663,7 @@ namespace YARG.Tour.UI
             var item = entry.LiveItem!;
             var effectiveBand = ResolveEffectiveShopBand(band);
             int bandEra = effectiveBand?.CurrentEra ?? 1;
-            ResolveBandTourContext(effectiveBand, shopper.Id, out _, out _, out string? activeTourTag, out var completedTourTags);
+            ResolveBandTourContext(effectiveBand, shopper.Id, out _, out var completedTourIds, out string? activeTourTag, out var completedTourTags);
 
             bool owned = AccountContainer.OwnsUnlock(shopper.Id, item.Category, item.Id);
             if (owned && ShopCosmeticApplier.IsVenueCategory(item.Category) && IsItemEquipped(shopper, item))
@@ -1678,7 +1678,7 @@ namespace YARG.Tour.UI
 
             if (!owned)
             {
-                if (!AccountContainer.PurchaseShopItem(shopper.Id, bandEra, item, out string err, out var newlyUnlocked, band, activeTourTag, completedTourTags, completedTourIds))
+                if (!AccountContainer.PurchaseShopItem(shopper.Id, bandEra, item, out string err, out var newlyUnlocked, effectiveBand, activeTourTag, completedTourTags, completedTourIds))
                 {
                     ToastManager.ToastWarning(err);
                     return;
