@@ -49,6 +49,12 @@ namespace YARG.Gameplay.Player
         private readonly RealGuitarInputs.Choice _choice;
         private readonly int _mainThreadId;
 
+        /// <summary>
+        /// Phase C opt-in audio tap delivering concert-key mono float blocks (samples, count, sampleRate)
+        /// during active gameplay. Null when live audio broadcast is OFF (zero overhead).
+        /// </summary>
+        public event Action<float[], int, int>? OnAudioBlockForBroadcast;
+
         // ASIO opened for input only, by this listener
         private volatile int _asioDevice = -1;
         private AsioProcedure? _asioProc;
@@ -678,13 +684,15 @@ namespace YARG.Gameplay.Player
                 if (_mono.Length < frames) _mono = new float[frames];
                 ExtractMono(frames);
 
-                // Monitor audio: during tuning always play unshifted clean guitar so tuning matches the strings;
-                // during gameplay, condition & tone-shape ONLY _monitorScratch (with low-latency ~12.7 ms WSOLA
-                // pitch shift when transposed) while _detector ALWAYS receives RAW untouched _mono!
+                // Monitor & Phase C broadcast audio: during tuning always play unshifted clean guitar so tuning matches
+                // the strings; during gameplay, condition & pitch-shift ONLY _monitorScratch (with low-latency ~12.7 ms
+                // WSOLA pitch shift when transposed) while _detector ALWAYS receives RAW untouched _mono!
                 bool isTuning = _tuning;
+                var broadcastTap = OnAudioBlockForBroadcast;
+                bool wantBroadcast = !isTuning && _active && broadcastTap != null;
                 bool wantMonitor = _hearGuitar || isTuning;
-                bool wantShift = !isTuning && _hearGuitar && _monitorPitchShiftSemitones != 0;
-                if (wantMonitor && frames > 0)
+                bool wantShift = !isTuning && (wantMonitor || wantBroadcast) && _monitorPitchShiftSemitones != 0;
+                if ((wantMonitor || wantBroadcast) && frames > 0)
                 {
                     if (_monitorScratch.Length < frames)
                     {
@@ -710,7 +718,14 @@ namespace YARG.Gameplay.Player
                         _wasShiftActive = false;
                     }
 
-                    if (monitorFrames > 0)
+                    // Phase C opt-in 5 ms broadcast tap receives conditioned, concert-key audio before local amp shaping
+                    // so OnlineLiveAudioBridge's own amp/cab toggle never double-amps the signal.
+                    if (wantBroadcast && monitorFrames > 0)
+                    {
+                        broadcastTap!.Invoke(_monitorScratch, monitorFrames, rate > 0 ? rate : _sampleRate);
+                    }
+
+                    if (wantMonitor && monitorFrames > 0)
                     {
                         _toneProcessor.ProcessAmpAndSafety(_monitorScratch.AsSpan(0, monitorFrames), _monitorTone, isTuning);
 
@@ -737,7 +752,6 @@ namespace YARG.Gameplay.Player
                 {
                     _wasShiftActive = false;
                 }
-
                 // Note detection runs on its own thread: done here, a slow chord analysis held up the cable's
                 // thread, so your guitar's sound arrived in bursts and parts were skipped (heard as dropouts)
                 if (_detector != null && (_active || _tuning))

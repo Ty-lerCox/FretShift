@@ -333,7 +333,8 @@ namespace YARG.Tour
             out List<AchievementDefinition> newlyUnlocked,
             BandRecord? band = null,
             string? activeTourTag = null,
-            HashSet<string>? completedTourTags = null)
+            HashSet<string>? completedTourTags = null,
+            IEnumerable<string>? extraCompletedTourIds = null)
         {
             error = string.Empty;
             newlyUnlocked = new List<AchievementDefinition>();
@@ -356,8 +357,32 @@ namespace YARG.Tour
                 var completedIds = band != null
                     ? db.GetBandCompletedTourIds(band.Id)
                     : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var personalTourId in db.GetAccountCompletedTourIds(accountId))
+                {
+                    completedIds.Add(personalTourId);
+                }
+                if (extraCompletedTourIds != null)
+                {
+                    foreach (var extraId in extraCompletedTourIds)
+                    {
+                        if (!string.IsNullOrWhiteSpace(extraId)) completedIds.Add(extraId.Trim());
+                    }
+                }
 
-                if (!ShopCatalog.IsItemUnlockedForBand(item, band, completedIds, activeTourTag, completedTourTags, out string tourLock))
+                var mergedCompletedTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (completedTourTags != null)
+                {
+                    foreach (var t in completedTourTags)
+                    {
+                        if (!string.IsNullOrWhiteSpace(t)) mergedCompletedTags.Add(t.Trim());
+                    }
+                }
+                foreach (var personalTag in db.GetAccountUnlockedShopTags(accountId))
+                {
+                    mergedCompletedTags.Add(personalTag);
+                }
+
+                if (!ShopCatalog.IsItemUnlockedForBand(item, band, completedIds, activeTourTag, mergedCompletedTags, out string tourLock))
                 {
                     error = tourLock;
                     return false;
@@ -509,7 +534,7 @@ namespace YARG.Tour
             };
         }
 
-        private static List<AchievementDefinition> EvaluateCumulativeAchievements(
+        public static List<AchievementDefinition> EvaluateCumulativeAchievements(
             AccountDatabase db,
             AchievementEngine achievements,
             Guid accountId)

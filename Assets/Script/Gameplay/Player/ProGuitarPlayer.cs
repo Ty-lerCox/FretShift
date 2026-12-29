@@ -102,7 +102,7 @@ namespace YARG.Gameplay.Player
         /// <summary>The strings, frets and hand window the notes are placed on.</summary>
         public ProGuitarNeck Neck { get; private set; }
 
-        public double VisualTime => GameManager.VisualTime;
+        public double VisualTime => EffectiveVisualTime;
 
         // Zoom on the Hand: Rocksmith's view. Close to the strings and looking down the highway, with the neck turned
         // a little so the high frets come toward you and the highway runs off to the right. Matched to a Rocksmith
@@ -169,7 +169,10 @@ namespace YARG.Gameplay.Player
             // Must happen before base.Initialize, which themes the pool's note prefab
             PrepareNotePrefab();
 
-            SetClunkVolume(MISS_CLUNK_VOLUME * MissVolumeSetting);
+            if (!player.IsRemote)
+            {
+                SetClunkVolume(MISS_CLUNK_VOLUME * MissVolumeSetting);
+            }
             _songMixer = mixer;
 
             base.Initialize(index, player, chart, trackView, mixer, currentHighScore);
@@ -205,8 +208,10 @@ namespace YARG.Gameplay.Player
         private int _latencyCount;
         private RealGuitarArrangement _arrangement;
         private RealGuitarTransposePlan _transposePlan;
+        private byte _appliedCapoDrop;
         private readonly List<ExpectedChord> _expected = new();
 
+        public byte ResolvedCapoDrop => _appliedCapoDrop;
         public RealGuitarArrangement ActiveArrangement => _arrangement;
         public RealGuitarTransposePlan ActiveTransposePlan => _transposePlan;
 
@@ -221,10 +226,17 @@ namespace YARG.Gameplay.Player
                 _ => null,
             };
 
+            if (player.IsRemote)
+            {
+                _appliedCapoDrop = player.RemoteCapoDrop;
+                return;
+            }
+
             bool keepStandard = SettingsManager.Settings?.RealGuitarKeepStandardTuning?.Value ?? true;
             bool smartCapo = SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? false;
             int songTranspose = GameManager != null ? GameManager.SongTransposeSemitones : 0;
             _transposePlan = RealGuitarTranspose.ComputeForArrangement(_arrangement, songTranspose, keepStandard, smartCapo);
+            _appliedCapoDrop = (byte) Math.Clamp(_transposePlan.CapoDrop, 0, 24);
 
             if (_transposePlan.CapoDrop > 0 && GameManager != null)
             {
@@ -244,6 +256,29 @@ namespace YARG.Gameplay.Player
         }
 
         /// <summary>
+        /// Applies an authoritative remote Smart Capo drop delivered in SongStartPacket before playback begins.
+        /// </summary>
+        public void ApplyRemoteCapoDrop(byte remoteCapoDrop)
+        {
+            if (!Player.IsRemote || remoteCapoDrop == _appliedCapoDrop || NoteTrack == null)
+            {
+                return;
+            }
+
+            int delta = remoteCapoDrop - _appliedCapoDrop;
+            if (delta > 0)
+            {
+                foreach (var chord in NoteTrack.Notes)
+                {
+                    chord.ApplyCapoDrop(delta);
+                }
+                _appliedCapoDrop = remoteCapoDrop;
+                Player.RemoteCapoDrop = remoteCapoDrop;
+                ResetVisuals();
+            }
+        }
+
+        /// <summary>
         /// Starts listening to the player's guitar if their profile has an audio input (a "microphone")
         /// assigned. Bots and replays don't listen.
         /// </summary>
@@ -253,7 +288,7 @@ namespace YARG.Gameplay.Player
 
         private void StartListening(SongChart chart)
         {
-            if (!LISTENING_ENABLED || Player.Profile.IsBot || Player.IsReplay)
+            if (!LISTENING_ENABLED || Player.Profile.IsBot || Player.IsReplay || Player.IsRemote)
             {
                 return;
             }
@@ -273,8 +308,8 @@ namespace YARG.Gameplay.Player
             }
         }
 
-        /// <summary>A person playing (not a bot or replay), whose guitar should be heard.</summary>
-        public bool WantsListening => LISTENING_ENABLED && !Player.Profile.IsBot && !Player.IsReplay;
+        /// <summary>A person playing (not a bot, replay, or remote visual highway), whose guitar should be heard.</summary>
+        public bool WantsListening => LISTENING_ENABLED && !Player.Profile.IsBot && !Player.IsReplay && !Player.IsRemote;
 
         /// <summary>The guitar listener, or null if this player isn't heard (bot, replay or no input).</summary>
         public RealGuitarListener Listener => _listener;
@@ -834,11 +869,12 @@ namespace YARG.Gameplay.Player
         {
             var track = chart.GetProGuitarTrack(Player.Profile.CurrentInstrument).Clone();
             var diff = track.GetDifficulty(Player.Profile.CurrentDifficulty);
-            if (_transposePlan.CapoDrop > 0)
+            int capoDrop = Player.IsRemote ? _appliedCapoDrop : _transposePlan.CapoDrop;
+            if (capoDrop > 0)
             {
                 foreach (var chord in diff.Notes)
                 {
-                    chord.ApplyCapoDrop(_transposePlan.CapoDrop);
+                    chord.ApplyCapoDrop(capoDrop);
                 }
             }
             return diff;
@@ -864,12 +900,12 @@ namespace YARG.Gameplay.Player
 
             if (EngineContainer != null)
             {
-                GameManager.EngineManager.Unregister(EngineContainer);
+                GameManager.GetEngineManagerFor(Player).Unregister(EngineContainer);
                 EngineContainer = null;
             }
 
             var engine = new YargProGuitarEngine(NoteTrack, SyncTrack, EngineParams, Player.Profile.IsBot);
-            EngineContainer = GameManager.EngineManager.Register(engine, NoteTrack, Chart, Player.RockMeterPreset);
+            EngineContainer = GameManager.GetEngineManagerFor(Player).Register(engine, NoteTrack, Chart, Player.RockMeterPreset);
 
             HitWindow = EngineParams.HitWindow;
 
@@ -1525,6 +1561,11 @@ namespace YARG.Gameplay.Player
 
         private void PlayMissClunk(int which)
         {
+            if (Player.IsRemote)
+            {
+                return;
+            }
+
             string path = "sound effects";
             if (EnsureClunkChannels())
             {
@@ -1581,7 +1622,10 @@ namespace YARG.Gameplay.Player
         protected override void FinishDestruction()
         {
             DisposeClunkChannels();
-            SetClunkVolume(StockClunkVolume);
+            if (Player == null || !Player.IsRemote)
+            {
+                SetClunkVolume(StockClunkVolume);
+            }
             _destroyed = true;
             _reopening?.ContinueWith(task =>
             {
@@ -1607,6 +1651,11 @@ namespace YARG.Gameplay.Player
 
         public override void SetStemMuteState(bool muted)
         {
+            if (Player.IsRemote)
+            {
+                return;
+            }
+
             // Real Guitar never mutes the band's audio on a miss: a song's guitar track often holds
             // every guitar part, so muting it silenced parts nobody was playing. Misses are heard as a clunk instead.
             muted = false;
@@ -1619,6 +1668,11 @@ namespace YARG.Gameplay.Player
 
         public override void SetStarPowerFX(bool active)
         {
+            if (Player.IsRemote)
+            {
+                return;
+            }
+
             GameManager.ChangeStemReverbState(_stem, active);
         }
 

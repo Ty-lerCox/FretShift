@@ -94,9 +94,9 @@ namespace YARG.Menu
             {
                 FocusStyle = SpineFocusStyle.SolidCyanPill,
                 Scrollable = false,
-                RowHeight = 96f,
-                FocusedRowHeight = 132f,
-                Spacing = 14f,
+                RowHeight = 86f,
+                FocusedRowHeight = 120f,
+                Spacing = 12f,
                 TitleFontSize = 32f,
                 FocusedTitleFontSize = 38f,
                 SubtitleFontSize = 15f,
@@ -214,6 +214,26 @@ namespace YARG.Menu
 
             // 1. Header
             var rightPills = new List<HeaderPillItem>();
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                string onlineTag = YARG.Online.OnlineSessionManager.IsHost
+                    ? $"ONLINE HOST {dot} {YARG.Online.OnlineSessionManager.ConnectedPeerCount}P"
+                    : $"ONLINE {dot} {YARG.Online.OnlineSessionManager.HostRttMs} ms";
+                rightPills.Add(new HeaderPillItem(
+                    onlineTag,
+                    MaterialTokens.Cyan,
+                    MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.18f),
+                    OpenOnlineLobby));
+            }
+            else
+            {
+                rightPills.Add(new HeaderPillItem(
+                    "ONLINE CO-OP",
+                    MaterialTokens.Cyan,
+                    MaterialTokens.BgTonal,
+                    OpenOnlineLobby));
+            }
+
             if (account != null)
             {
                 rightPills.Add(new HeaderPillItem(
@@ -248,6 +268,19 @@ namespace YARG.Menu
                     RightCueText = "TOUR",
                     FocusedRightCueText = arrow,
                     RightCueColor = MaterialTokens.TextSecondary,
+                },
+                new SpineRowProps
+                {
+                    Id = "online_coop",
+                    Title = "ONLINE CO-OP BAND",
+                    Subtitle = YARG.Online.OnlineSessionManager.IsOnline
+                        ? $"{YARG.Online.OnlineSessionManager.LastStatusMessage}"
+                        : $"Tailscale & LAN Co-Op {dot} Host-Replicated Band Tour",
+                    RightCueText = YARG.Online.OnlineSessionManager.IsOnline
+                        ? $"{YARG.Online.OnlineSessionManager.ConnectedPeerCount}P LIVE"
+                        : "ONLINE",
+                    FocusedRightCueText = arrow,
+                    RightCueColor = MaterialTokens.Cyan,
                 },
                 new SpineRowProps
                 {
@@ -432,9 +465,18 @@ namespace YARG.Menu
             switch (index)
             {
                 case 0: BandTour(); break;
-                case 1: CareerList(); break;
-                case 2: Practice(); break;
-                case 3: Replays(); break;
+                case 1: OpenOnlineLobby(); break;
+                case 2: CareerList(); break;
+                case 3: Practice(); break;
+                case 4: Replays(); break;
+            }
+        }
+
+        public void OpenOnlineLobby()
+        {
+            if (MenuManager.Instance != null)
+            {
+                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby);
             }
         }
 

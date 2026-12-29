@@ -58,6 +58,7 @@ namespace YARG.Menu.MusicLibrary
         private MaterialScreenShell _shell = null!;
         private TextMeshProUGUI _titleTxt = null!;
         private BadgePill _playablePill = null!;
+        private BadgePill _sharedOnlinePill = null!;
         private BadgePill _stockPill = null!;
         private BadgePill _setlistPill = null!;
         private TMP_InputField _searchInput = null!;
@@ -95,6 +96,7 @@ namespace YARG.Menu.MusicLibrary
         private QuickplayQuickFilter _quickFilter = QuickplayQuickFilter.All;
         private string _searchQuery = string.Empty;
         private bool _bandPlayableOnly = true;
+        private bool _sharedOnlineOnly = true;
         private int _visibleWindowSize = QuickplayLibraryFilter.ComputeVisibleWindowSize(DEFAULT_SPINE_VIEWPORT_HEIGHT, SPINE_ROW_HEIGHT, SPINE_ROW_SPACING);
         private int _allBaseCount;
         private int _rgBaseCount;
@@ -116,6 +118,8 @@ namespace YARG.Menu.MusicLibrary
         {
             _queuedSetlist.Clear();
             SongContainer.LibraryRefreshed += HandleLibraryRefreshed;
+            YARG.Online.OnlineSessionManager.SessionStateChanged += HandleLibraryRefreshed;
+            YARG.Online.OnlineSessionManager.SetLocalActivity(YARG.Core.Networking.Protocol.OnlinePeerActivity.InQuickplay);
             RebuildFilteredSongList(preserveSelection: true);
 
             if (MusicLibraryMenu.CurrentlyPlaying != null)
@@ -131,6 +135,7 @@ namespace YARG.Menu.MusicLibrary
         protected override void OnScreenClosed()
         {
             SongContainer.LibraryRefreshed -= HandleLibraryRefreshed;
+            YARG.Online.OnlineSessionManager.SessionStateChanged -= HandleLibraryRefreshed;
         }
 
         private void HandleLibraryRefreshed() => MarkDirty();
@@ -239,6 +244,10 @@ namespace YARG.Menu.MusicLibrary
             _playablePill = new BadgePill(12.5f, 11, 5, 14);
             _playablePill.Mount(bar);
             MaterialLayout.MakeInteractive(_playablePill.Root, ToggleBandPlayableFilter);
+
+            _sharedOnlinePill = new BadgePill(12.5f, 11, 5, 14);
+            _sharedOnlinePill.Mount(bar);
+            MaterialLayout.MakeInteractive(_sharedOnlinePill.Root, ToggleSharedOnlineOnlyFilter);
 
             _stockPill = new BadgePill(12.5f, 11, 5, 14);
             _stockPill.Mount(bar);
@@ -483,6 +492,9 @@ namespace YARG.Menu.MusicLibrary
                 : SongContainer.Songs;
 
             bool hideStock = FiltersMenu.ShouldHideYargStockSongs();
+            bool filterSharedOnline = _sharedOnlineOnly &&
+                YARG.Online.OnlineSessionManager.IsOnline &&
+                YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1;
             string[] searchTokens = QuickplayLibraryFilter.TokenizeQuery(_searchQuery);
 
             _allBaseCount = 0;
@@ -494,6 +506,11 @@ namespace YARG.Menu.MusicLibrary
             foreach (var s in baseSource)
             {
                 if (hideStock && TourSlotMatcher.IsYargStockSong(s.Source.Original))
+                {
+                    continue;
+                }
+
+                if (filterSharedOnline && !YARG.Online.OnlineSessionManager.IsSongOwnedByAllPeers(s.Hash))
                 {
                     continue;
                 }
@@ -580,6 +597,17 @@ namespace YARG.Menu.MusicLibrary
                 _bandPlayableOnly ? MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.16f) : MaterialTokens.BgTonal,
                 _bandPlayableOnly ? MaterialTokens.EmeraldBright : MaterialTokens.TextSecondary,
                 _bandPlayableOnly ? MaterialTokens.Emerald : null));
+
+            bool showSharedPill = YARG.Online.OnlineSessionManager.IsOnline && YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1;
+            _sharedOnlinePill.SetVisible(showSharedPill);
+            if (showSharedPill)
+            {
+                _sharedOnlinePill.Bind(new BadgePillProps(
+                    _sharedOnlineOnly ? "Shared Online Only" : "All Local Songs",
+                    _sharedOnlineOnly ? MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.18f) : MaterialTokens.WithAlpha(MaterialTokens.Amber, 0.16f),
+                    _sharedOnlineOnly ? MaterialTokens.Cyan : MaterialTokens.AmberSoft,
+                    _sharedOnlineOnly ? MaterialTokens.Cyan : MaterialTokens.Amber));
+            }
 
             bool hideStock = FiltersMenu.HideYargStockSongs;
             _stockPill.Bind(new BadgePillProps(
@@ -672,6 +700,14 @@ namespace YARG.Menu.MusicLibrary
                         : rgKind == RealGuitarChartKind.Rb3ProGuitar
                             ? MaterialTokens.WithAlpha(MaterialTokens.Sky, 0.16f)
                             : null;
+
+                if (YARG.Online.OnlineSessionManager.IsOnline && YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1)
+                {
+                    var own = YARG.Online.OnlineSessionManager.EvaluateSongOwnership(song.Hash);
+                    cueText = own.FormatShortBadge();
+                    cueCol = own.AllPeersHaveSong ? MaterialTokens.Cyan : MaterialTokens.Amber;
+                    cueBg = MaterialTokens.WithAlpha(cueCol, 0.16f);
+                }
 
                 rows.Add(new SpineRowProps
                 {
@@ -778,7 +814,18 @@ namespace YARG.Menu.MusicLibrary
             string rgHeaderTag = rgKind != RealGuitarChartKind.None
                 ? $" {dot} {LobbyInstrumentResolver.FormatRealGuitarBadgeLabel(rgKind)}"
                 : string.Empty;
-            _songChartCountTxt.text = $"{chartedCount} Instruments Charted {dot} Band {bandDiff} / 6{rgHeaderTag}";
+            if (YARG.Online.OnlineSessionManager.IsOnline && YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1)
+            {
+                var own = YARG.Online.OnlineSessionManager.EvaluateSongOwnership(song.Hash);
+                string ownDetail = YARG.Online.OnlineSessionManager.FormatSongOwnershipDetail(song.Hash);
+                _songChartCountTxt.text = $"{chartedCount} Parts {dot} Band {bandDiff}/6{rgHeaderTag} {dot} {own.FormatShortBadge()} {ownDetail}";
+                _songChartCountTxt.color = own.AllPeersHaveSong ? MaterialTokens.EmeraldMint : MaterialTokens.AmberSoft;
+            }
+            else
+            {
+                _songChartCountTxt.text = $"{chartedCount} Instruments Charted {dot} Band {bandDiff} / 6{rgHeaderTag}";
+                _songChartCountTxt.color = MaterialTokens.EmeraldMint;
+            }
 
             // Saved Key & Capo / Digital Shift
             int tr = SongTransposeContainer.GetTransposeSemitones(song);
@@ -795,10 +842,37 @@ namespace YARG.Menu.MusicLibrary
                 : $"Saved Shift {tr:+#;-#;0} st · {(hasRgLink ? $"{rgTypeNote} ({rgShiftMode})" : rgKind == RealGuitarChartKind.Rb3ProGuitar ? $"{rgTypeNote} (Runtime DSP)" : "Runtime DSP Ready")}";
             _keyShiftBadgeTxt.text = tr == 0 ? "0 ST" : $"{tr:+#;-#;0} ST";
 
-            // Connected Band Seats (auto-resolving best charted part per seat so RB3 17-fret shows playable!)
+            // Connected Band Seats (Local + Online Remote Bandmates, auto-resolving best charted part per seat!)
             _connectedSeatsGrid.DestroyChildren();
-            var seated = PlayerContainer.Players.Where(p => !p.Profile.IsBot).ToList();
-            if (seated.Count == 0)
+            var combinedSeats = new List<(string Label, bool Supported, int Diff, bool IsRemote)>();
+            foreach (var p in PlayerContainer.Players.Where(p => !p.Profile.IsBot))
+            {
+                var acc = AccountContainer.GetActiveAccount(p.Profile.Id);
+                var chartedForSeat = LobbyInstrumentResolver.GetChartedInstrumentsForMode(
+                    song,
+                    p.Profile.GameMode,
+                    p.Profile.CurrentInstrument,
+                    p.Profile.PreferredInstrument);
+                bool seatSupported = chartedForSeat.Count > 0;
+                Instrument effectiveInst = seatSupported ? chartedForSeat[0] : p.Profile.CurrentInstrument;
+                int seatDiff = seatSupported ? Mathf.Clamp(song[effectiveInst].Intensity, 0, 6) : -1;
+                string friendlyPart = seatSupported
+                    ? LobbyInstrumentResolver.FormatFriendlyInstrumentLabel(effectiveInst)
+                    : LobbyInstrumentResolver.FormatSeatPartLabel(song, p.Profile);
+                combinedSeats.Add(($"{friendlyPart} ({acc?.DisplayName ?? p.Profile.Name})", seatSupported, seatDiff, false));
+            }
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                foreach (var rs in YARG.Online.OnlineSessionManager.GetRemoteSeats())
+                {
+                    bool remoteSup = song.HasInstrument(rs.Instrument);
+                    int remoteDiff = remoteSup ? Mathf.Clamp(song[rs.Instrument].Intensity, 0, 6) : -1;
+                    string rPart = LobbyInstrumentResolver.FormatFriendlyInstrumentLabel(rs.Instrument);
+                    combinedSeats.Add(($"{rPart} ({rs.DisplayName} · Online)", remoteSup, remoteDiff, true));
+                }
+            }
+
+            if (combinedSeats.Count == 0)
             {
                 var soloNote = MaterialLayout.CreatePanel(_connectedSeatsGrid, "SoloNote", MaterialTokens.BgWell, radius: 10);
                 MaterialLayout.SetLayout(soloNote, height: 42f, flexW: 1f, flexH: 0f);
@@ -808,7 +882,8 @@ namespace YARG.Menu.MusicLibrary
             else
             {
                 RectTransform? sRow = null;
-                for (int i = 0; i < Math.Min(4, seated.Count); i++)
+                int displayCount = Math.Min(4, combinedSeats.Count);
+                for (int i = 0; i < displayCount; i++)
                 {
                     if (i % 2 == 0)
                     {
@@ -817,32 +892,20 @@ namespace YARG.Menu.MusicLibrary
                         MaterialLayout.AddHLayout(sRow, spacing: 8f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
                     }
 
-                    var p = seated[i];
-                    var acc = AccountContainer.GetActiveAccount(p.Profile.Id);
-                    var chartedForSeat = LobbyInstrumentResolver.GetChartedInstrumentsForMode(
-                        song,
-                        p.Profile.GameMode,
-                        p.Profile.CurrentInstrument,
-                        p.Profile.PreferredInstrument);
-                    bool supported = chartedForSeat.Count > 0;
-                    Instrument effectiveInst = supported ? chartedForSeat[0] : p.Profile.CurrentInstrument;
-                    int diff = supported ? Mathf.Clamp(song[effectiveInst].Intensity, 0, 6) : -1;
-                    Color borderCol = supported ? MaterialTokens.Cyan : MaterialTokens.Amber;
-                    string friendlyPart = supported
-                        ? LobbyInstrumentResolver.FormatFriendlyInstrumentLabel(effectiveInst)
-                        : LobbyInstrumentResolver.FormatSeatPartLabel(song, p.Profile);
+                    var (label, supported, diff, isRemote) = combinedSeats[i];
+                    Color borderCol = supported ? (isRemote ? MaterialTokens.EmeraldMint : MaterialTokens.Cyan) : MaterialTokens.Amber;
 
                     var cell = MaterialLayout.CreatePanel(sRow!, $"SeatCell_{i}", MaterialTokens.BgWell, radius: 10, borderColor: MaterialTokens.WithAlpha(borderCol, 0.45f), borderThickness: 1);
                     MaterialLayout.SetLayout(cell, width: 100f, flexW: 1f, flexH: 1f);
                     MaterialLayout.AddHLayout(cell, spacing: 8f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
 
-                    var lTxt = MaterialLayout.CreateText(cell, $"{friendlyPart} ({acc?.DisplayName ?? p.Profile.Name})", 13f, supported ? MaterialTokens.TextBright : MaterialTokens.AmberSoft, FontWeight.Bold);
+                    var lTxt = MaterialLayout.CreateText(cell, label, 13f, supported ? MaterialTokens.TextBright : MaterialTokens.AmberSoft, FontWeight.Bold);
                     MaterialLayout.SetLayout(lTxt, height: 20f, flexW: 1f, flexH: 0f);
 
-                    var dTxt = MaterialLayout.CreateText(cell, supported ? $"{diff}/6" : "N/A", 13.5f, supported ? MaterialTokens.Cyan : MaterialTokens.AmberSoft, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+                    var dTxt = MaterialLayout.CreateText(cell, supported ? $"{diff}/6" : "N/A", 13.5f, supported ? borderCol : MaterialTokens.AmberSoft, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
                     MaterialLayout.SetLayout(dTxt, height: 20f, flexW: 0f, flexH: 0f);
                 }
-                if (Math.Min(4, seated.Count) % 2 == 1 && sRow != null)
+                if (displayCount % 2 == 1 && sRow != null)
                 {
                     MaterialLayout.SetLayout(MaterialLayout.CreateChild(sRow, "SeatFiller"), width: 100f, flexW: 1f, flexH: 1f);
                 }
@@ -910,23 +973,27 @@ namespace YARG.Menu.MusicLibrary
                 _highScoreValTxt.text = "Unplayed";
             }
 
-            string ctaLabel = _queuedSetlist.Count > 0
-                ? $"PLAY SETLIST ({_queuedSetlist.Count} SONGS)"
-                : MusicLibraryMenu.LibraryMode == MusicLibraryMode.Practice
-                    ? "PRACTICE SONG"
-                    : "PLAY SONG";
+            bool isOnlineGuest = YARG.Online.OnlineSessionManager.IsClient;
+            string ctaLabel = isOnlineGuest
+                ? "SUGGEST SONG TO HOST"
+                : _queuedSetlist.Count > 0
+                    ? $"PLAY SETLIST ({_queuedSetlist.Count} SONGS)"
+                    : MusicLibraryMenu.LibraryMode == MusicLibraryMode.Practice
+                        ? "PRACTICE SONG"
+                        : "PLAY SONG";
             _playCta.Bind(new FretActionButtonProps(ctaLabel, FretButtonVariant.PrimaryCyan, MaterialTokens.Emerald, PlaySelectedOrSetlist));
         }
 
         private void BindFooter()
         {
+            bool isOnlineGuest = YARG.Online.OnlineSessionManager.IsClient;
             _shell.Footer.Bind(new FretFooterProps
             {
                 Hints = new[]
                 {
-                    new FretHintItem(MaterialTokens.Emerald, _queuedSetlist.Count > 0 ? "Play Setlist" : "Play Song", OnFretGreen),
+                    new FretHintItem(MaterialTokens.Emerald, isOnlineGuest ? "Suggest to Host" : (_queuedSetlist.Count > 0 ? "Play Setlist" : "Play Song"), OnFretGreen),
                     new FretHintItem(MaterialTokens.Crimson, !string.IsNullOrWhiteSpace(_searchQuery) ? "Clear Search" : "Back", OnFretRed),
-                    new FretHintItem(MaterialTokens.Gold, "Add to Setlist", OnFretYellow),
+                    new FretHintItem(MaterialTokens.Gold, isOnlineGuest ? "Online Lobby" : "Add to Setlist", OnFretYellow),
                     new FretHintItem(MaterialTokens.Blue, "Cycle Sort", OnFretBlue),
                     new FretHintItem(MaterialTokens.Amber, "Search Songs", OnFretOrange),
                 },
@@ -998,6 +1065,11 @@ namespace YARG.Menu.MusicLibrary
         protected override void OnFretYellow()
         {
             if (IsSearchFocused) return;
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby);
+                return;
+            }
             var song = SelectedSong;
             if (song == null) return;
             _queuedSetlist.Add(song);
@@ -1069,6 +1141,15 @@ namespace YARG.Menu.MusicLibrary
             RefreshScreen();
         }
 
+        private void ToggleSharedOnlineOnlyFilter()
+        {
+            _sharedOnlineOnly = !_sharedOnlineOnly;
+            ToastManager.ToastInformation(_sharedOnlineOnly
+                ? "Online Filter: Showing only songs owned by all connected bandmates."
+                : "Online Filter: Showing full library with [X/Y HAVE SONG] badges.");
+            RefreshScreen();
+        }
+
         private void ToggleHideStockSongs()
         {
             FiltersMenu.HideYargStockSongs = !FiltersMenu.HideYargStockSongs;
@@ -1081,6 +1162,15 @@ namespace YARG.Menu.MusicLibrary
         private void PlaySelectedOrSetlist()
         {
             var song = SelectedSong;
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                if (song != null)
+                {
+                    YARG.Online.OnlineSessionManager.SuggestSongToHost(song);
+                }
+                return;
+            }
+
             if (_queuedSetlist.Count == 0 && song == null)
             {
                 return;

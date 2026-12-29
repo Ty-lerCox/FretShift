@@ -90,12 +90,17 @@ namespace YARG.Gameplay
 
         public int TotalPlayers      => _players.Count;
         public int ActivePlayerCount => _players.Count(player => player.IsActive);
+        public int LocalActivePlayerCount => _players.Count(player => player.IsActive && !player.Player.IsRemote);
 
         public bool IsSongStarted { get; private set; } = false;
 
         private bool _censorshipEnabled;
         private SongRunner _songRunner;
         private float _appliedSongSpeed = float.NaN;
+        private bool _onlineEndSongWaiting;
+        private float _onlineEndSongDeadlineRealtime;
+        private ReplayInfo _pendingOnlineReplayInfo;
+        private bool _applyingNetworkPauseState;
 
         /// <remarks>
         /// This is not initialized on awake, but rather, in
@@ -109,6 +114,16 @@ namespace YARG.Gameplay
         public PracticeManager  PracticeManager  { get; private set; }
         public BackgroundManager BackgroundManager { get; private set; }
         public EngineManager EngineManager { get; private set; }
+
+        /// <summary>
+        /// Isolated EngineManager for Phase B live remote visual highways &amp; vocal tracks.
+        /// Keeps remote visual engines completely decoupled from local BandScore, BandStars,
+        /// UnisonEvents, and OnSongFailed so packet loss on a remote lane can never fail the band.
+        /// </summary>
+        public EngineManager RemoteEngineManager { get; private set; }
+
+        public EngineManager GetEngineManagerFor(YargPlayer player) =>
+            player != null && player.IsRemote ? RemoteEngineManager : EngineManager;
 
         public SongEntry Song  { get; private set; }
         public SongChart    Chart { get; private set; }
@@ -142,7 +157,7 @@ namespace YARG.Gameplay
         /// <inheritdoc cref="SongRunner.Paused"/>
         public bool Paused => _songRunner?.Paused ?? true;
 
-        public bool CanPause => !Paused && !PlayerHasFailed && !IsHudEditing &&
+        public bool CanPause => !Paused && !PlayerHasFailed && !IsHudEditing && !_onlineEndSongWaiting &&
             !DialogManager.Instance.IsDialogShowing &&
             (!IsPractice || PracticeManager.HasSelectedSection);
 
@@ -218,11 +233,15 @@ namespace YARG.Gameplay
 
         private BandComboType _bandComboType;
 
-        private IEnumerable<BasePlayer> ActivePlayers => _players.Where(player => player.IsActive);
-        private        bool HasBots            => ActivePlayers.Any(player => player.IsBot);
+        private IEnumerable<BasePlayer> ActivePlayers      => _players.Where(player => player.IsActive);
+        private IEnumerable<BasePlayer> LocalActivePlayers => _players.Where(player => player.IsActive && !player.Player.IsRemote);
+        private        bool HasBots            => LocalActivePlayers.Any(player => player.IsBot);
         private static bool SaveScoresWithBots => SettingsManager.Settings.SaveScoresWithBots.Value;
 
         private Action<EngineManager.EngineContainer, double> _updateUnisonParticipant;
+
+        private YARG.Online.OnlineGameplayCoordinator _onlineCoordinator;
+        public YARG.Online.OnlineGameplayCoordinator OnlineCoordinator => _onlineCoordinator;
 
         private void Awake()
         {
@@ -230,6 +249,7 @@ namespace YARG.Gameplay
             PracticeManager = GetComponent<PracticeManager>();
             BackgroundManager = GetComponent<BackgroundManager>();
             EngineManager = new EngineManager();
+            RemoteEngineManager = new EngineManager();
             _updateUnisonParticipant = UpdateUnisonParticipant;
 
             YargPlayers = PlayerContainer.Players;
@@ -240,12 +260,15 @@ namespace YARG.Gameplay
             _bandComboType = SettingsManager.Settings.BandComboTypeSetting.Value;
             SongTransposeSemitones = ReplayInfo != null
                 ? 0
-                : SongTransposeContainer.GetTransposeSemitones(Song);
-            if (SongTransposeSemitones != 0)
+                : YARG.Online.OnlineSessionManager.GetActiveTransposeOrDefault(Song);
+            if (SongTransposeSemitones != 0 || YARG.Online.OnlineSessionManager.IsOnline)
             {
-                // Replays do not store runtime transposition metadata, so prevent persisting broken replays
+                // Replays do not store runtime transposition or Phase A online remote metadata
                 ReplaySaveInhibited = true;
-                YargLogger.LogFormatInfo("Runtime song key shift active: {0:+0;-0} semitones", SongTransposeSemitones);
+                if (SongTransposeSemitones != 0)
+                {
+                    YargLogger.LogFormatInfo("Runtime song key shift active: {0:+0;-0} semitones", SongTransposeSemitones);
+                }
             }
 
             Navigator.Instance.PopAllSchemes();
@@ -338,6 +361,12 @@ namespace YARG.Gameplay
 
         private void Update()
         {
+            if (_onlineEndSongWaiting)
+            {
+                TickOnlineEndSongWait();
+                return;
+            }
+
             var keyboard = Keyboard.current;
             if (keyboard != null)
             {
@@ -378,9 +407,10 @@ namespace YARG.Gameplay
                 player.GameplayUpdate();
             }
 
-            int totalScore = 0;
+            int totalScore = _onlineCoordinator != null ? _onlineCoordinator.RemoteBandScoreContribution : 0;
             foreach (var player in _players)
             {
+                if (player.Player.IsRemote) continue;
                 totalScore += player.Score;
                 totalScore += player.BandBonusScore;
             }
@@ -480,8 +510,89 @@ namespace YARG.Gameplay
 
         public void Pause(bool showMenu = true)
         {
+            if (!_applyingNetworkPauseState && YARG.Online.OnlineSessionManager.IsOnline && _onlineCoordinator != null)
+            {
+                if (_onlineCoordinator.IsHoldingStartBarrier || _onlineEndSongWaiting)
+                {
+                    return;
+                }
+
+                if (YARG.Online.OnlineSessionManager.IsClient)
+                {
+                    YARG.Online.OnlineSessionManager.Client?.RequestBandPause(SongTime);
+                    return;
+                }
+            }
+
             _songRunner.Pause();
             PauseCore(showMenu);
+
+            if (!_applyingNetworkPauseState && YARG.Online.OnlineSessionManager.IsHost && _onlineCoordinator != null &&
+                !_onlineCoordinator.IsHoldingStartBarrier && !_onlineEndSongWaiting)
+            {
+                YARG.Online.OnlineSessionManager.Host?.HostPauseSong(SongTime);
+            }
+        }
+
+        public void ExecuteNetworkPause(bool showMenu = true)
+        {
+            if (Paused)
+            {
+                if (showMenu && !_pauseMenu.IsOpen)
+                {
+                    PauseCore(showMenu: true);
+                }
+                return;
+            }
+
+            _applyingNetworkPauseState = true;
+            try
+            {
+                _songRunner.Pause();
+                PauseCore(showMenu);
+            }
+            finally
+            {
+                _applyingNetworkPauseState = false;
+            }
+        }
+
+        public void HidePauseMenusForNetworkResume()
+        {
+            _pauseMenu.PopAllMenus();
+            CloseAllPlayerMenus();
+        }
+
+        public void ExecuteNetworkResume()
+        {
+            if (!Paused)
+            {
+                return;
+            }
+
+            _applyingNetworkPauseState = true;
+            try
+            {
+                Resume();
+            }
+            finally
+            {
+                _applyingNetworkPauseState = false;
+            }
+        }
+
+        public void ExecuteNetworkAbortToMenu()
+        {
+            _applyingNetworkPauseState = true;
+            try
+            {
+                GlobalVariables.State = PersistentState.Default;
+                GlobalVariables.Instance.LoadScene(SceneIndex.Menu);
+            }
+            finally
+            {
+                _applyingNetworkPauseState = false;
+            }
         }
 
         private void PauseCore(bool showMenu, bool overridePause = false)
@@ -555,6 +666,26 @@ namespace YARG.Gameplay
 
         public async void Resume(double? rewindDuration = null)
         {
+            // In Online Co-Op, Host schedules a synchronized ResumeAtServerMonoMs countdown for everyone;
+            // Guests cannot resume independently without the Host.
+            if (!_applyingNetworkPauseState && YARG.Online.OnlineSessionManager.IsOnline && _onlineCoordinator != null)
+            {
+                if (YARG.Online.OnlineSessionManager.IsHost)
+                {
+                    if (!_resumeInProgress)
+                    {
+                        YARG.Online.OnlineSessionManager.Host?.HostResumeSong(SongTime);
+                    }
+                    return;
+                }
+
+                if (YARG.Online.OnlineSessionManager.IsClient)
+                {
+                    ToastManager.ToastInformation("Only the Online Host can resume the band.");
+                    return;
+                }
+            }
+
             // We don't rewind in practice mode or in replay, so we can skip all the BS
             if (IsPractice || IsReplay)
             {
@@ -663,8 +794,13 @@ namespace YARG.Gameplay
 
             foreach (var player in _players)
             {
-                player.SendInputsOnResume();
+                if (!player.Player.IsRemote)
+                {
+                    player.SendInputsOnResume();
+                }
             }
+
+            _onlineCoordinator?.OnGameplayResumed();
 
         }
 
@@ -762,25 +898,73 @@ namespace YARG.Gameplay
                 YargLogger.LogException(e, "Failed to save replay!");
             }
 
-            // Pass the score info to the stats screen
-            GlobalVariables.State.ScoreScreenStats = new ScoreScreenStats
+            _onlineCoordinator?.OnLocalSongEnded();
+
+            if (YARG.Online.OnlineSessionManager.IsOnline && _onlineCoordinator != null)
             {
-                PlayerScores = _players.Select(player => new PlayerScoreCard
+                if (YARG.Online.OnlineSessionManager.TryGetOutcomeForActiveRun(out var immediateOutcome) && immediateOutcome != null)
                 {
-                    IsHighScore = !player.Player.IsReplay && player.IsActive && player.Score > player.LastHighScore,
+                    CompleteEndSongTransition(replayInfo, immediateOutcome);
+                    return true;
+                }
+
+                // Wait non-blockingly for all connected peers' completion reports & Host SongOutcomePacket
+                // (4.8s > Host's 4.0s stalled-peer fallback deadline + WAN RTT).
+                _onlineEndSongWaiting = true;
+                _pendingOnlineReplayInfo = replayInfo;
+                _onlineEndSongDeadlineRealtime = Time.realtimeSinceStartup + 4.8f;
+                _onlineCoordinator.BeginWaitingForOutcome();
+                OverridePause();
+                return true;
+            }
+
+            CompleteEndSongTransition(replayInfo, null);
+            return true;
+        }
+
+        private void TickOnlineEndSongWait()
+        {
+            if (YARG.Online.OnlineSessionManager.TryGetOutcomeForActiveRun(out var outcome) && outcome != null)
+            {
+                _onlineEndSongWaiting = false;
+                CompleteEndSongTransition(_pendingOnlineReplayInfo, outcome);
+                return;
+            }
+
+            if (!YARG.Online.OnlineSessionManager.IsOnline || Time.realtimeSinceStartup >= _onlineEndSongDeadlineRealtime)
+            {
+                _onlineEndSongWaiting = false;
+                YargLogger.LogWarning("[Online] Proceeding to ScoreScreen without authoritative SongOutcomePacket (timeout or disconnect).");
+                CompleteEndSongTransition(_pendingOnlineReplayInfo, null);
+            }
+        }
+
+        private void CompleteEndSongTransition(ReplayInfo replayInfo, YARG.Core.Networking.Protocol.SongOutcomePacket outcome)
+        {
+            var localScoreCards = _players
+                .Where(player => !player.Player.IsRemote)
+                .Select(player => new PlayerScoreCard
+                {
+                    IsHighScore = !player.Player.IsReplay && !player.Player.IsRemote && player.IsActive && player.Score > player.LastHighScore,
                     Player = player.Player,
                     Stats = player.BaseStats,
                     IsReplay = player.Player.IsReplay
-                }).ToArray(),
-                BandScore = BandScore,
-                BandStars = (int) BandStars,
+                }).ToList();
 
-                // TODO: When online comes out, change
-                // .Where(player => !player.Player.Profile.IsBot)
-                // to:
-                // .Where(player => !(player.Player.Profile.IsBot || player.Player.IsRemote))
+            if (_onlineCoordinator != null && outcome != null)
+            {
+                localScoreCards.AddRange(_onlineCoordinator.BuildRemoteScoreCards(outcome));
+            }
+
+            // Pass the score info to the stats screen (preferring authoritative online Band totals when available)
+            GlobalVariables.State.ScoreScreenStats = new ScoreScreenStats
+            {
+                PlayerScores = localScoreCards.ToArray(),
+                BandScore = outcome != null ? outcome.BandScore : BandScore,
+                BandStars = outcome != null ? outcome.BandStars : (int) BandStars,
+
                 MeanAverageOffset = ActivePlayers
-                    .Where(player => !player.IsBot)
+                    .Where(player => !(player.Player.Profile.IsBot || player.Player.IsRemote))
                     .Select(player => player.BaseStats.GetAverageOffset())
                     .DefaultIfEmpty(0)
                     .Average(),
@@ -789,16 +973,19 @@ namespace YARG.Gameplay
             };
 
             RecordScores(replayInfo);
-            RecordAccountProgression();
+            if (!YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                RecordAccountProgression();
+            }
 
             // Go to the score screen
             GlobalVariables.Instance.LoadScene(SceneIndex.Score);
-            return true;
         }
 
         private void RecordScores(ReplayInfo replayInfo)
         {
-            if (!ScoreContainer.IsBandScoreValid(SongSpeed, ActivePlayers.Select(player => player.Player)))
+            var localActive = LocalActivePlayers.ToList();
+            if (localActive.Count == 0 || !ScoreContainer.IsBandScoreValid(SongSpeed, localActive.Select(player => player.Player)))
             {
                 return;
             }
@@ -806,7 +993,7 @@ namespace YARG.Gameplay
             // Get all of the individual player score entries
             var playerEntries = new List<PlayerScoreRecord>();
             var realPlayerEngineContainers = new List<EngineManager.EngineContainer>();
-            foreach (var player in ActivePlayers)
+            foreach (var player in localActive)
             {
                 var profile = player.Player.Profile;
 
@@ -883,7 +1070,7 @@ namespace YARG.Gameplay
             else
             {
                 // No bots, use live scores directly
-                foreach (var player in ActivePlayers)
+                foreach (var player in localActive)
                 {
                     humanBandScore += player.Score + player.BaseStats.BandBonusScore;
                 }
@@ -929,7 +1116,7 @@ namespace YARG.Gameplay
 
             try
             {
-                var humanPlayers = ActivePlayers
+                var humanPlayers = LocalActivePlayers
                     .Where(player => !player.IsBot && !player.Player.IsReplay)
                     .ToList();
 
@@ -1165,6 +1352,47 @@ namespace YARG.Gameplay
 
         public void ForceQuitSong()
         {
+            if (!_applyingNetworkPauseState && YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                if (YARG.Online.OnlineSessionManager.IsHost)
+                {
+                    if (TourSessionManager.HasActiveGig)
+                    {
+                        var abortedGig = TourSessionManager.ActiveSession?.Gig;
+                        TourSessionManager.AbortActiveGig("Host quit song during active Tour Gig.");
+                        if (abortedGig != null)
+                        {
+                            var band = YARG.Accounts.AccountContainer.GetActiveBand();
+                            var abortPkt = new YARG.Core.Networking.Protocol.TourGigResultPacket
+                            {
+                                GigId = abortedGig.Id,
+                                GigName = abortedGig.Name,
+                                Passed = false,
+                                Aborted = true,
+                                IsWager = abortedGig.IsWager,
+                                HostNewEra = band?.CurrentEra ?? 1,
+                                HostNewTransport = band?.TransportTier ?? 0,
+                            };
+                            YARG.Online.OnlineSessionManager.Host?.BroadcastTourGigResult(abortPkt);
+                            YARG.Online.OnlineSessionManager.RefreshHostBandSnapshot();
+                        }
+                    }
+
+                    YARG.Online.OnlineSessionManager.Host?.HostAbortToMenu("Host returned band to lobby.");
+                    GlobalVariables.State = PersistentState.Default;
+                    GlobalVariables.Instance.LoadScene(SceneIndex.Menu);
+                    return;
+                }
+
+                if (YARG.Online.OnlineSessionManager.IsClient)
+                {
+                    YARG.Online.OnlineSessionManager.LeaveSession(silent: false);
+                    GlobalVariables.State = PersistentState.Default;
+                    GlobalVariables.Instance.LoadScene(SceneIndex.Menu);
+                    return;
+                }
+            }
+
             if (TourSessionManager.HasActiveGig)
             {
                 TourSessionManager.AbortActiveGig("Quit song during active Tour Gig.");
@@ -1218,7 +1446,7 @@ namespace YARG.Gameplay
 
             int bandScore = 0;
             float bandStars = EngineManager.Stars;
-            foreach (var player in ActivePlayers)
+            foreach (var player in LocalActivePlayers)
             {
                 if (player.IsBot)
                 {
@@ -1291,6 +1519,11 @@ namespace YARG.Gameplay
                 return;
             }
 
+            if (_onlineEndSongWaiting || (_onlineCoordinator != null && _onlineCoordinator.IsHoldingStartBarrier))
+            {
+                return;
+            }
+
             if (IsHudEditing && !DialogManager.Instance.IsDialogShowing)
             {
                 SetEditHUD(on: false);
@@ -1323,6 +1556,11 @@ namespace YARG.Gameplay
 
         private void OnApplicationFocus(bool hasFocus)
         {
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                return;
+            }
+
             if (!hasFocus && !Paused && SettingsManager.Settings.PauseOnFocusLoss.Value)
             {
                 SetPaused(true);
@@ -1337,7 +1575,7 @@ namespace YARG.Gameplay
                     BandCombo = 0;
                 break;
                 case BandComboType.Lenient:
-                    BandCombo = ActivePlayers.Sum(e => e.Combo * e.BaseStats.BandComboUnits);
+                    BandCombo = LocalActivePlayers.Sum(e => e.Combo * e.BaseStats.BandComboUnits);
                 break;
             }
         }
@@ -1349,7 +1587,11 @@ namespace YARG.Gameplay
 
         private async void OnSongFailed()
         {
-            if ((!TourSessionManager.IsActiveGigForcingFail && SettingsManager.Settings.NoFail.Value != NoFailMode.Off) || IsPractice)
+            var onlineRun = YARG.Online.OnlineSessionManager.ActiveRunCommand;
+            bool effectiveNoFail = onlineRun != null
+                ? (!onlineRun.ForceNoSafetyNet && onlineRun.NoFailMode != 0)
+                : (!TourSessionManager.IsActiveGigForcingFail && SettingsManager.Settings.NoFail.Value != NoFailMode.Off);
+            if (effectiveNoFail || IsPractice)
             {
                 return;
             }
@@ -1369,7 +1611,14 @@ namespace YARG.Gameplay
                 _mixer.FadeOut(SONG_END_DELAY);
                 await UniTask.Delay(TimeSpan.FromSeconds(SONG_END_DELAY));
                 GlobalAudioHandler.PlayVoxSample(VoxSample.FailSound);
-                Pause();
+                if (YARG.Online.OnlineSessionManager.IsOnline)
+                {
+                    ExecuteNetworkPause(showMenu: true);
+                }
+                else
+                {
+                    Pause();
+                }
             }
         }
 
@@ -1392,6 +1641,11 @@ namespace YARG.Gameplay
         // the possibility of an instant fail. Yes, this is cheeseable since toggling no fail resets happiness.
         private void OnNoFailModeChanged(NoFailMode mode)
         {
+            if (YARG.Online.OnlineSessionManager.ActiveRunCommand != null)
+            {
+                return;
+            }
+
             // If we're going from no fail to fail and happiness would result in a player being in the red, reset happiness
             if (mode == NoFailMode.Off && EngineManager.GetLowestHappiness()?.Happiness <= 0.333f)
             {
@@ -1528,7 +1782,16 @@ namespace YARG.Gameplay
 
         public void DifficultyChanged(BasePlayer player)
         {
-            EngineManager.StarScoreThresholds = EngineManager.GetStarScoreCutoffs(_players.ConvertAll(p => p.EngineContainer));
+            if (player.Player.IsRemote)
+            {
+                return;
+            }
+
+            var localContainers = _players
+                .Where(p => !p.Player.IsRemote)
+                .Select(p => p.EngineContainer)
+                .ToList();
+            EngineManager.StarScoreThresholds = EngineManager.GetStarScoreCutoffs(localContainers);
             EngineManager.ResetStars();
             if (_unisonDisplay.enabled)
             {

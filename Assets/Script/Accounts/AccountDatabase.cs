@@ -33,6 +33,7 @@ namespace YARG.Accounts
             _db.CreateTable<BandSongRunRecord>();
             _db.CreateTable<BandGigCompletionRecord>();
             _db.CreateTable<BandCompletedTourRecord>();
+            _db.CreateTable<AccountTourUnlockRecord>();
             _db.CreateTable<AccountMetaRecord>();
             _db.CreateTable<ForgedItemRecord>();
 
@@ -59,6 +60,9 @@ namespace YARG.Accounts
             _db.Execute(
                 @"CREATE UNIQUE INDEX IF NOT EXISTS UX_BandCompletedTours_Band_Tour
                   ON BandCompletedTours(BandId, TourId)");
+            _db.Execute(
+                @"CREATE UNIQUE INDEX IF NOT EXISTS UX_AccountTourUnlocks_Acc_Tour
+                  ON AccountTourUnlocks(AccountId, TourId)");
             _db.Execute(
                 @"CREATE INDEX IF NOT EXISTS IX_ForgedItems_Account
                   ON ForgedItems(AccountId, ForgedAt)");
@@ -267,7 +271,8 @@ namespace YARG.Accounts
                     }
 
                     account.CurrencyBalance = candidate;
-                    if (delta > 0)
+                    bool isRefund = string.Equals(source, "WagerRefund", StringComparison.OrdinalIgnoreCase);
+                    if (delta > 0 && !isRefund)
                     {
                         account.LifetimeCurrencyEarned += delta;
                     }
@@ -1430,6 +1435,95 @@ namespace YARG.Accounts
                 return _db.Table<BandCompletedTourRecord>()
                     .FirstOrDefault(t => t.BandId == bandId && t.TourId == clean) != null;
             }
+        }
+
+        // ---- Personal Account-Level Tour Unlock Credits (Online Guest & Solo Shop Parity) ----
+
+        public bool RecordAccountTourUnlock(Guid accountId, string tourId, string tourName, string? shopTag)
+        {
+            if (accountId == Guid.Empty || string.IsNullOrWhiteSpace(tourId))
+            {
+                return false;
+            }
+
+            string cleanTourId = tourId.Trim();
+            string cleanTourName = string.IsNullOrWhiteSpace(tourName) ? cleanTourId : tourName.Trim();
+            string cleanTag = (shopTag ?? string.Empty).Trim();
+
+            lock (_lock)
+            {
+                var existing = _db.Table<AccountTourUnlockRecord>()
+                    .FirstOrDefault(r => r.AccountId == accountId && r.TourId == cleanTourId);
+                if (existing != null)
+                {
+                    if (string.IsNullOrWhiteSpace(existing.ShopTag) && !string.IsNullOrWhiteSpace(cleanTag))
+                    {
+                        existing.ShopTag = cleanTag;
+                        _db.Update(existing);
+                    }
+                    return true;
+                }
+
+                _db.Insert(new AccountTourUnlockRecord
+                {
+                    AccountId = accountId,
+                    TourId = cleanTourId,
+                    TourName = cleanTourName,
+                    ShopTag = cleanTag,
+                    UnlockedAt = DateTime.UtcNow,
+                });
+                return true;
+            }
+        }
+
+        public HashSet<string> GetAccountCompletedTourIds(Guid accountId)
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (accountId == Guid.Empty)
+            {
+                return set;
+            }
+
+            lock (_lock)
+            {
+                var rows = _db.Table<AccountTourUnlockRecord>()
+                    .Where(r => r.AccountId == accountId)
+                    .ToList();
+                foreach (var r in rows)
+                {
+                    if (!string.IsNullOrWhiteSpace(r.TourId))
+                    {
+                        set.Add(r.TourId.Trim());
+                    }
+                }
+            }
+
+            return set;
+        }
+
+        public HashSet<string> GetAccountUnlockedShopTags(Guid accountId)
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (accountId == Guid.Empty)
+            {
+                return set;
+            }
+
+            lock (_lock)
+            {
+                var rows = _db.Table<AccountTourUnlockRecord>()
+                    .Where(r => r.AccountId == accountId)
+                    .ToList();
+                foreach (var r in rows)
+                {
+                    if (!string.IsNullOrWhiteSpace(r.ShopTag))
+                    {
+                        set.Add(r.ShopTag.Trim());
+                    }
+                }
+            }
+
+            return set;
         }
 
         public List<CurrencyLedgerRecord> GetRecentLedger(Guid accountId, int limit = 20)

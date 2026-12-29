@@ -575,11 +575,25 @@ namespace YARG.Tour.UI
 
         private void ActivateBandAndEnterTour(BandRecord band)
         {
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                ToastManager.ToastInformation("Currently following the Online Host's Band — disconnect to run your own Band Tour.");
+                if (MenuManager.Instance != null)
+                {
+                    MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.TourHub);
+                }
+                return;
+            }
+
             var active = CouchSessionService.GetActiveBand();
             if (active == null || active.Id != band.Id)
             {
                 CouchSessionService.SetActiveBand(band.Id);
                 ToastManager.ToastSuccess($"Active Band: {band.BandName}");
+                if (YARG.Online.OnlineSessionManager.IsHost)
+                {
+                    YARG.Online.OnlineSessionManager.RefreshHostBandSnapshot();
+                }
             }
 
             if (MenuManager.Instance != null)

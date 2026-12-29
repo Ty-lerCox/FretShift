@@ -136,17 +136,17 @@ namespace YARG.Gameplay.Player
 
             if (EngineContainer != null)
             {
-                GameManager.EngineManager.Unregister(EngineContainer);
+                GameManager.GetEngineManagerFor(Player).Unregister(EngineContainer);
                 EngineContainer = null;
             }
 
             var engine = new YargProKeysEngine(NoteTrack, SyncTrack, EngineParams, Player.Profile.IsBot);
-            EngineContainer = GameManager.EngineManager.Register(
+            EngineContainer = GameManager.GetEngineManagerFor(Player).Register(
                 engine: engine,
                 instrumentDifficulty: NoteTrack,
                 chart: Chart,
                 rockMeterPreset: Player.RockMeterPreset,
-                engineTimeOffset: InputCalibration);
+                engineTimeOffset: Player.IsRemote ? 0.0 : InputCalibration);
 
             HitWindow = EngineParams.HitWindow;
 
@@ -516,6 +516,11 @@ namespace YARG.Gameplay.Player
 
         public override void SetStemMuteState(bool muted)
         {
+            if (Player.IsRemote)
+            {
+                return;
+            }
+
             if (IsStemMuted != muted)
             {
                 GameManager.ChangeStemMuteState(SongStem.Keys, muted);

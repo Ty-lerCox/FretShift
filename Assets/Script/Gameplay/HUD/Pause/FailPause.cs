@@ -33,6 +33,24 @@ namespace YARG.Gameplay.HUD
         }
         public void EnableNoFail(bool resume)
         {
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                if (YARG.Online.OnlineSessionManager.IsClient)
+                {
+                    YARG.Menu.Persistent.ToastManager.ToastInformation("Only the Online Host can retry or return to lobby.");
+                    return;
+                }
+
+                if (resume)
+                {
+                    YARG.Menu.Persistent.ToastManager.ToastWarning("Mid-song No Fail resume is disabled in Online Co-Op — use Retry or Quit.");
+                    return;
+                }
+
+                Restart();
+                return;
+            }
+
             // It feels a bit icky reaching down into the settings like this
             SettingsManager.Settings.NoFail.SetValueWithoutNotify(NoFailMode.On);
             if (resume)

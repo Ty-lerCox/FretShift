@@ -474,21 +474,33 @@ namespace YARG.Gameplay.HUD
             bool hasPendingKey = _keyShift.HasPendingChange;
             int speedPct = Mathf.RoundToInt(GlobalVariables.State.SongSpeed * 100f);
 
-            string keyPillStr = hasPendingKey
+            string keyPillStr = hasPendingKey && !YARG.Online.OnlineSessionManager.IsOnline
                 ? $"SPEED {speedPct}% {dot} KEY {transpose:+#;-#;0} -> {pendingTranspose:+#;-#;0} ST"
                 : (transpose == 0 ? $"SPEED {speedPct}% {dot} 0 ST" : $"SPEED {speedPct}% {dot} KEY {transpose:+#;-#;0} ST");
+
+            var headerPills = new List<HeaderPillItem>
+            {
+                new HeaderPillItem(
+                    keyPillStr,
+                    hasPendingKey && !YARG.Online.OnlineSessionManager.IsOnline ? MaterialTokens.Gold : MaterialTokens.EmeraldBright,
+                    MaterialTokens.WithAlpha(hasPendingKey && !YARG.Online.OnlineSessionManager.IsOnline ? MaterialTokens.Gold : MaterialTokens.Emerald, 0.16f)),
+            };
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                int rtt = YARG.Online.OnlineSessionManager.GetMaxRemoteRttMs();
+                var (qLabel, qCol) = YARG.Online.OnlineSessionManager.GetConnectionQuality(rtt);
+                string role = YARG.Online.OnlineSessionManager.IsHost ? "HOST" : "ONLINE";
+                headerPills.Add(new HeaderPillItem(
+                    $"{role} {dot} {YARG.Online.OnlineSessionManager.ConnectedPeerCount}P {dot} {rtt} MS ({qLabel})",
+                    qCol,
+                    MaterialTokens.WithAlpha(qCol, 0.16f)));
+            }
 
             _header.Bind(new TopHeaderProps
             {
                 Title = isPractice ? "PRACTICE LOOP & PAUSE HUD" : "PAUSE HUD",
                 TitleFontSize = 32f,
-                RightPills = new[]
-                {
-                    new HeaderPillItem(
-                        keyPillStr,
-                        hasPendingKey ? MaterialTokens.Gold : MaterialTokens.EmeraldBright,
-                        MaterialTokens.WithAlpha(hasPendingKey ? MaterialTokens.Gold : MaterialTokens.Emerald, 0.16f)),
-                },
+                RightPills = headerPills,
             });
 
             _leftKicker.text = isPractice
@@ -572,32 +584,64 @@ namespace YARG.Gameplay.HUD
 #endif
             _tourAlertBox.gameObject.SetActive(showAlert);
 
-            _pausedMetaTxt.text = $"PAUSED {dot} {FretShiftBranding.DISPLAY_NAME.ToUpperInvariant()}";
+            bool isOnline = YARG.Online.OnlineSessionManager.IsOnline;
+            bool isOnlineClient = YARG.Online.OnlineSessionManager.IsClient;
+            _pausedMetaTxt.text = isOnline
+                ? $"ONLINE CO-OP PAUSED {dot} {(isOnlineClient ? "GUEST (FOLLOWING HOST)" : "HOST AUTHORITY")}"
+                : $"PAUSED {dot} {FretShiftBranding.DISPLAY_NAME.ToUpperInvariant()}";
 
-            string quitTitle = isWager && session != null
-                ? $"ABORT WAGER (-${session.Gig.WagerBuyIn:N0})"
-                : isWager
-                    ? "ABORT WAGER (-$500)"
-                    : "QUIT TO MENU";
+            string quitTitle = isOnlineClient
+                ? "LEAVE ONLINE BAND"
+                : isOnline
+                    ? (isWager && session != null ? $"ABORT ONLINE WAGER (-${session.Gig.WagerBuyIn:N0})" : "RETURN BAND TO LOBBY")
+                    : isWager && session != null
+                        ? $"ABORT WAGER (-${session.Gig.WagerBuyIn:N0})"
+                        : isWager
+                            ? "ABORT WAGER (-$500)"
+                            : "QUIT TO MENU";
 
             int prevIdx = _pauseSpine.FocusedIndex;
+            var liveRxMode = SettingsManager.Settings.OnlineLiveAudioListenDefault.Value;
+            string liveRxLabel = YARG.Online.OnlineSessionManager.FormatLiveAudioListenMode(liveRxMode);
+            Color liveRxColor = liveRxMode == YARG.Core.Networking.Protocol.LiveAudioListenMode.Off
+                ? MaterialTokens.TextSecondary
+                : MaterialTokens.Cyan;
+
             var spineRows = new List<SpineRowProps>(6);
-            if (hasPendingKey)
+            if (isOnlineClient)
             {
-                spineRows.Add(new SpineRowProps
-                {
-                    Id = "apply_key_restart",
-                    Title = applyLabel,
-                    RightCueText = "[YELLOW]",
-                    FocusedRightCueText = "[GREEN]",
-                    RightCueColor = MaterialTokens.Gold,
-                });
+                spineRows.Add(new SpineRowProps { Id = "resume", Title = "WAITING FOR HOST TO RESUME", Subtitle = "Only the Online Host can unpause the band", RightCueText = "HOST", FocusedRightCueText = "LOCKED", RightCueColor = MaterialTokens.TextMuted });
+                spineRows.Add(new SpineRowProps { Id = "live_audio_rx", Title = $"LIVE AUDIO: {liveRxLabel}", Subtitle = "1-click switch between Studio Stems, Mix 50%, or Live 100%", RightCueText = liveRxLabel, FocusedRightCueText = "CYCLE", RightCueColor = liveRxColor });
+                spineRows.Add(new SpineRowProps { Id = "quick_settings", Title = "QUICK AUDIO & OFFSET", RightCueText = $"{audioCal:+#;-#;0} MS", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary });
+                spineRows.Add(new SpineRowProps { Id = "quit", Title = quitTitle, RightCueText = "EXIT", FocusedRightCueText = "CONFIRM", RightCueColor = MaterialTokens.CrimsonSoft });
             }
-            spineRows.Add(new SpineRowProps { Id = "resume", Title = "RESUME SONG", RightCueText = "[GREEN]", FocusedRightCueText = "[GREEN]", RightCueColor = MaterialTokens.Cyan });
-            spineRows.Add(new SpineRowProps { Id = "quick_settings", Title = "QUICK AUDIO & OFFSET", RightCueText = $"{audioCal:+#;-#;0} MS", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary });
-            spineRows.Add(new SpineRowProps { Id = "restart", Title = "RESTART SONG", RightCueText = hasPendingKey ? "KEEP KEY" : "[YELLOW]", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary });
-            spineRows.Add(new SpineRowProps { Id = "practice", Title = isPractice ? "EXIT PRACTICE MODE" : "PRACTICE THIS SECTION", RightCueText = "->", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary });
-            spineRows.Add(new SpineRowProps { Id = "quit", Title = quitTitle, RightCueText = "EXIT", FocusedRightCueText = "CONFIRM", RightCueColor = MaterialTokens.CrimsonSoft });
+            else if (isOnline)
+            {
+                spineRows.Add(new SpineRowProps { Id = "resume", Title = "RESUME BAND", RightCueText = "[GREEN]", FocusedRightCueText = "[GREEN]", RightCueColor = MaterialTokens.Cyan });
+                spineRows.Add(new SpineRowProps { Id = "live_audio_rx", Title = $"LIVE AUDIO: {liveRxLabel}", Subtitle = "1-click switch between Studio Stems, Mix 50%, or Live 100%", RightCueText = liveRxLabel, FocusedRightCueText = "CYCLE", RightCueColor = liveRxColor });
+                spineRows.Add(new SpineRowProps { Id = "quick_settings", Title = "QUICK AUDIO & OFFSET", RightCueText = $"{audioCal:+#;-#;0} MS", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary });
+                spineRows.Add(new SpineRowProps { Id = "restart", Title = "RESTART BAND SONG", RightCueText = "[YELLOW]", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary });
+                spineRows.Add(new SpineRowProps { Id = "quit", Title = quitTitle, RightCueText = "EXIT", FocusedRightCueText = "CONFIRM", RightCueColor = MaterialTokens.CrimsonSoft });
+            }
+            else
+            {
+                if (hasPendingKey)
+                {
+                    spineRows.Add(new SpineRowProps
+                    {
+                        Id = "apply_key_restart",
+                        Title = applyLabel,
+                        RightCueText = "[YELLOW]",
+                        FocusedRightCueText = "[GREEN]",
+                        RightCueColor = MaterialTokens.Gold,
+                    });
+                }
+                spineRows.Add(new SpineRowProps { Id = "resume", Title = "RESUME SONG", RightCueText = "[GREEN]", FocusedRightCueText = "[GREEN]", RightCueColor = MaterialTokens.Cyan });
+                spineRows.Add(new SpineRowProps { Id = "quick_settings", Title = "QUICK AUDIO & OFFSET", RightCueText = $"{audioCal:+#;-#;0} MS", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary });
+                spineRows.Add(new SpineRowProps { Id = "restart", Title = "RESTART SONG", RightCueText = hasPendingKey ? "KEEP KEY" : "[YELLOW]", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary });
+                spineRows.Add(new SpineRowProps { Id = "practice", Title = isPractice ? "EXIT PRACTICE MODE" : "PRACTICE THIS SECTION", RightCueText = "->", FocusedRightCueText = "->", RightCueColor = MaterialTokens.TextSecondary });
+                spineRows.Add(new SpineRowProps { Id = "quit", Title = quitTitle, RightCueText = "EXIT", FocusedRightCueText = "CONFIRM", RightCueColor = MaterialTokens.CrimsonSoft });
+            }
 
             _pauseSpine.Bind(spineRows);
             _pauseSpine.SetFocusedIndex(Mathf.Clamp(prevIdx, 0, spineRows.Count - 1), notify: false, scrollToFocused: false);
@@ -633,6 +677,12 @@ namespace YARG.Gameplay.HUD
         protected override void OnFretBlue() => Manager?.PushMenu(PauseMenuManager.Menu.QuickSettings);
         protected override void OnFretOrange()
         {
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                YARG.Menu.Persistent.ToastManager.ToastWarning("Practice Mode is disabled during Online Co-Op.");
+                return;
+            }
+
             if (TourSessionManager.HasActiveGig)
             {
                 YARG.Menu.Persistent.ToastManager.ToastWarning("Practice Mode is disabled during an active Tour Gig.");
@@ -645,6 +695,12 @@ namespace YARG.Gameplay.HUD
 
         private void StepPendingKeyShift(int delta)
         {
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                YARG.Menu.Persistent.ToastManager.ToastWarning("Key Shift is locked mid-song during Online Co-Op to keep every player in the same pitch.");
+                return;
+            }
+
             bool wasPending = _keyShift.HasPendingChange;
             int before = _keyShift.PendingSemitones;
             int after = _keyShift.StepPending(delta);
@@ -664,6 +720,12 @@ namespace YARG.Gameplay.HUD
 
         private void ApplyPendingKeyAndRestart()
         {
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                YARG.Menu.Persistent.ToastManager.ToastWarning("Key Shift is locked mid-song during Online Co-Op.");
+                return;
+            }
+
             SongEntry? song = GameplayManager?.Song ?? GlobalVariables.State.CurrentSong;
             if (SettingsManager.Settings != null)
             {
@@ -717,7 +779,7 @@ namespace YARG.Gameplay.HUD
 
             for (int i = 0; i < GameplayManager.Players.Count; i++)
             {
-                if (GameplayManager.Players[i] is ProGuitarPlayer pg && !pg.IsBot)
+                if (GameplayManager.Players[i] is ProGuitarPlayer pg && !pg.IsBot && !pg.Player.IsRemote)
                 {
                     return pg;
                 }
@@ -796,6 +858,12 @@ namespace YARG.Gameplay.HUD
 
         private void ToggleSmartCapoMode()
         {
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                YARG.Menu.Persistent.ToastManager.ToastWarning("Smart Capo mode is locked mid-song during Online Co-Op. Adjust it in Pre-Song Lobby.");
+                return;
+            }
+
             bool wasPending = _keyShift.HasPendingChange;
             bool next = _keyShift.TogglePendingSmartCapo();
             if (SettingsManager.Settings != null)
@@ -854,7 +922,7 @@ namespace YARG.Gameplay.HUD
                 return true;
             }
 
-            return PlayerContainer.Players.Any(p => !p.Profile.IsBot && p.Profile.GameMode == GameMode.ProGuitar);
+            return PlayerContainer.Players.Any(p => !p.Profile.IsBot && !p.IsRemote && p.Profile.GameMode == GameMode.ProGuitar);
         }
 
         private bool ResolveCurrentHearGuitar(ProGuitarPlayer? rgPlayer)
@@ -914,7 +982,7 @@ namespace YARG.Gameplay.HUD
             {
                 for (int i = 0; i < GameplayManager.Players.Count; i++)
                 {
-                    if (GameplayManager.Players[i] is ProGuitarPlayer pg && !pg.IsBot)
+                    if (GameplayManager.Players[i] is ProGuitarPlayer pg && !pg.IsBot && !pg.Player.IsRemote)
                     {
                         pg.SetMonitorVolume(clamped);
                         pg.SetHearGuitar(hearGuitar);
@@ -968,7 +1036,7 @@ namespace YARG.Gameplay.HUD
             {
                 for (int i = 0; i < GameplayManager.Players.Count; i++)
                 {
-                    if (GameplayManager.Players[i] is ProGuitarPlayer pg && !pg.IsBot)
+                    if (GameplayManager.Players[i] is ProGuitarPlayer pg && !pg.IsBot && !pg.Player.IsRemote)
                     {
                         pg.SetMonitorTone(nextTone);
                     }
@@ -989,6 +1057,14 @@ namespace YARG.Gameplay.HUD
                 case "resume":
                     ResumeKeepingActiveKey();
                     break;
+                case "live_audio_rx":
+                {
+                    var next = YARG.Online.OnlineSessionManager.CycleDefaultLiveAudioListenMode();
+                    GameplayManager?.OnlineCoordinator?.ApplyLiveAudioListenModeToAllRemoteSeats(next);
+                    YARG.Menu.Persistent.ToastManager.ToastInformation($"Online Live Audio: {YARG.Online.OnlineSessionManager.FormatLiveAudioListenMode(next)}");
+                    RefreshScreen();
+                    break;
+                }
                 case "quick_settings":
                     Manager?.PushMenu(PauseMenuManager.Menu.QuickSettings);
                     break;

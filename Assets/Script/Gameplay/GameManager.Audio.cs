@@ -113,6 +113,32 @@ namespace YARG.Gameplay
             _backgroundStem = _stemStates.Count > 1 ? SongStem.Song : _stemStates.First().Key;
         }
 
+        public void RegisterRemoteInstrumentStems(YARG.Core.Instrument instrument)
+        {
+            bool hasStem = false;
+            foreach (var stem in instrument.ToSongStems())
+            {
+                var transformedStem = stem;
+                if (stem == SongStem.Bass && !_stemStates.ContainsKey(SongStem.Bass))
+                {
+                    transformedStem = SongStem.Rhythm;
+                }
+
+                if (transformedStem != _backgroundStem && _stemStates.TryGetValue(transformedStem, out var state))
+                {
+                    hasStem = true;
+                    ++state.Total;
+                    ++state.Audible;
+                }
+            }
+
+            if (!hasStem && _stemStates.TryGetValue(_backgroundStem, out var bgState))
+            {
+                bgState.Total += 2;
+                bgState.Audible += 2;
+            }
+        }
+
         public void ChangeStarPowerStatus(bool active)
         {
             StarPowerActivations += active ? 1 : -1;

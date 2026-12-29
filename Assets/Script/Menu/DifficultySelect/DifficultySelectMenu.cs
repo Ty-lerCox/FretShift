@@ -95,16 +95,39 @@ namespace YARG.Menu.DifficultySelect
             _focusedSeatIndex = 0;
 
             var song = GlobalVariables.State.CurrentSong;
-            _currentTranspose = song != null ? SongTransposeContainer.GetTransposeSemitones(song) : 0;
+            if (YARG.Online.OnlineSessionManager.IsClient &&
+                YARG.Online.OnlineSessionManager.CurrentSongState is { HasSong: true } cs)
+            {
+                _currentTranspose = cs.TransposeSemitones;
+                _songSpeed = cs.SongSpeed;
+            }
+            else
+            {
+                _currentTranspose = song != null ? YARG.Online.OnlineSessionManager.GetActiveTransposeOrDefault(song) : 0;
+            }
+
             if (SettingsManager.Settings != null)
             {
                 _lobbyVocalMixer.SyncFromCurrent(SettingsManager.Settings.VocalsVolume.Value);
             }
+
             AutoResolveSeatsForSong(song);
             if (song != null)
             {
                 EnsureVocalProfileLoadedAsync(song).Forget();
+                if (YARG.Online.OnlineSessionManager.IsHost)
+                {
+                    YARG.Online.OnlineSessionManager.NotifyHostSelectedSong(
+                        song,
+                        _songSpeed,
+                        _currentTranspose,
+                        (byte) YARG.Settings.SettingsManager.Settings.NoFail.Value,
+                        YARG.Tour.TourSessionManager.HasActiveGig);
+                }
             }
+
+            YARG.Online.OnlineSessionManager.SetLocalActivity(YARG.Core.Networking.Protocol.OnlinePeerActivity.InDifficultySelect);
+            YARG.Online.OnlineSessionManager.SessionStateChanged += OnOnlineSessionStateChanged;
         }
 
         private void AutoResolveSeatsForSong(SongEntry? song)
@@ -144,15 +167,37 @@ namespace YARG.Menu.DifficultySelect
             if (anyMutated)
             {
                 PlayerContainer.SaveProfiles();
+                if (YARG.Online.OnlineSessionManager.IsOnline)
+                {
+                    YARG.Online.OnlineSessionManager.SyncLocalSeatsToSession();
+                }
             }
         }
 
         protected override void OnScreenClosed()
         {
+            YARG.Online.OnlineSessionManager.SessionStateChanged -= OnOnlineSessionStateChanged;
             if (MenuManager.Instance?.Overshell != null)
             {
                 MenuManager.Instance.Overshell.CloseStrip();
             }
+        }
+
+        private void OnOnlineSessionStateChanged()
+        {
+            if (YARG.Online.OnlineSessionManager.IsClient &&
+                YARG.Online.OnlineSessionManager.CurrentSongState is { HasSong: true } cs)
+            {
+                _currentTranspose = cs.TransposeSemitones;
+                _songSpeed = cs.SongSpeed;
+                if (SongContainer.SongsByHash.TryGetValue(cs.SongHash, out var list) && list.Count > 0 &&
+                    (GlobalVariables.State.CurrentSong == null || !GlobalVariables.State.CurrentSong.Hash.Equals(list[0].Hash)))
+                {
+                    GlobalVariables.State.SetPlaybackSong(list[0]);
+                }
+            }
+
+            MarkDirty();
         }
 
         protected override void OnBuildScreen(RectTransform host)
@@ -369,6 +414,12 @@ namespace YARG.Menu.DifficultySelect
             }
 
             int readyCount = _humanPlayers.Count(p => !IsSeatSittingOut(p.Profile.Id));
+            var remoteSeats = YARG.Online.OnlineSessionManager.IsOnline
+                ? YARG.Online.OnlineSessionManager.GetRemoteSeats()
+                : new List<YARG.Core.Networking.Protocol.NetSeatDescriptor>();
+            int totalSeatsReady = readyCount + remoteSeats.Count(s => s.IsReady);
+            int totalSeatsCount = Math.Max(1, _humanPlayers.Count + remoteSeats.Count);
+
             int validYear = song != null && song.YearAsNumber > 0 && song.YearAsNumber < 3000 ? song.YearAsNumber : 0;
             string titleStr = song != null
                 ? $"{song.Name.Original}  —  {song.Artist.Original}" + (validYear > 0 ? $" ({validYear})" : string.Empty)
@@ -382,22 +433,47 @@ namespace YARG.Menu.DifficultySelect
                     ? MaterialTokens.Sky
                     : MaterialTokens.EmeraldMint;
 
+            string pillLabel = YARG.Online.OnlineSessionManager.IsOnline
+                ? $"ONLINE BAND {dot} {totalSeatsReady} / {totalSeatsCount} READY"
+                : $"1-CLICK READY {dot} {readyCount} / {Math.Max(1, _humanPlayers.Count)} READY";
+
+            var headerPills = new List<HeaderPillItem>
+            {
+                new HeaderPillItem(
+                    LiveVocalMixerState.FormatGuideVocalsPill(guideVocVol),
+                    guideCol,
+                    MaterialTokens.WithAlpha(guideCol, 0.16f),
+                    CycleLobbyGuideVocals),
+            };
+            if (song != null && YARG.Online.OnlineSessionManager.IsOnline && YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1)
+            {
+                var own = YARG.Online.OnlineSessionManager.EvaluateSongOwnership(song.Hash);
+                if (!own.RealGuitarTabConsistent)
+                {
+                    headerPills.Add(new HeaderPillItem(
+                        "DIFF REAL GUITAR TAB · CHECK VERSION",
+                        MaterialTokens.AmberSoft,
+                        MaterialTokens.WithAlpha(MaterialTokens.Amber, 0.20f)));
+                }
+            }
+
+            headerPills.Add(new HeaderPillItem(
+                pillLabel,
+                YARG.Online.OnlineSessionManager.IsOnline && !YARG.Online.OnlineSessionManager.LocalReady
+                    ? MaterialTokens.AmberSoft
+                    : MaterialTokens.EmeraldBright,
+                MaterialTokens.WithAlpha(
+                    YARG.Online.OnlineSessionManager.IsOnline && !YARG.Online.OnlineSessionManager.LocalReady
+                        ? MaterialTokens.Amber
+                        : MaterialTokens.Emerald,
+                    0.16f),
+                YARG.Online.OnlineSessionManager.IsOnline ? () => YARG.Online.OnlineSessionManager.ToggleLocalReady() : (Action?) null));
+
             _header.Bind(new TopHeaderProps
             {
                 Title = titleStr,
                 TitleFontSize = 32f,
-                RightPills = new[]
-                {
-                    new HeaderPillItem(
-                        LiveVocalMixerState.FormatGuideVocalsPill(guideVocVol),
-                        guideCol,
-                        MaterialTokens.WithAlpha(guideCol, 0.16f),
-                        CycleLobbyGuideVocals),
-                    new HeaderPillItem(
-                        $"1-CLICK READY {dot} {readyCount} / {Math.Max(1, _humanPlayers.Count)} READY",
-                        MaterialTokens.EmeraldBright,
-                        MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.16f)),
-                },
+                RightPills = headerPills,
             });
 
             BindTransposeAndCapoStrip(song, dot);
@@ -678,6 +754,10 @@ namespace YARG.Menu.DifficultySelect
                             capturedProf.CurrentDifficulty = capturedDiff;
                             capturedProf.DifficultyFallback = capturedDiff;
                             PlayerContainer.SaveProfiles();
+                            if (YARG.Online.OnlineSessionManager.IsOnline)
+                            {
+                                YARG.Online.OnlineSessionManager.SyncLocalSeatsToSession();
+                            }
                             RefreshScreen();
                         });
                     }
@@ -745,6 +825,80 @@ namespace YARG.Menu.DifficultySelect
                     LoadGameplay();
                 });
             }
+
+            // Append read-only Remote Bandmate seat cards during Online Co-Op
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                var remoteSeats = YARG.Online.OnlineSessionManager.GetRemoteSeats();
+                for (int r = 0; r < remoteSeats.Count; r++)
+                {
+                    var rs = remoteSeats[r];
+                    Color rAccent = seatAccents[(_humanPlayers.Count + r) % seatAccents.Length];
+                    bool isHostSeat = rs.OwnerPeerId == YARG.Core.Networking.Transport.NetPeerId.Host.Value;
+
+                    var rCard = MaterialLayout.CreatePanel(
+                        _columnsHost,
+                        $"RemoteSeatCol_{rs.SeatId}",
+                        MaterialTokens.BgWell,
+                        radius: 18,
+                        borderColor: MaterialTokens.WithAlpha(rAccent, 0.48f),
+                        borderThickness: 1,
+                        raycastTarget: false);
+                    MaterialLayout.SetLayout(rCard, width: 100f, flexW: 1f, flexH: 1f);
+                    MaterialLayout.AddVLayout(rCard, spacing: 10f, padding: new RectOffset(18, 18, 16, 16), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+                    var rHead = MaterialLayout.CreateChild(rCard, "RemoteHead");
+                    MaterialLayout.SetLayout(rHead, height: 34f, flexW: 1f, flexH: 0f);
+                    MaterialLayout.AddHLayout(rHead, spacing: 8f, align: TextAnchor.MiddleLeft);
+
+                    var rName = MaterialLayout.CreateText(rHead, rs.DisplayName, 22f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true);
+                    MaterialLayout.SetLayout(rName, height: MaterialLayout.SafeLineHeight(22f), flexW: 1f, flexH: 0f);
+
+                    var rRole = MaterialLayout.CreateText(rHead, isHostSeat ? "HOST" : "ONLINE", 12f, MaterialTokens.Cyan, FontWeight.Bold, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
+                    MaterialLayout.SetLayout(rRole, height: 20f, flexW: 0f, flexH: 0f);
+
+                    var rInst = MaterialLayout.CreateText(rCard, rs.Instrument.ToString().ToUpperInvariant(), 13f, rAccent, FontWeight.Bold, uppercase: true);
+                    rInst.characterSpacing = 1.2f;
+                    MaterialLayout.SetLayout(rInst, height: 18f, flexW: 1f, flexH: 0f);
+
+                    var rDiffs = rs.GameMode == GameMode.ProGuitar ? proGuitarDiffs : standardDiffs;
+                    foreach (var (diff, lbl) in rDiffs)
+                    {
+                        bool sel = rs.Difficulty == diff;
+                        var row = MaterialLayout.CreatePanel(
+                            rCard,
+                            $"RemoteDiff_{diff}",
+                            sel ? MaterialTokens.WithAlpha(rAccent, 0.28f) : MaterialTokens.WithAlpha(MaterialTokens.BgTonal, 0.6f),
+                            radius: 11,
+                            raycastTarget: false);
+                        MaterialLayout.SetLayout(row, height: 48f, flexW: 1f, flexH: 0f);
+                        MaterialLayout.AddHLayout(row, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleLeft);
+
+                        var rowTxt = MaterialLayout.CreateText(row, lbl, 19f, sel ? MaterialTokens.TextBright : MaterialTokens.TextMuted, FontWeight.Heavy, uppercase: true);
+                        MaterialLayout.SetLayout(rowTxt, height: 24f, flexW: 1f, flexH: 0f);
+                    }
+
+                    MaterialLayout.CreateSpacer(rCard, flexH: true);
+
+                    var rBar = MaterialLayout.CreatePanel(
+                        rCard,
+                        "RemoteReadyBar",
+                        rs.IsReady
+                            ? MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.16f)
+                            : MaterialTokens.WithAlpha(MaterialTokens.Amber, 0.18f),
+                        radius: 10,
+                        raycastTarget: false);
+                    MaterialLayout.SetLayout(rBar, height: 44f, flexW: 1f, flexH: 0f);
+                    MaterialLayout.AddHLayout(rBar, spacing: 8f, align: TextAnchor.MiddleCenter);
+
+                    string statusLbl = !rs.IsReady
+                        ? "NOT READY"
+                        : (isHostSeat ? "ONLINE HOST READY" : "REMOTE READY");
+                    var rStatus = MaterialLayout.CreateText(rBar, statusLbl, 16f, rs.IsReady ? MaterialTokens.Cyan : MaterialTokens.AmberSoft, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+                    rStatus.characterSpacing = 1.6f;
+                    MaterialLayout.SetLayout(rStatus, height: 22f, flexW: 0f, flexH: 0f);
+                }
+            }
         }
 
         // ---- Locked 5-Fret Actions ----
@@ -769,6 +923,10 @@ namespace YARG.Menu.DifficultySelect
                 profile.CurrentDifficulty = chartedOrder[next];
                 profile.DifficultyFallback = chartedOrder[next];
                 PlayerContainer.SaveProfiles();
+                if (YARG.Online.OnlineSessionManager.IsOnline)
+                {
+                    YARG.Online.OnlineSessionManager.SyncLocalSeatsToSession();
+                }
                 RefreshScreen();
             }
         }
@@ -842,6 +1000,12 @@ namespace YARG.Menu.DifficultySelect
 
         private void StepTranspose(int delta)
         {
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                ToastManager.ToastInformation("Key Shift is controlled by the Online Host.");
+                return;
+            }
+
             _currentTranspose += delta;
             if (_currentTranspose > 6) _currentTranspose = -6;
             if (_currentTranspose < -6) _currentTranspose = 6;
@@ -850,6 +1014,14 @@ namespace YARG.Menu.DifficultySelect
             if (song != null)
             {
                 SongTransposeContainer.SetTransposeSemitones(song.Hash.ToString(), _currentTranspose, song.RealGuitarDefaultTranspose);
+            }
+
+            if (YARG.Online.OnlineSessionManager.IsHost)
+            {
+                YARG.Online.OnlineSessionManager.NotifyHostSongSettingsChanged(
+                    _songSpeed,
+                    _currentTranspose,
+                    (byte) YARG.Settings.SettingsManager.Settings.NoFail.Value);
             }
 
             RefreshScreen();
@@ -1054,8 +1226,23 @@ namespace YARG.Menu.DifficultySelect
 
         private void CycleSongSpeed()
         {
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                ToastManager.ToastInformation("Song Speed is controlled by the Online Host.");
+                return;
+            }
+
             int idx = Array.FindIndex(SPEED_STEPS, s => Mathf.Approximately(s, _songSpeed));
             _songSpeed = SPEED_STEPS[(idx + 1) % SPEED_STEPS.Length];
+
+            if (YARG.Online.OnlineSessionManager.IsHost)
+            {
+                YARG.Online.OnlineSessionManager.NotifyHostSongSettingsChanged(
+                    _songSpeed,
+                    _currentTranspose,
+                    (byte) YARG.Settings.SettingsManager.Settings.NoFail.Value);
+            }
+
             RefreshScreen();
         }
 
@@ -1099,6 +1286,12 @@ namespace YARG.Menu.DifficultySelect
                 return;
             }
 
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                ToastManager.ToastInformation("Waiting for Online Host to launch the song...");
+                return;
+            }
+
             AutoResolveSeatsForSong(song);
 
             if (_humanPlayers.Count == 0)
@@ -1118,6 +1311,12 @@ namespace YARG.Menu.DifficultySelect
             foreach (var p in _humanPlayers)
             {
                 p.SittingOut = IsSeatSittingOut(p.Profile.Id);
+            }
+
+            if (YARG.Online.OnlineSessionManager.IsHost &&
+                !YARG.Online.OnlineSessionManager.TryHostLaunchGameplay(song, _songSpeed, _currentTranspose, out _))
+            {
+                return;
             }
 
             GlobalVariables.State.SongSpeed = _songSpeed;

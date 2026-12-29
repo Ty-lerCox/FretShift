@@ -159,17 +159,17 @@ namespace YARG.Assets.Script.Gameplay.Player
 
             if (EngineContainer != null)
             {
-                GameManager.EngineManager.Unregister(EngineContainer);
+                GameManager.GetEngineManagerFor(Player).Unregister(EngineContainer);
                 EngineContainer = null;
             }
 
             var engine = new YargFiveLaneKeysEngine(NoteTrack, SyncTrack, EngineParams, Player.Profile.IsBot);
-            EngineContainer = GameManager.EngineManager.Register(
+            EngineContainer = GameManager.GetEngineManagerFor(Player).Register(
                 engine: engine,
                 instrumentDifficulty: NoteTrack,
                 chart: Chart,
                 rockMeterPreset: Player.RockMeterPreset,
-                engineTimeOffset: InputCalibration);
+                engineTimeOffset: Player.IsRemote ? 0.0 : InputCalibration);
 
             HitWindow = EngineParams.HitWindow;
 
@@ -261,7 +261,10 @@ namespace YARG.Assets.Script.Gameplay.Player
             StrikelineAnimator.SetSustaining(false);
             _sustainCount = 0;
             WhammyFactor = 0;
-            GameManager.ChangeStemWhammyPitch(_stem, 0);
+            if (!Player.IsRemote)
+            {
+                GameManager.ChangeStemWhammyPitch(_stem, 0);
+            }
         }
 
         public override void SetPracticeSection(uint start, uint end)
@@ -447,7 +450,10 @@ namespace YARG.Assets.Script.Gameplay.Player
             if (_sustainCount > 0 && input.GetAction<ProKeysAction>() == ProKeysAction.TouchEffects)
             {
                 WhammyFactor = Mathf.Clamp01(input.Axis);
-                GameManager.ChangeStemWhammyPitch(_stem, WhammyFactor);
+                if (!Player.IsRemote)
+                {
+                    GameManager.ChangeStemWhammyPitch(_stem, WhammyFactor);
+                }
             }
         }
 
@@ -640,7 +646,10 @@ namespace YARG.Assets.Script.Gameplay.Player
             if (_sustainCount == 0)
             {
                 WhammyFactor = 0;
-                GameManager.ChangeStemWhammyPitch(_stem, 0);
+                if (!Player.IsRemote)
+                {
+                    GameManager.ChangeStemWhammyPitch(_stem, 0);
+                }
             }
         }
 
@@ -661,6 +670,11 @@ namespace YARG.Assets.Script.Gameplay.Player
 
         public override void SetStemMuteState(bool muted)
         {
+            if (Player.IsRemote)
+            {
+                return;
+            }
+
             if (IsStemMuted != muted)
             {
                 GameManager.ChangeStemMuteState(_stem, muted);

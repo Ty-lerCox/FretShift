@@ -94,6 +94,7 @@ namespace YARG
             YargLogger.LogFormatInfo("Saved {0} profiles", savedCount);
 
             AccountContainer.Init();
+            YARG.Online.OnlineSessionManager.Initialize();
 
             SettingsManager.LoadStartupSettings();
             GlobalAudioHandler.Initialize<BassAudioManager>();
@@ -121,6 +122,7 @@ namespace YARG
         private void Update()
         {
             GlobalAudioHandler.Update();
+            YARG.Online.OnlineSessionManager.Tick();
 
 #if UNITY_EDITOR
             bool muted = UnityEditor.EditorUtility.audioMasterMute;
@@ -147,6 +149,7 @@ namespace YARG
             CustomContentManager.SaveAll();
 
             ReplayContainer.Destroy();
+            YARG.Online.OnlineSessionManager.Shutdown();
             AccountContainer.Destroy();
             ScoreContainer.Destroy();
             InputManager.Destroy();

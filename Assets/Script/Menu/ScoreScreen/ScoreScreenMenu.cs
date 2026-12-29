@@ -256,6 +256,23 @@ namespace YARG.Menu.ScoreScreen
 
         private void ShowNextSong()
         {
+            YARG.Online.OnlineSessionManager.SetLocalActivity(YARG.Core.Networking.Protocol.OnlinePeerActivity.InScoreScreen);
+
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                var snap = YARG.Online.OnlineSessionManager.ActiveBandSnapshot;
+                bool hasMoreGigSongs = snap != null &&
+                    !string.IsNullOrEmpty(snap.ActiveGigId) &&
+                    snap.ActiveGigTotalSongs > 1 &&
+                    snap.ActiveGigSongIndex < snap.ActiveGigTotalSongs;
+                _nextSongContainer.SetActive(hasMoreGigSongs);
+                if (hasMoreGigSongs)
+                {
+                    _nextSongTitle.text = $"Waiting for Host to launch Song {Math.Min(snap!.ActiveGigSongIndex + 1, snap.ActiveGigTotalSongs)}/{snap.ActiveGigTotalSongs}...";
+                }
+                return;
+            }
+
             bool hasNext = Setlist.TryPeekNext(out var nextSong);
             _nextSongContainer.SetActive(hasNext);
             if (!hasNext)
@@ -534,11 +551,33 @@ namespace YARG.Menu.ScoreScreen
 
             _endEarlyButtonEntry = new NavigationScheme.Entry(MenuAction.Red, "Menu.ScoreScreen.EndSetlistEarly", () =>
             {
+                if (YARG.Online.OnlineSessionManager.IsClient)
+                {
+                    ToastManager.ToastInformation("Only the Online Host controls the setlist.");
+                    return;
+                }
+
                 if (YARG.Tour.TourSessionManager.HasActiveGig)
                 {
                     YARG.Tour.TourDialogs.ShowForfeitGigConfirmation(() =>
                     {
+                        var abortedGig = YARG.Tour.TourSessionManager.ActiveSession?.Gig;
                         YARG.Tour.TourSessionManager.AbortActiveGig("Ended setlist early before finishing the gig.");
+                        if (YARG.Online.OnlineSessionManager.IsHost && abortedGig != null)
+                        {
+                            var band = YARG.Accounts.AccountContainer.GetActiveBand();
+                            YARG.Online.OnlineSessionManager.Host?.BroadcastTourGigResult(new YARG.Core.Networking.Protocol.TourGigResultPacket
+                            {
+                                GigId = abortedGig.Id,
+                                GigName = abortedGig.Name,
+                                Passed = false,
+                                Aborted = true,
+                                IsWager = abortedGig.IsWager,
+                                HostNewEra = band?.CurrentEra ?? 1,
+                                HostNewTransport = band?.TransportTier ?? 0,
+                            });
+                            YARG.Online.OnlineSessionManager.RefreshHostBandSnapshot();
+                        }
                         Setlist.EndShow();
                         GlobalVariables.Instance.LoadScene(SceneIndex.Menu);
                     });
@@ -559,6 +598,21 @@ namespace YARG.Menu.ScoreScreen
 
             _restartButtonEntry = new NavigationScheme.Entry(MenuAction.Yellow, "Menu.ScoreScreen.RestartSong", () =>
             {
+                if (YARG.Online.OnlineSessionManager.IsClient)
+                {
+                    ToastManager.ToastInformation("Only the Online Host can restart the song.");
+                    return;
+                }
+
+                if (YARG.Online.OnlineSessionManager.IsHost && song != null)
+                {
+                    int tr = YARG.Online.OnlineSessionManager.GetActiveTransposeOrDefault(song);
+                    if (!YARG.Online.OnlineSessionManager.TryHostLaunchGameplay(song, GlobalVariables.State.SongSpeed, tr, out _))
+                    {
+                        return;
+                    }
+                }
+
                 _restartingSong = true;
                 GlobalVariables.Instance.LoadScene(SceneIndex.Gameplay);
             });
@@ -615,8 +669,30 @@ namespace YARG.Menu.ScoreScreen
                 return;
             }
 
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                // Guests never independently advance Setlist — return to Lobby/Menu while staying connected
+                // so the Host's next LoadSongCommand launches everyone together.
+                Setlist.EndShow();
+                GlobalVariables.Instance.LoadScene(SceneIndex.Menu);
+                return;
+            }
+
             if (Setlist.TryAdvance(out var nextSong))
             {
+                if (YARG.Online.OnlineSessionManager.IsHost)
+                {
+                    int nextTranspose = YARG.Song.SongTransposeContainer.GetTransposeSemitones(nextSong);
+                    if (!YARG.Online.OnlineSessionManager.TryHostLaunchGameplay(
+                        nextSong,
+                        GlobalVariables.State.SongSpeed,
+                        nextTranspose,
+                        out _))
+                    {
+                        return;
+                    }
+                }
+
                 // Reset CurrentSong and launch back into the Gameplay scene
                 GlobalVariables.State.SetPlaybackSong(nextSong);
                 GlobalVariables.Instance.LoadScene(SceneIndex.Gameplay);
@@ -634,9 +710,20 @@ namespace YARG.Menu.ScoreScreen
 
         private void OpenNextSongDifficultySelect()
         {
-            if (_analyzingReplay || !Setlist.TryAdvance(out var nextSong))
+            if (_analyzingReplay || YARG.Online.OnlineSessionManager.IsClient || !Setlist.TryAdvance(out var nextSong))
             {
                 return;
+            }
+
+            if (YARG.Online.OnlineSessionManager.IsHost)
+            {
+                int nextTranspose = YARG.Song.SongTransposeContainer.GetTransposeSemitones(nextSong);
+                YARG.Online.OnlineSessionManager.NotifyHostSelectedSong(
+                    nextSong,
+                    GlobalVariables.State.SongSpeed,
+                    nextTranspose,
+                    (byte) SettingsManager.Settings.NoFail.Value,
+                    YARG.Tour.TourSessionManager.HasActiveGig);
             }
 
             GlobalVariables.State.SetPlaybackSong(nextSong);
@@ -781,7 +868,7 @@ namespace YARG.Menu.ScoreScreen
             {
                 buttons.Add(_viewReplayButtonEntry);
             }
-            else if (!YARG.Tour.TourSessionManager.HasActiveGig)
+            else if (!YARG.Tour.TourSessionManager.HasActiveGig && !YARG.Online.OnlineSessionManager.IsClient)
             {
                 buttons.Add(_restartButtonEntry);
             }

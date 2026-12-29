@@ -382,6 +382,24 @@ namespace YARG.Settings
 
             public ToggleSetting ReduceNoteSpeedByDifficulty { get; } = new(true);
 
+            /// <summary>Render live scrolling highways and vocal pitch tracks for remote Online Co-Op bandmates.</summary>
+            public ToggleSetting ShowRemoteHighways { get; } = new(true);
+
+            /// <summary>Opt-in Phase C: broadcast your Real Guitar or Vocal Mic over 5 ms UDP audio to online bandmates.</summary>
+            public ToggleSetting OnlineLiveAudioBroadcast { get; } = new(false);
+
+            /// <summary>Apply lightweight amp/cabinet tone shaping to your broadcast Real Guitar DI signal.</summary>
+            public ToggleSetting OnlineLiveAudioGuitarAmpSim { get; } = new(true);
+
+            /// <summary>Default live audio listening mode for remote online bandmates (OFF = Studio Stems Only).</summary>
+            public DropdownSetting<YARG.Core.Networking.Protocol.LiveAudioListenMode> OnlineLiveAudioListenDefault { get; } =
+                new(YARG.Core.Networking.Protocol.LiveAudioListenMode.Off)
+                {
+                    YARG.Core.Networking.Protocol.LiveAudioListenMode.Off,
+                    YARG.Core.Networking.Protocol.LiveAudioListenMode.Mix50,
+                    YARG.Core.Networking.Protocol.LiveAudioListenMode.Live100,
+                };
+
             public SliderSetting ShowCursorTimer      { get; } = new(2f, 0f, 5f);
 
             public ToggleSetting PauseOnDeviceDisconnect { get; } = new(true);

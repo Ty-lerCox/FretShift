@@ -63,10 +63,12 @@ namespace YARG.Tour
         public static bool HasStartedGigSetlist => ActiveSession != null && ActiveSession.Outcomes.Count > 0;
 
         public static bool IsActiveGigForcingFail =>
-            ActiveSession != null && ActiveSession.Gig.Modifiers.Contains(GigModifierKind.NoSafetyNet);
+            (ActiveSession != null && ActiveSession.Gig.Modifiers.Contains(GigModifierKind.NoSafetyNet)) ||
+            (YARG.Online.OnlineSessionManager.ActiveRunCommand?.ForceNoSafetyNet ?? false);
 
         public static bool HasRowdyCrowdModifier =>
-            ActiveSession != null && ActiveSession.Gig.Modifiers.Contains(GigModifierKind.RowdyCrowd);
+            (ActiveSession != null && ActiveSession.Gig.Modifiers.Contains(GigModifierKind.RowdyCrowd)) ||
+            (YARG.Online.OnlineSessionManager.ActiveRunCommand?.RowdyCrowd ?? false);
 
         public static TourCatalogIndex GetOrRebuildTourIndex(bool forceRebuild = false)
         {
@@ -210,6 +212,15 @@ namespace YARG.Tour
                     {
                         list.Add(song);
                     }
+                }
+            }
+
+            if (YARG.Online.OnlineSessionManager.IsOnline && YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1)
+            {
+                var shared = list.Where(s => YARG.Online.OnlineSessionManager.IsSongOwnedByAllPeers(s.Hash)).ToList();
+                if (shared.Count > 0)
+                {
+                    return shared;
                 }
             }
 
