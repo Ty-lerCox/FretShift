@@ -222,7 +222,7 @@ namespace YARG.Gameplay.Player
             };
 
             bool keepStandard = SettingsManager.Settings?.RealGuitarKeepStandardTuning?.Value ?? true;
-            bool smartCapo = SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? true;
+            bool smartCapo = SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? false;
             int songTranspose = GameManager != null ? GameManager.SongTransposeSemitones : 0;
             _transposePlan = RealGuitarTranspose.ComputeForArrangement(_arrangement, songTranspose, keepStandard, smartCapo);
 

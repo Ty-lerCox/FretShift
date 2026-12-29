@@ -16,13 +16,13 @@ namespace YARG.Tour
 
         public int ActiveSemitones { get; private set; }
         public int PendingSemitones { get; private set; }
-        public bool ActiveSmartCapo { get; private set; } = true;
-        public bool PendingSmartCapo { get; private set; } = true;
+        public bool ActiveSmartCapo { get; private set; }
+        public bool PendingSmartCapo { get; private set; }
         public bool HasPendingKeyChange => PendingSemitones != ActiveSemitones;
         public bool HasPendingCapoChange => PendingSmartCapo != ActiveSmartCapo;
         public bool HasPendingChange => HasPendingKeyChange || HasPendingCapoChange;
 
-        public void Reset(int activeSemitones, bool activeSmartCapo = true)
+        public void Reset(int activeSemitones, bool activeSmartCapo = false)
         {
             int clamped = Math.Clamp(activeSemitones, MIN_SEMITONES, MAX_SEMITONES);
             ActiveSemitones = clamped;

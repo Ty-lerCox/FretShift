@@ -766,12 +766,14 @@ namespace YARG.Menu.MusicLibrary
             int bandDiff = Mathf.Clamp(song[Instrument.Band].Intensity, 0, 6);
             _songChartCountTxt.text = $"{chartedCount} Instruments Charted {dot} Band {bandDiff} / 6";
 
-            // Saved Key & Smart Capo
+            // Saved Key & Capo / Digital Shift
             int tr = SongTransposeContainer.GetTransposeSemitones(song);
             bool hasRgLink = song.TryLoadRealGuitarLink() != null;
+            bool smartCapoOptIn = YARG.Settings.SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? false;
+            string rgShiftMode = smartCapoOptIn ? "Smart Capo Auto-Drop" : "Digital Guitar Shift";
             _keyShiftValTxt.text = tr == 0
                 ? (hasRgLink ? "Original Key (0 st) · Real Guitar Linked" : "Original Key (0 st) · Direct")
-                : $"Saved Shift {tr:+#;-#;0} st · {(hasRgLink ? "Smart Capo Active" : "Runtime DSP Ready")}";
+                : $"Saved Shift {tr:+#;-#;0} st · {(hasRgLink ? rgShiftMode : "Runtime DSP Ready")}";
             _keyShiftBadgeTxt.text = tr == 0 ? "0 ST" : $"{tr:+#;-#;0} ST";
 
             // Connected Band Seats

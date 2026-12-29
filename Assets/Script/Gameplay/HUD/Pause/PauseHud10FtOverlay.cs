@@ -81,7 +81,7 @@ namespace YARG.Gameplay.HUD
                 ? GameplayManager.SongTransposeSemitones
                 : (song != null ? SongTransposeContainer.GetTransposeSemitones(song) : 0);
 
-            bool activeSmartCapo = SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? true;
+            bool activeSmartCapo = SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? false;
             var activeRgPlayer = FindActiveProGuitarPlayer();
             if (activeRgPlayer != null)
             {
@@ -662,26 +662,27 @@ namespace YARG.Gameplay.HUD
             bool smartCapo = _keyShift.PendingSmartCapo;
             var plan = RealGuitarTranspose.ComputeForArrangement(arr, pendingTranspose, keepStandard, smartCapo);
 
-            // Surface prominently whenever Real Guitar is seated (especially on any key shift, capoed song, or pending change)
-            bool showBanner = hasSeatedRg && (plan.OriginalCapo > 0 || pendingTranspose != 0 || _keyShift.HasPendingChange || !smartCapo);
+            // Surface whenever Real Guitar is seated so the guitarist always sees active Capo & Digital Shift mode
+            bool showBanner = hasSeatedRg;
             _smartCapoBannerWell.gameObject.SetActive(showBanner);
             if (!showBanner)
             {
                 return;
             }
 
-            bool capoChanged = plan.CapoDrop > 0 || _keyShift.HasPendingChange;
+            bool requiresPhysicalCapoMove = smartCapo && plan.CapoDrop > 0;
+            bool highlightGold = requiresPhysicalCapoMove || _keyShift.HasPendingChange;
             _smartCapoBannerTxt.text = plan.FormatCapoStatusBanner();
-            _smartCapoBannerTxt.color = capoChanged ? MaterialTokens.Gold : MaterialTokens.EmeraldBright;
-            _smartCapoBannerBg.color = capoChanged
+            _smartCapoBannerTxt.color = highlightGold ? MaterialTokens.Gold : MaterialTokens.Cyan;
+            _smartCapoBannerBg.color = highlightGold
                 ? MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.14f)
-                : MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.12f);
+                : MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.12f);
 
-            _smartCapoModeChipTxt.text = smartCapo ? "Smart Capo: AUTO-DROP" : "KEEP CAPO ON";
-            _smartCapoModeChipTxt.color = smartCapo ? MaterialTokens.EmeraldBright : MaterialTokens.CyanDarkText;
+            _smartCapoModeChipTxt.text = smartCapo ? "SMART CAPO: AUTO-DROP" : "KEEP CAPO (DIGITAL)";
+            _smartCapoModeChipTxt.color = smartCapo ? MaterialTokens.CyanDarkText : MaterialTokens.EmeraldBright;
             _smartCapoModeChipBg.color = smartCapo
-                ? MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.22f)
-                : MaterialTokens.Gold;
+                ? MaterialTokens.Gold
+                : MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.22f);
         }
 
         private static RealGuitarArrangement? TryLoadFirstGuitarArrangement(SongEntry song)

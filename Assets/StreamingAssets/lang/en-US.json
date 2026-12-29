@@ -2934,7 +2934,7 @@
             },
             "RealGuitarSmartCapoSubtraction": {
                 "Name": "Smart Capo Auto-Drop",
-                "Description": "Automatically lowers or removes the physical capo fret position when shifting a song's key downward. Turn off to keep your original capo clamped in place and shift guitar monitoring instead."
+                "Description": "Off by default (Keep Original Capo / Pure Digital Transpose — keeps your capo clamped in place and shifts guitar monitoring like a drop pedal). Turn on to automatically lower or remove the physical capo fret on negative key shifts."
             },
             "RealGuitarWasapiChannel": {
                 "Name": "Guitar Windows Input Channel",

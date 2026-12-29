@@ -246,7 +246,7 @@ namespace YARG.Menu.DifficultySelect
             MaterialLayout.SetLayout(topRow, height: 18f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(topRow, spacing: 6f, align: TextAnchor.MiddleLeft);
 
-            var k = MaterialLayout.CreateText(topRow, "SMART CAPO", 11.5f, MaterialTokens.EmeraldMint, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            var k = MaterialLayout.CreateText(topRow, "REAL GUITAR CAPO", 11.5f, MaterialTokens.EmeraldMint, FontWeight.Bold, uppercase: true, allowOverflow: true);
             k.characterSpacing = 1.2f;
             MaterialLayout.SetLayout(k, height: 16f, flexW: 1f, flexH: 0f);
 
@@ -254,10 +254,13 @@ namespace YARG.Menu.DifficultySelect
             modeChipBg = chip.GetComponent<Image>();
             MaterialLayout.SetLayout(chip, height: 18f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(chip, padding: new RectOffset(7, 7, 0, 0), align: TextAnchor.MiddleCenter);
-            modeChipTxt = MaterialLayout.CreateText(chip, "AUTO-DROP", 10.5f, MaterialTokens.EmeraldBright, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            modeChipTxt = MaterialLayout.CreateText(chip, "KEEP CAPO", 10.5f, MaterialTokens.EmeraldBright, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
             MaterialLayout.SetLayout(modeChipTxt, height: 14f, flexW: 0f, flexH: 0f);
 
-            valTxt = MaterialLayout.CreateText(tile, string.Empty, 21f, MaterialTokens.EmeraldMint, FontWeight.Heavy, uppercase: true);
+            valTxt = MaterialLayout.CreateText(tile, string.Empty, 20f, MaterialTokens.EmeraldMint, FontWeight.Heavy, uppercase: true, allowOverflow: false);
+            valTxt.enableAutoSizing = true;
+            valTxt.fontSizeMin = 13.5f;
+            valTxt.fontSizeMax = 20.5f;
             MaterialLayout.SetLayout(valTxt, height: MaterialLayout.SafeLineHeight(21f), flexW: 1f, flexH: 0f);
 
             subTxt = MaterialLayout.CreateText(tile, string.Empty, 12.5f, MaterialTokens.TextSecondary, FontWeight.Regular);
@@ -377,10 +380,10 @@ namespace YARG.Menu.DifficultySelect
             BindVocalAutoFitTile(song, hasVocals, dot);
 
             bool keepStandard = SettingsManager.Settings?.RealGuitarKeepStandardTuning?.Value ?? true;
-            bool smartCapo = SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? true;
-            _capoModeChipTxt.text = smartCapo ? "AUTO-DROP" : "KEEP CAPO ON";
-            _capoModeChipTxt.color = smartCapo ? MaterialTokens.EmeraldBright : MaterialTokens.CyanDarkText;
-            _capoModeChipBg.color = smartCapo ? MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.22f) : MaterialTokens.Gold;
+            bool smartCapo = SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? false;
+            _capoModeChipTxt.text = smartCapo ? "AUTO-DROP" : "KEEP CAPO";
+            _capoModeChipTxt.color = smartCapo ? MaterialTokens.CyanDarkText : MaterialTokens.EmeraldBright;
+            _capoModeChipBg.color = smartCapo ? MaterialTokens.Gold : MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.22f);
 
             var link = song?.TryLoadRealGuitarLink();
             if (link != null)
@@ -405,28 +408,30 @@ namespace YARG.Menu.DifficultySelect
                 }
 
                 var plan = RealGuitarTranspose.ComputeForArrangement(arr, _currentTranspose, keepStandard, smartCapo);
-                if (!smartCapo && plan.OriginalCapo > 0)
+                if (!smartCapo)
                 {
-                    _capoVal.text = $"KEEP CAPO FRET {plan.OriginalCapo}";
-                    _capoVal.color = MaterialTokens.Gold;
-                    _capoSub.text = $"Capo unchanged {dot} Monitor {plan.GuitarMonitorShift:+#;-#;0} st";
+                    _capoVal.text = plan.FormatCapoStatusBanner();
+                    _capoVal.color = MaterialTokens.EmeraldMint;
+                    _capoSub.text = plan.OriginalCapo > 0
+                        ? $"Keep Capo on Fret {plan.OriginalCapo} {dot} Original shapes (Click for Auto-Drop)"
+                        : $"Pure Digital Transpose {dot} Click for Smart Capo Auto-Drop";
                 }
                 else
                 {
-                    _capoVal.text = plan.EffectiveCapo == 0
-                        ? "NO CAPO -> PLAY OPEN"
-                        : $"CAPO FRET {plan.EffectiveCapo}";
-                    _capoVal.color = MaterialTokens.EmeraldMint;
+                    _capoVal.text = plan.FormatCapoStatusBanner();
+                    _capoVal.color = plan.CapoDrop > 0 ? MaterialTokens.Gold : MaterialTokens.EmeraldMint;
                     _capoSub.text = $"Chart Capo {plan.OriginalCapo} + {_currentTranspose:+#;-#;0} st -> Monitor {plan.GuitarMonitorShift:+#;-#;0} st";
                 }
             }
             else
             {
-                _capoVal.text = _currentTranspose == 0 ? "STANDARD E · DIRECT" : $"MONITOR {_currentTranspose:+#;-#;0} ST";
-                _capoVal.color = smartCapo ? MaterialTokens.EmeraldMint : MaterialTokens.Gold;
+                _capoVal.text = _currentTranspose == 0
+                    ? "STANDARD E · DIRECT"
+                    : $"OPEN NECK · DIGITAL SHIFT {_currentTranspose:+#;-#;0} ST";
+                _capoVal.color = smartCapo ? MaterialTokens.Gold : MaterialTokens.EmeraldMint;
                 _capoSub.text = smartCapo
-                    ? $"Smart Capo: Auto-Drop {dot} Click to toggle"
-                    : $"Keep Original Capo ON {dot} Click to toggle";
+                    ? $"Smart Capo: Auto-Drop ON {dot} Click for Keep Capo"
+                    : $"Keep Original Capo (Digital Shift) {dot} Click for Auto-Drop";
             }
 
             int spdPct = Mathf.RoundToInt(_songSpeed * 100f);
@@ -927,7 +932,7 @@ namespace YARG.Menu.DifficultySelect
             SettingsManager.SaveSettings();
             ToastManager.ToastInformation(next
                 ? "Smart Capo: AUTO-DROP enabled (lowers capo fret first on negative key shifts)"
-                : "Smart Capo: KEEP CAPO ON (keeps original capo clamped, shifts guitar monitor)");
+                : "Keep Original Capo (Pure Digital Transpose — keep capo in place, full monitor shift)");
             RefreshScreen();
         }
 

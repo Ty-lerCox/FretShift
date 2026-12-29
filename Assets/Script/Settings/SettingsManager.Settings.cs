@@ -656,8 +656,8 @@ namespace YARG.Settings
             /// <summary>Keep Standard E tuning for uniformly detuned songs (e.g. D-Standard) and pitch-shift guitar monitoring instead</summary>
             public ToggleSetting RealGuitarKeepStandardTuning { get; } = new(true);
 
-            /// <summary>Automatically lower or remove physical capo fret position when transposing downward (off = Keep Original Capo)</summary>
-            public ToggleSetting RealGuitarSmartCapoSubtraction { get; } = new(true);
+            /// <summary>Opt-in Smart Capo Auto-Drop (off by default = Keep Original Capo / Pure Digital Transpose like a drop pedal)</summary>
+            public ToggleSetting RealGuitarSmartCapoSubtraction { get; } = new(false);
 
             /// <summary>How loud you hear your own guitar in Real Guitar</summary>
             public VolumeSetting RealGuitarVolume { get; } = new(0.8f);
