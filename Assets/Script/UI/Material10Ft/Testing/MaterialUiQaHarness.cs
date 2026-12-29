@@ -48,6 +48,11 @@ namespace YARG.UI.Material10Ft.Testing
 
         public static void TryStartFromCommandLine()
         {
+            if (Wave3FunctionalQaRunner.TryStartFromCommandLine())
+            {
+                return;
+            }
+
             if (Settings10FtE2ERunner.TryStartFromCommandLine())
             {
                 return;
@@ -172,16 +177,15 @@ namespace YARG.UI.Material10Ft.Testing
                 if (MenuManager.Instance.Overshell != null)
                 {
                     var dock = MenuManager.Instance.Overshell.StageDockOverlay;
-                    dock.QaSetSimulatedMode(1);
+                    dock.QaSetDockMode(StageDock10FtOverlay.DockMode.Join);
                     MenuManager.Instance.Overshell.OpenStageDock();
                     await UniTask.Delay(180);
                     await CaptureScreenAsync(Path.Combine(captureDir, "v3_14a_overshell_join.png"));
 
-                    dock.QaSetSimulatedMode(2);
+                    dock.QaSetDockMode(StageDock10FtOverlay.DockMode.SeatDrawers);
                     await UniTask.Delay(180);
                     await CaptureScreenAsync(Path.Combine(captureDir, "v3_14b_overshell_seat_drawer.png"));
 
-                    dock.QaSetSimulatedMode(0);
                     MenuManager.Instance.Overshell.CloseStageDock();
                 }
 

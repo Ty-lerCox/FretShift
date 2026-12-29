@@ -8,6 +8,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using YARG.Accounts;
+using YARG.Audio.BASS;
 using YARG.Core;
 using YARG.Core.Audio;
 using YARG.Core.Game;
@@ -24,14 +25,10 @@ using YARG.UI.Material10Ft;
 namespace YARG.Menu.Overshell
 {
     /// <summary>
-    /// FretShift AAA UI v3 Stage Dock Overshell implementing BOTH Stitch Wave 3 screens:
-    /// - <c>V3-14A · Press Start to Join (Stage Dock)</c>: Bottom-anchored 4-seat Stage Dock over dimmed active menu.
-    ///   Expanded 560px join drawer shows live detected hardware bar, scrollable Choose Your Profile list with
-    ///   Warm Alabaster (#F7F3EB) inverted focus pill + [G Join], [Y] Quick New Profile, and adjacent Ready / Open seats.
-    /// - <c>V3-14B · Active Player Seat Drawers (4P Couch Co-Op)</c>: 1 to 4 simultaneous equal-width vertical cards
-    ///   with 1-Click Microphone Picker ([O] cycle + live dBFS meter), Guitar Input &amp; Tone / Controller / Kit status,
-    ///   Instrument, Difficulty, Vocal Range, tactile Note Speed slider, Lefty Flip / Bot, Highway &amp; Camera,
-    ///   Linked Wallet, [B] Edit Profile &amp; Bindings (jumps straight to V3-10B!), and soft-crimson Drop Out Seat pill.
+    /// FretShift AAA UI v3 Stage Dock Overshell backed 100% by real YARG player seating,
+    /// device ownership, microphone dBFS polling, and Real Guitar audio settings:
+    /// - V3-14A · Press Start to Join (scrollable profile list + real detected hardware bar)
+    /// - V3-14B · Active Player Seat Drawers (up to 4 simultaneous live seats)
     /// </summary>
     public sealed class StageDock10FtOverlay : MaterialScreenBase
     {
@@ -41,7 +38,7 @@ namespace YARG.Menu.Overshell
             SeatDrawers = 1,
         }
 
-        private sealed class SimulatedSeatData
+        private sealed class SeatCardViewModel
         {
             public string Name = string.Empty;
             public string RoleSub = string.Empty;
@@ -50,19 +47,29 @@ namespace YARG.Menu.Overshell
             public string HwStatus = string.Empty;
             public string HwTitle = string.Empty;
             public string HwSub = string.Empty;
-            public float HwMeterFrac;
             public string Instrument = string.Empty;
             public string Difficulty = string.Empty;
             public string ExtraLabel = string.Empty;
             public string ExtraValue = string.Empty;
-            public float NoteSpeed = 1.40f;
+            public float NoteSpeed = 5f;
             public string SpeedLabel = "Note Speed";
             public string ToggleRowLabel = "Lefty Flip · Bot";
             public string ToggleRowVal = "Off · Off";
-            public string HighwayCamera = "Studio Wide";
+            public string HighwayCamera = string.Empty;
             public string WalletLine = string.Empty;
             public bool IsMicCard;
+            public bool IsRealGuitarCard;
+            public bool HasBoundMic;
             public bool IsFocused;
+            public BassMicDevice? MicDevice;
+        }
+
+        private sealed class LiveMicMeterEntry
+        {
+            public BassMicDevice Mic = null!;
+            public RectTransform FillRt = null!;
+            public TextMeshProUGUI StatusTxt = null!;
+            public float HoldDb = -60f;
         }
 
         private static readonly (GameMode Mode, Instrument Inst, string Label)[] QuickInstrumentOrder =
@@ -86,24 +93,51 @@ namespace YARG.Menu.Overshell
         private int _activeJoinSeatIdx;
         private int _joinProfileFocusIdx;
         private readonly List<YargProfile> _availableProfiles = new();
-        private float _meterAnimPhase;
+        private readonly List<RectTransform> _joinProfileRowRts = new();
+        private readonly List<LiveMicMeterEntry> _liveMicMeters = new();
+        private float _micPollTimer;
 
         private MaterialScreenShell _shell = null!;
         private TextMeshProUGUI _topLeftSubTxt = null!;
         private TextMeshProUGUI _topRightStatusTxt = null!;
         private RectTransform _dockRowHost = null!;
-        private readonly List<RectTransform> _liveMeterFills = new();
+        private ScrollRect? _joinListScroll;
 
         public Action? RequestClose;
 
 #if UNITY_EDITOR || YARG_DEV_BUILD
-        private int _qaMode; // 0 = live, 1 = V3-14A join preview, 2 = V3-14B 4P active drawers preview
+        public DockMode CurrentDockMode => _mode;
 
-        public void QaSetSimulatedMode(int mode)
+        public void QaSetDockMode(DockMode mode)
         {
-            _qaMode = mode;
-            _mode = mode == 2 ? DockMode.SeatDrawers : DockMode.Join;
+            _mode = mode;
             if (isActiveAndEnabled) RefreshScreen();
+        }
+
+        public int QaGetJoinProfileRowCount() => _joinProfileRowRts.Count;
+
+        public bool QaClickJoinProfile(int idx)
+        {
+            if (idx < 0 || idx >= _availableProfiles.Count) return false;
+            JoinWithProfile(_availableProfiles[idx]);
+            return true;
+        }
+
+        public bool QaCycleSeatInstrument(int seatIdx)
+        {
+            var seated = PlayerContainer.Players.Where(p => !p.Profile.IsBot).ToList();
+            if (seatIdx < 0 || seatIdx >= seated.Count) return false;
+            CycleSeatInstrument(seated[seatIdx]);
+            return true;
+        }
+
+        public bool QaDropOutSeat(int seatIdx)
+        {
+            var seated = PlayerContainer.Players.Where(p => !p.Profile.IsBot).ToList();
+            if (seatIdx < 0 || seatIdx >= seated.Count) return false;
+            PlayerContainer.DisposePlayer(seated[seatIdx]);
+            if (isActiveAndEnabled) RefreshScreen();
+            return true;
         }
 #endif
 
@@ -116,11 +150,10 @@ namespace YARG.Menu.Overshell
             PlayerContainer.PlayerRemoved += OnPlayersChanged;
 
             int seatedCount = PlayerContainer.Players.Count(p => !p.Profile.IsBot);
-#if UNITY_EDITOR || YARG_DEV_BUILD
-            if (_qaMode == 1) { _mode = DockMode.Join; return; }
-            if (_qaMode == 2) { _mode = DockMode.SeatDrawers; return; }
-#endif
-            _mode = seatedCount > 0 ? DockMode.SeatDrawers : DockMode.Join;
+            if (_mode != DockMode.Join && _mode != DockMode.SeatDrawers)
+            {
+                _mode = seatedCount > 0 ? DockMode.SeatDrawers : DockMode.Join;
+            }
             _activeJoinSeatIdx = Mathf.Clamp(seatedCount, 0, 3);
             _joinProfileFocusIdx = 0;
         }
@@ -137,26 +170,40 @@ namespace YARG.Menu.Overshell
         {
             base.Update();
 
-            if (_liveMeterFills.Count > 0)
+            if (_liveMicMeters.Count == 0) return;
+
+            _micPollTimer += Time.unscaledDeltaTime;
+            if (_micPollTimer < 0.06f) return;
+            _micPollTimer = 0f;
+
+            for (int i = 0; i < _liveMicMeters.Count; i++)
             {
-                _meterAnimPhase += Time.unscaledDeltaTime * 3.4f;
-                for (int i = 0; i < _liveMeterFills.Count; i++)
+                var entry = _liveMicMeters[i];
+                if (entry.FillRt == null) continue;
+
+                float peak = entry.Mic.TakePeakDecibels();
+                if (float.IsFinite(peak))
                 {
-                    var rt = _liveMeterFills[i];
-                    if (rt == null) continue;
-                    float baseFrac = 0.62f + 0.14f * Mathf.Sin(_meterAnimPhase + i * 1.4f);
-                    rt.anchorMax = new Vector2(Mathf.Clamp01(baseFrac), 1f);
+                    entry.HoldDb = Mathf.Max(peak, entry.HoldDb - 1.5f);
                 }
+                else
+                {
+                    entry.HoldDb = Mathf.Max(-60f, entry.HoldDb - 1.5f);
+                }
+
+                float clampedDb = Mathf.Clamp(entry.HoldDb, -60f, 0f);
+                float frac = Mathf.InverseLerp(-60f, 0f, clampedDb);
+                entry.FillRt.anchorMax = new Vector2(Mathf.Clamp01(frac), 1f);
+                entry.StatusTxt.text = clampedDb <= -59f ? "Silent" : $"{Mathf.RoundToInt(clampedDb)} dBFS";
             }
         }
 
         protected override void OnBuildScreen(RectTransform host)
         {
-            // Warm espresso scrim over active underlying menu (opaque enough to prevent header/footer double-text bleed!)
             var scrim = MaterialLayout.CreatePanel(
                 host,
                 "StageDockDimScrim",
-                new Color(14f / 255f, 12f / 255f, 11f / 255f, 0.92f),
+                new Color(14f / 255f, 12f / 255f, 11f / 255f, 0.96f),
                 radius: 0,
                 raycastTarget: true);
             MaterialLayout.Stretch(scrim);
@@ -200,7 +247,6 @@ namespace YARG.Menu.Overshell
 
             BuildTopStatusCapsules(_shell.TopBarSlot);
 
-            // Bottom-anchored 4-seat Stage Dock row inside BodySlot
             MaterialLayout.AddVLayout(
                 _shell.BodySlot,
                 spacing: 0f,
@@ -227,7 +273,6 @@ namespace YARG.Menu.Overshell
             MaterialLayout.SetLayout(bar, flexW: 1f, flexH: 1f);
             MaterialLayout.AddHLayout(bar, spacing: 16f, padding: new RectOffset(44, 44, 18, 0), align: TextAnchor.MiddleLeft);
 
-            // Left Identity Pill
             var leftPill = MaterialLayout.CreateSdfPill(
                 bar,
                 "StageDockLeftPill",
@@ -242,7 +287,6 @@ namespace YARG.Menu.Overshell
 
             MaterialLayout.CreateSpacer(bar, flexW: true);
 
-            // Right Live Hardware / Seating Pill
             var rightPill = MaterialLayout.CreateSdfPill(
                 bar,
                 "StageDockRightPill",
@@ -252,27 +296,16 @@ namespace YARG.Menu.Overshell
             MaterialLayout.SetLayout(rightPill, height: 42f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(rightPill, spacing: 9f, padding: new RectOffset(18, 20, 0, 0), align: TextAnchor.MiddleCenter);
             MaterialLayout.CreateStatusDot(rightPill, MaterialTokens.StageSage, size: 9f);
-            _topRightStatusTxt = MaterialLayout.CreateText(rightPill, "Hardware Ready", 13.5f, MaterialTokens.StageSage, FontWeight.Bold, allowOverflow: true);
+            _topRightStatusTxt = MaterialLayout.CreateText(rightPill, "Scanning Hardware", 13.5f, MaterialTokens.StageSage, FontWeight.Bold, allowOverflow: true);
             MaterialLayout.SetLayout(_topRightStatusTxt, height: 20f);
         }
 
         protected override void RefreshScreen()
         {
-            _liveMeterFills.Clear();
+            _liveMicMeters.Clear();
+            _joinProfileRowRts.Clear();
+            _joinListScroll = null;
             _dockRowHost.DestroyChildren();
-
-#if UNITY_EDITOR || YARG_DEV_BUILD
-            if (_qaMode == 1)
-            {
-                BuildSimulatedJoinDockV314A();
-                return;
-            }
-            if (_qaMode == 2)
-            {
-                BuildSimulatedSeatDrawersV314B();
-                return;
-            }
-#endif
 
             if (_mode == DockMode.Join)
             {
@@ -285,16 +318,19 @@ namespace YARG.Menu.Overshell
         }
 
         // =========================================================================
-        // V3-14A · PRESS START TO JOIN (STAGE DOCK)
+        // V3-14A · PRESS START TO JOIN (SCROLLABLE PROFILE LIST)
         // =========================================================================
 
         private void BuildLiveJoinDock()
         {
             string dot = MaterialTokens.MidDot();
             int micCount = MicrophoneWatcher.Connected.Count;
-            int ctrlCount = InputSystem.devices.Count(d => d is not Mouse && !IgnoredDevices.IsIgnored(d));
+            int ctrlCount = InputSystem.devices.Count(d => d != null && d is not Mouse && !IgnoredDevices.IsIgnored(d));
+            var rgInputRaw = SettingsManager.Settings?.RealGuitarInput?.Value ?? RealGuitarInputs.AUTO;
+            string rgDisplay = RealGuitarInputs.DisplayName(rgInputRaw);
+
             _topLeftSubTxt.text = $"Stage Dock Overshell {dot} Drop In or Switch Bandmates From Any Menu";
-            _topRightStatusTxt.text = $"{ctrlCount + micCount} Instruments Ready {dot} Rocksmith USB & Audio Active";
+            _topRightStatusTxt.text = $"{ctrlCount} Controller(s) {dot} {micCount} Mic(s) Detected";
 
             _availableProfiles.Clear();
             _availableProfiles.AddRange(PlayerContainer.Profiles.Where(p => p != null && !p.IsBot && !PlayerContainer.IsProfileTaken(p)));
@@ -302,18 +338,23 @@ namespace YARG.Menu.Overshell
 
             var seated = PlayerContainer.Players.Where(p => !p.Profile.IsBot).Take(4).ToList();
 
-            // Active Expanded Join Drawer (560px)
+            string hwLine = micCount > 0 || ctrlCount > 0
+                ? $"{ctrlCount} Controller(s) {dot} {micCount} Mic(s) Ready"
+                : "No Controllers or Mics Detected";
+            string hwSub = $"Real Guitar Input: {rgDisplay}";
+            string statusBadge = (ctrlCount + micCount) > 0 ? "Detected" : "Check USB";
+
             MountJoinDrawerCard(
                 _dockRowHost,
                 seatNumber: _activeJoinSeatIdx + 1,
-                hwLine: micCount > 0 ? $"Audio / Mic Ready {dot} {micCount} Connected" : "Controller Ready · Low Latency",
-                hwSub: "Auto-detected hardware · 48 kHz",
+                hwLine: hwLine,
+                hwSub: hwSub,
+                hwBadge: statusBadge,
                 profiles: _availableProfiles,
                 focusIdx: _joinProfileFocusIdx,
                 onPickProfile: JoinWithProfile,
                 onQuickCreate: QuickCreateAndJoinProfile);
 
-            // Adjacent Ready Seats + Open Seats
             int slotsRemaining = 3;
             for (int i = 0; i < seated.Count && slotsRemaining > 0; i++)
             {
@@ -324,7 +365,7 @@ namespace YARG.Menu.Overshell
                     seatNumber: i + 1,
                     name: acc?.DisplayName ?? p.Profile.Name,
                     sub: $"{p.Profile.CurrentInstrument} {dot} {p.Profile.CurrentDifficulty}",
-                    meta: $"Speed {p.Profile.NoteSpeed:0.#}x",
+                    meta: $"Speed {p.Profile.NoteSpeed:0.##}",
                     onClick: () => { _mode = DockMode.SeatDrawers; RefreshScreen(); });
                 slotsRemaining--;
             }
@@ -332,7 +373,13 @@ namespace YARG.Menu.Overshell
             int nextOpenNum = seated.Count + 2;
             while (slotsRemaining > 0)
             {
-                MountOpenDashedSeat(_dockRowHost, Math.Min(4, nextOpenNum++), () => RefreshScreen());
+                int targetSeat = Math.Min(4, nextOpenNum++) - 1;
+                MountOpenDashedSeat(_dockRowHost, targetSeat + 1, () =>
+                {
+                    _activeJoinSeatIdx = targetSeat;
+                    _mode = DockMode.Join;
+                    RefreshScreen();
+                });
                 slotsRemaining--;
             }
 
@@ -349,65 +396,16 @@ namespace YARG.Menu.Overshell
             });
         }
 
-#if UNITY_EDITOR || YARG_DEV_BUILD
-        private void BuildSimulatedJoinDockV314A()
-        {
-            _topLeftSubTxt.text = "Stage Dock Overshell · Drop In or Switch Bandmates From Any Menu";
-            _topRightStatusTxt.text = "3 Instruments Ready · Rocksmith USB & Focusrite ASIO Active";
-
-            var demoProfiles = new List<YargProfile>
-            {
-                new() { Name = "Maya", GameMode = GameMode.ProGuitar, CurrentInstrument = Instrument.ProGuitar_22Fret, CurrentDifficulty = Difficulty.Expert },
-                new() { Name = "Alex Mercer", GameMode = GameMode.FiveFretGuitar, CurrentInstrument = Instrument.FiveFretGuitar, CurrentDifficulty = Difficulty.Expert },
-                new() { Name = "Guest Guitarist", GameMode = GameMode.FiveFretGuitar, CurrentInstrument = Instrument.FiveFretGuitar, CurrentDifficulty = Difficulty.Hard },
-            };
-
-            MountJoinDrawerCard(
-                _dockRowHost,
-                seatNumber: 1,
-                hwLine: "Rocksmith USB · Real Guitar 22",
-                hwSub: "Focusrite ASIO Backup Ready · 48 kHz",
-                profiles: demoProfiles,
-                focusIdx: 0,
-                onPickProfile: null,
-                onQuickCreate: null,
-                overrideSubtitles: new[]
-                {
-                    "Real Guitar 22 · Expert · Account Linked",
-                    "5-Fret Lead · Expert · Rank 21",
-                    "Local Couch Guest · No Account Link",
-                },
-                overrideRightCues: new[] { "Join", "$4,180", "Local" });
-
-            MountCompactReadySeat(_dockRowHost, 2, "Jordan", "Vocals · Hard · Focusrite USB Ch 1-2", "Baritenor C3-D4", () => QaSetSimulatedMode(2));
-            MountCompactReadySeat(_dockRowHost, 3, "Sam", "5-Fret Lead · Expert · Riffmaster", "Speed 1.4x", () => QaSetSimulatedMode(2));
-            MountOpenDashedSeat(_dockRowHost, 4, null);
-
-            _shell.Footer.Bind(new FretFooterProps
-            {
-                Hints = new[]
-                {
-                    new FretHintItem(MaterialTokens.FretGreenFill, "Join Selected Profile"),
-                    new FretHintItem(MaterialTokens.FretRedFill, "Close Stage Dock"),
-                    new FretHintItem(MaterialTokens.FretYellowFill, "Quick New Profile"),
-                    new FretHintItem(MaterialTokens.SurfaceContainerHigh, "Toggle Seat Options", null, FretPromptKind.Start),
-                },
-                RightCaption = "Stage Dock Available on Main Menu, Quickplay & Band Tour",
-            });
-        }
-#endif
-
         private void MountJoinDrawerCard(
             RectTransform parent,
             int seatNumber,
             string hwLine,
             string hwSub,
+            string hwBadge,
             IReadOnlyList<YargProfile> profiles,
             int focusIdx,
-            Action<YargProfile>? onPickProfile,
-            Action? onQuickCreate,
-            string[]? overrideSubtitles = null,
-            string[]? overrideRightCues = null)
+            Action<YargProfile> onPickProfile,
+            Action onQuickCreate)
         {
             var card = MaterialLayout.CreateSdfSurface(
                 parent,
@@ -422,7 +420,6 @@ namespace YARG.Menu.Overshell
             MaterialLayout.SetLayout(card, width: 560f, height: 616f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddVLayout(card, spacing: 14f, padding: new RectOffset(28, 28, 26, 22), expandWidth: true, expandHeight: false);
 
-            // Header row
             var head = MaterialLayout.CreateChild(card, "JoinHead");
             MaterialLayout.SetLayout(head, height: 54f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(head, align: TextAnchor.UpperLeft);
@@ -430,7 +427,7 @@ namespace YARG.Menu.Overshell
             var hCol = MaterialLayout.CreateChild(head, "HCol");
             MaterialLayout.SetLayout(hCol, flexW: 1f, flexH: 0f);
             MaterialLayout.AddVLayout(hCol, spacing: 2f, expandWidth: true, expandHeight: false);
-            var kicker = MaterialLayout.CreateText(hCol, "PRESS START TO JOIN · STEP 1", 12f, MaterialTokens.Primary, FontWeight.Bold, uppercase: true);
+            var kicker = MaterialLayout.CreateText(hCol, $"PRESS START TO JOIN · {profiles.Count} AVAILABLE", 12f, MaterialTokens.Primary, FontWeight.Bold, uppercase: true);
             kicker.characterSpacing = 1.0f;
             MaterialLayout.SetLayout(kicker, height: 17f);
             var title = MaterialLayout.CreateDisplayText(hCol, "Choose Your Profile", 32f, MaterialTokens.OnSurface, FontWeight.Heavy);
@@ -442,7 +439,7 @@ namespace YARG.Menu.Overshell
             var st = MaterialLayout.CreateText(seatPill, $"Seat {seatNumber} · Active", 12.5f, MaterialTokens.Primary, FontWeight.Bold, allowOverflow: true);
             MaterialLayout.SetLayout(st, height: 18f);
 
-            // Live Detected Hardware Bar
+            // Real Detected Hardware Bar
             var hwBar = MaterialLayout.CreateSdfSurface(card, "HwLiveBar", MaterialTokens.SurfaceContainer, radius: 20f).rectTransform;
             MaterialLayout.SetLayout(hwBar, height: 64f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(hwBar, spacing: 12f, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleLeft);
@@ -455,95 +452,100 @@ namespace YARG.Menu.Overshell
             var hwCol = MaterialLayout.CreateChild(hwBar, "HwCol");
             MaterialLayout.SetLayout(hwCol, flexW: 1f, flexH: 0f);
             MaterialLayout.AddVLayout(hwCol, spacing: 2f, expandWidth: true, expandHeight: false);
-            var hl = MaterialLayout.CreateText(hwCol, hwLine, 14.5f, MaterialTokens.OnSurface, FontWeight.Bold);
-            MaterialLayout.SetLayout(hl, height: 20f, flexW: 1f, flexH: 0f);
-            var hs = MaterialLayout.CreateText(hwCol, hwSub, 12.2f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
-            MaterialLayout.SetLayout(hs, height: 17f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(MaterialLayout.CreateText(hwCol, hwLine, 14.5f, MaterialTokens.OnSurface, FontWeight.Bold), height: 20f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(MaterialLayout.CreateText(hwCol, hwSub, 12.2f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium), height: 17f, flexW: 1f, flexH: 0f);
 
-            var livePill = MaterialLayout.CreateSdfPill(hwBar, "LivePill", MaterialTokens.TertiaryContainer).rectTransform;
-            MaterialLayout.SetLayout(livePill, height: 26f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(livePill, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleCenter);
-            MaterialLayout.SetLayout(MaterialLayout.CreateText(livePill, "Signal Live", 12f, MaterialTokens.StageSage, FontWeight.Bold, allowOverflow: true), height: 16f);
+            var badgePill = MaterialLayout.CreateSdfPill(hwBar, "HwStatusPill", MaterialTokens.SurfaceContainerHigh).rectTransform;
+            MaterialLayout.SetLayout(badgePill, height: 26f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(badgePill, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleCenter);
+            MaterialLayout.SetLayout(MaterialLayout.CreateText(badgePill, hwBadge, 12f, MaterialTokens.StageSage, FontWeight.Bold, allowOverflow: true), height: 16f);
 
-            // Profile Focus List (up to 4 visible crisp rows)
-            var listHost = MaterialLayout.CreateChild(card, "JoinProfileList");
-            MaterialLayout.SetLayout(listHost, flexW: 1f, flexH: 1f, minH: 220f);
-            MaterialLayout.AddVLayout(listHost, spacing: 11f, expandWidth: true, expandHeight: false);
+            // Scrollable Profile List showing ALL available profiles (zero truncation!)
+            _joinListScroll = MaterialLayout.CreateVerticalScrollView(card, "JoinProfileScroll", spacing: 10f, padding: new RectOffset(2, 8, 2, 6));
+            MaterialLayout.SetLayout(_joinListScroll.GetComponent<RectTransform>(), flexW: 1f, flexH: 1f, minH: 220f);
+            var listHost = _joinListScroll.content;
 
-            int showCount = Math.Min(3, profiles.Count);
-            for (int i = 0; i < showCount; i++)
+            if (profiles.Count == 0)
             {
-                var p = profiles[i];
-                bool focused = i == focusIdx;
-                string sub = (overrideSubtitles != null && i < overrideSubtitles.Length)
-                    ? overrideSubtitles[i]
-                    : $"{p.CurrentInstrument} · {p.CurrentDifficulty}";
-                string rightCue = (overrideRightCues != null && i < overrideRightCues.Length)
-                    ? overrideRightCues[i]
-                    : (focused ? "Join" : "Ready");
-
-                var row = MaterialLayout.CreateSdfSurface(
-                    listHost,
-                    $"JoinProf_{i}",
-                    focused ? MaterialTokens.FocusSurface : MaterialTokens.SurfaceContainer,
-                    radius: 26f,
-                    shadowSoftness: focused ? 20f : 0f,
-                    shadowOffsetY: -8f,
-                    shadowAlpha: focused ? 0.48f : 0f,
-                    raycastTarget: onPickProfile != null).rectTransform;
-                MaterialLayout.SetLayout(row, height: focused ? 86f : 76f, flexW: 1f, flexH: 0f);
-                MaterialLayout.AddHLayout(row, spacing: 14f, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleLeft);
-
-                var av = MaterialLayout.CreateSdfSurface(row, "Av", focused ? MaterialTokens.Primary : MaterialTokens.SurfaceContainerHigh, radius: 14f).rectTransform;
-                MaterialLayout.SetLayout(av, width: 44f, height: 44f, flexW: 0f, flexH: 0f);
-                MaterialLayout.AddHLayout(av, align: TextAnchor.MiddleCenter);
-                var at = MaterialLayout.CreateDisplayText(av, MaterialTokens.BuildMonogram(p.Name), 18f, focused ? MaterialTokens.OnPrimary : MaterialTokens.OnSurface, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-                MaterialLayout.SetLayout(at, flexW: 1f, flexH: 1f);
-
-                var col = MaterialLayout.CreateChild(row, "TextCol");
-                MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f);
-                MaterialLayout.AddVLayout(col, spacing: 2f, expandWidth: true, expandHeight: false);
-                var nm = MaterialLayout.CreateDisplayText(col, p.Name, focused ? 23f : 19f, focused ? MaterialTokens.OnFocusSurface : MaterialTokens.OnSurface, FontWeight.Heavy);
-                MaterialLayout.SetLayout(nm, height: MaterialLayout.SafeLineHeight(focused ? 23f : 19f), flexW: 1f, flexH: 0f);
-                var sb = MaterialLayout.CreateText(col, sub, 12.5f, focused ? MaterialTokens.OnFocusSubtext : MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
-                MaterialLayout.SetLayout(sb, height: 18f, flexW: 1f, flexH: 0f);
-
-                if (focused)
+                var emptyRow = MaterialLayout.CreateSdfSurface(listHost, "EmptyProfilesRow", MaterialTokens.SurfaceContainer, radius: 22f).rectTransform;
+                MaterialLayout.SetLayout(emptyRow, height: 90f, flexW: 1f, flexH: 0f);
+                MaterialLayout.AddVLayout(emptyRow, spacing: 4f, padding: new RectOffset(20, 20, 18, 18), align: TextAnchor.MiddleCenter);
+                MaterialLayout.SetLayout(MaterialLayout.CreateText(emptyRow, "All Profiles Already Seated", 17f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center), height: 22f);
+                MaterialLayout.SetLayout(MaterialLayout.CreateText(emptyRow, "Use Quick New Profile below to create another bandmate.", 13f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, TextAlignmentOptions.Center), height: 18f);
+            }
+            else
+            {
+                for (int i = 0; i < profiles.Count; i++)
                 {
-                    var joinPill = MaterialLayout.CreateSdfPill(row, "JoinBtn", MaterialTokens.OnFocusSurface).rectTransform;
-                    MaterialLayout.SetLayout(joinPill, height: 34f, flexW: 0f, flexH: 0f);
-                    MaterialLayout.AddHLayout(joinPill, spacing: 6f, padding: new RectOffset(8, 14, 0, 0), align: TextAnchor.MiddleCenter);
-                    MaterialLayout.CreateFretPromptBadge(joinPill, FretPromptKind.Green, 20f);
-                    MaterialLayout.SetLayout(MaterialLayout.CreateText(joinPill, "Join", 13.5f, MaterialTokens.FocusSurface, FontWeight.Bold, allowOverflow: true), height: 18f);
-                }
-                else
-                {
-                    MaterialLayout.SetLayout(MaterialLayout.CreateText(row, rightCue, 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true), height: 20f);
-                }
+                    var p = profiles[i];
+                    bool focused = i == focusIdx;
+                    var accId = AccountContainer.GetDefaultAccountId(p.Id);
+                    var acc = accId.HasValue ? AccountContainer.GetAccount(accId.Value) : null;
+                    string sub = acc != null
+                        ? $"{p.CurrentInstrument} · {p.CurrentDifficulty} · {acc.DisplayName}"
+                        : $"{p.CurrentInstrument} · {p.CurrentDifficulty} · Guest";
+                    string rightCue = acc != null ? $"${acc.CurrencyBalance:N0}" : "Ready";
 
-                if (onPickProfile != null)
-                {
+                    var row = MaterialLayout.CreateSdfSurface(
+                        listHost,
+                        $"JoinProf_{i}",
+                        focused ? MaterialTokens.FocusSurface : MaterialTokens.SurfaceContainer,
+                        radius: 26f,
+                        shadowSoftness: focused ? 20f : 0f,
+                        shadowOffsetY: -8f,
+                        shadowAlpha: focused ? 0.48f : 0f,
+                        raycastTarget: true).rectTransform;
+                    MaterialLayout.SetLayout(row, height: focused ? 84f : 74f, flexW: 1f, flexH: 0f);
+                    MaterialLayout.AddHLayout(row, spacing: 14f, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleLeft);
+
+                    var av = MaterialLayout.CreateSdfSurface(row, "Av", focused ? MaterialTokens.Primary : MaterialTokens.SurfaceContainerHigh, radius: 14f).rectTransform;
+                    MaterialLayout.SetLayout(av, width: 44f, height: 44f, flexW: 0f, flexH: 0f);
+                    MaterialLayout.AddHLayout(av, align: TextAnchor.MiddleCenter);
+                    var at = MaterialLayout.CreateDisplayText(av, MaterialTokens.BuildMonogram(p.Name), 18f, focused ? MaterialTokens.OnPrimary : MaterialTokens.OnSurface, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+                    MaterialLayout.SetLayout(at, flexW: 1f, flexH: 1f);
+
+                    var col = MaterialLayout.CreateChild(row, "TextCol");
+                    MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f);
+                    MaterialLayout.AddVLayout(col, spacing: 2f, expandWidth: true, expandHeight: false);
+                    var nm = MaterialLayout.CreateDisplayText(col, p.Name, focused ? 22f : 18.5f, focused ? MaterialTokens.OnFocusSurface : MaterialTokens.OnSurface, FontWeight.Heavy);
+                    MaterialLayout.SetLayout(nm, height: MaterialLayout.SafeLineHeight(focused ? 22f : 18.5f), flexW: 1f, flexH: 0f);
+                    var sb = MaterialLayout.CreateText(col, sub, 12.5f, focused ? MaterialTokens.OnFocusSubtext : MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
+                    MaterialLayout.SetLayout(sb, height: 18f, flexW: 1f, flexH: 0f);
+
+                    if (focused)
+                    {
+                        var joinPill = MaterialLayout.CreateSdfPill(row, "JoinBtn", MaterialTokens.OnFocusSurface).rectTransform;
+                        MaterialLayout.SetLayout(joinPill, height: 34f, flexW: 0f, flexH: 0f);
+                        MaterialLayout.AddHLayout(joinPill, spacing: 6f, padding: new RectOffset(8, 14, 0, 0), align: TextAnchor.MiddleCenter);
+                        MaterialLayout.CreateFretPromptBadge(joinPill, FretPromptKind.Green, 20f);
+                        MaterialLayout.SetLayout(MaterialLayout.CreateText(joinPill, "Join", 13.5f, MaterialTokens.FocusSurface, FontWeight.Bold, allowOverflow: true), height: 18f);
+                    }
+                    else
+                    {
+                        MaterialLayout.SetLayout(MaterialLayout.CreateText(row, rightCue, 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true), height: 20f);
+                    }
+
                     var captured = p;
                     MaterialLayout.MakeInteractive(row, () => onPickProfile(captured));
+                    _joinProfileRowRts.Add(row);
                 }
             }
 
-            // Gold-tinted [Y] Quick New Profile Row
+            // [Y] Quick New Profile Row
             var quickNew = MaterialLayout.CreateSdfPill(
                 card,
                 "QuickNewProfileBtn",
                 MaterialTokens.PrimaryContainer,
                 borderColor: MaterialTokens.PrimarySubtleRing,
                 borderThickness: 1f,
-                raycastTarget: onQuickCreate != null).rectTransform;
+                raycastTarget: true).rectTransform;
             MaterialLayout.SetLayout(quickNew, height: 52f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(quickNew, spacing: 12f, padding: new RectOffset(18, 16, 0, 0), align: TextAnchor.MiddleLeft);
             MaterialLayout.CreateIcon(quickNew, "person_add", 20f, MaterialTokens.Primary);
             MaterialLayout.SetLayout(MaterialLayout.CreateText(quickNew, "Quick New Profile", 15.5f, MaterialTokens.OnPrimaryContainer, FontWeight.Bold), height: 22f, flexW: 1f, flexH: 0f);
             MaterialLayout.CreateFretPromptBadge(quickNew, FretPromptKind.Yellow, 22f);
-            if (onQuickCreate != null) MaterialLayout.MakeInteractive(quickNew, onQuickCreate);
+            MaterialLayout.MakeInteractive(quickNew, onQuickCreate);
 
-            // Bottom micro legend inside join card
             var foot = MaterialLayout.CreateChild(card, "JoinCardFoot");
             MaterialLayout.SetLayout(foot, height: 26f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(foot, spacing: 12f, align: TextAnchor.MiddleLeft);
@@ -552,11 +554,11 @@ namespace YARG.Menu.Overshell
             MaterialLayout.CreateFretPromptBadge(foot, FretPromptKind.Red, 20f);
             MaterialLayout.SetLayout(MaterialLayout.CreateText(foot, "Cancel", 12.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold, allowOverflow: true), height: 18f);
             MaterialLayout.CreateSpacer(foot, flexW: true);
-            string autoLinkName = profiles.Count > 0 ? profiles[Mathf.Clamp(focusIdx, 0, profiles.Count - 1)].Name : "Player";
-            MaterialLayout.SetLayout(MaterialLayout.CreateText(foot, $"Auto-links {autoLinkName}'s Wallet & Gear", 12f, MaterialTokens.OnSurfaceMuted, FontWeight.Medium, TextAlignmentOptions.MidlineRight, allowOverflow: true), height: 18f);
+            string autoLinkName = profiles.Count > 0 ? profiles[Mathf.Clamp(focusIdx, 0, profiles.Count - 1)].Name : "New Bandmate";
+            MaterialLayout.SetLayout(MaterialLayout.CreateText(foot, $"Scroll for all {profiles.Count} profile(s) · Focus: {autoLinkName}", 12f, MaterialTokens.OnSurfaceMuted, FontWeight.Medium, TextAlignmentOptions.MidlineRight, allowOverflow: true), height: 18f);
         }
 
-        private void MountCompactReadySeat(RectTransform parent, int seatNumber, string name, string sub, string meta, Action? onClick)
+        private void MountCompactReadySeat(RectTransform parent, int seatNumber, string name, string sub, string meta, Action onClick)
         {
             var card = MaterialLayout.CreateSdfSurface(
                 parent,
@@ -565,7 +567,7 @@ namespace YARG.Menu.Overshell
                 radius: 28f,
                 borderColor: MaterialTokens.OutlineVariant,
                 borderThickness: 1f,
-                raycastTarget: onClick != null).rectTransform;
+                raycastTarget: true).rectTransform;
             MaterialLayout.SetLayout(card, width: 260f, height: 186f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddVLayout(card, spacing: 12f, padding: new RectOffset(22, 22, 20, 20), expandWidth: true, expandHeight: false);
 
@@ -585,10 +587,8 @@ namespace YARG.Menu.Overshell
             MaterialLayout.CreateIcon(rd, "check_circle", 14f, MaterialTokens.StageSage);
             MaterialLayout.SetLayout(MaterialLayout.CreateText(rd, "Ready", 12f, MaterialTokens.StageSage, FontWeight.Bold, allowOverflow: true), height: 16f);
 
-            var nm = MaterialLayout.CreateDisplayText(card, name, 24f, MaterialTokens.OnSurface, FontWeight.Heavy);
-            MaterialLayout.SetLayout(nm, height: 30f, flexW: 1f, flexH: 0f);
-            var sb = MaterialLayout.CreateText(card, sub, 12.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
-            MaterialLayout.SetLayout(sb, height: 18f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(MaterialLayout.CreateDisplayText(card, name, 24f, MaterialTokens.OnSurface, FontWeight.Heavy), height: 30f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(MaterialLayout.CreateText(card, sub, 12.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium), height: 18f, flexW: 1f, flexH: 0f);
 
             var foot = MaterialLayout.CreateChild(card, "Foot");
             MaterialLayout.SetLayout(foot, height: 24f, flexW: 1f, flexH: 0f);
@@ -597,37 +597,40 @@ namespace YARG.Menu.Overshell
             var optPill = MaterialLayout.CreateSdfPill(foot, "StartOpt", MaterialTokens.SurfaceContainerHigh).rectTransform;
             MaterialLayout.SetLayout(optPill, height: 24f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(optPill, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
-            MaterialLayout.SetLayout(MaterialLayout.CreateText(optPill, "Start · Options", 11.5f, MaterialTokens.OnSurface, FontWeight.Bold, allowOverflow: true), height: 16f);
+            MaterialLayout.SetLayout(MaterialLayout.CreateText(optPill, "Options", 11.5f, MaterialTokens.OnSurface, FontWeight.Bold, allowOverflow: true), height: 16f);
 
-            if (onClick != null) MaterialLayout.MakeInteractive(card, onClick);
+            MaterialLayout.MakeInteractive(card, onClick);
         }
 
-        private void MountOpenDashedSeat(RectTransform parent, int seatNumber, Action? onClick)
+        private void MountOpenDashedSeat(RectTransform parent, int seatNumber, Action onClick)
         {
             var card = MaterialLayout.CreateSdfSurface(
                 parent,
                 $"OpenSeat_{seatNumber}",
-                new Color(22f / 255f, 20f / 255f, 18f / 255f, 0.55f),
+                new Color(22f / 255f, 20f / 255f, 18f / 255f, 0.72f),
                 radius: 28f,
                 borderColor: MaterialTokens.EmptySeatDashedBorder,
                 borderThickness: 1.5f,
-                raycastTarget: onClick != null).rectTransform;
-            MaterialLayout.SetLayout(card, width: 260f, height: 186f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(card, spacing: 10f, padding: new RectOffset(22, 22, 24, 24), align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: false);
+                raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(card, width: 260f, height: 204f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(card, spacing: 10f, padding: new RectOffset(22, 22, 26, 24), align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: false);
 
-            var plusBg = MaterialLayout.CreateSdfPill(card, "Plus", MaterialTokens.PrimaryContainer).rectTransform;
-            MaterialLayout.SetLayout(plusBg, width: 42f, height: 42f, flexW: 0f, flexH: 0f);
+            var plusRow = MaterialLayout.CreateChild(card, "PlusRow");
+            MaterialLayout.SetLayout(plusRow, height: 46f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(plusRow, align: TextAnchor.MiddleCenter, expandWidth: false, expandHeight: false);
+            var plusBg = MaterialLayout.CreateSdfPill(plusRow, "Plus", MaterialTokens.PrimaryContainer).rectTransform;
+            MaterialLayout.SetLayout(plusBg, width: 46f, height: 46f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(plusBg, align: TextAnchor.MiddleCenter);
             MaterialLayout.CreateIcon(plusBg, "add", 22f, MaterialTokens.Primary);
 
-            MaterialLayout.SetLayout(MaterialLayout.CreateDisplayText(card, "Press Start to Join", 20f, MaterialTokens.OnSurface, FontWeight.Heavy, TextAlignmentOptions.Center), height: 26f, flexW: 1f, flexH: 0f);
-            MaterialLayout.SetLayout(MaterialLayout.CreateText(card, $"Seat {seatNumber} Open · Plug in Drums, Bass, Guitar or Mic anytime", 12.2f, MaterialTokens.OnSurfaceMuted, FontWeight.Medium, TextAlignmentOptions.Center, wrap: true), height: 34f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(MaterialLayout.CreateDisplayText(card, "Press Start to Join", 20f, MaterialTokens.OnSurface, FontWeight.Heavy, TextAlignmentOptions.Center), height: 28f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(MaterialLayout.CreateText(card, $"Seat {seatNumber} Open · Click to seat a profile", 12.5f, MaterialTokens.OnSurfaceMuted, FontWeight.Medium, TextAlignmentOptions.Center, wrap: true), height: 38f, flexW: 1f, flexH: 0f);
 
-            if (onClick != null) MaterialLayout.MakeInteractive(card, onClick);
+            MaterialLayout.MakeInteractive(card, onClick);
         }
 
         // =========================================================================
-        // V3-14B · ACTIVE PLAYER SEAT DRAWERS (4P COUCH CO-OP)
+        // V3-14B · ACTIVE PLAYER SEAT DRAWERS (LIVE 4P COUCH CO-OP)
         // =========================================================================
 
         private void BuildLiveSeatDrawers()
@@ -647,60 +650,121 @@ namespace YARG.Menu.Overshell
                 bool isMic = prof.GameMode is GameMode.Vocals or GameMode.PartyVocals;
                 bool isRg = prof.GameMode == GameMode.ProGuitar;
                 var devInfo = BindingsContainer.GetDeviceInfoForProfile(prof);
-                string hwTitle = isMic
-                    ? (devInfo?.Microphones.FirstOrDefault()?.DisplayName ?? "No Mic Bound (Click O)")
-                    : isRg
-                        ? "Focusrite ASIO · Real Guitar USB"
-                        : (devInfo?.Controllers.FirstOrDefault()?.displayName ?? "Controller Ready");
+                var boundMic = isMic ? devInfo?.Microphones.FirstOrDefault() : null;
+                var boundCtrl = !isMic && !isRg ? devInfo?.Controllers.FirstOrDefault() : null;
 
-                var data = new SimulatedSeatData
+                var settings = SettingsManager.Settings;
+                string rgInput = settings != null ? RealGuitarInputs.DisplayName(settings.RealGuitarInput.Value) : "Auto";
+                bool rgMonitor = settings?.RealGuitarHearGuitar?.Value ?? false;
+                string rgTone = settings?.RealGuitarMonitorTone?.Value.ToString() ?? "CleanAmp";
+
+                string hwTitle;
+                string hwStatus;
+                string hwSub;
+                if (isMic)
                 {
-                    Name = acc?.DisplayName ?? prof.Name,
+                    hwTitle = boundMic != null ? boundMic.DisplayName : "No Mic Bound - Click to Pick";
+                    hwStatus = boundMic != null ? "Bound" : "Unbound";
+                    hwSub = boundMic != null ? "Click card or Orange to cycle mic" : "Click to assign a connected microphone";
+                }
+                else if (isRg)
+                {
+                    hwTitle = rgInput;
+                    hwStatus = rgMonitor ? rgTone : "Monitor Off";
+                    hwSub = "Click card to cycle monitor tone";
+                }
+                else
+                {
+                    hwTitle = boundCtrl != null ? boundCtrl.displayName : "No Controller Bound";
+                    hwStatus = boundCtrl != null ? "Bound" : "Assign";
+                    hwSub = boundCtrl != null ? "Click card to switch controller" : "Click to assign a connected controller";
+                }
+
+                string extraLabel = string.Empty;
+                string extraValue = string.Empty;
+                if (isMic && acc != null)
+                {
+                    var (minMidi, maxMidi) = AccountContainer.GetVocalRange(acc.Id);
+                    extraLabel = "Vocal Range";
+                    extraValue = $"{MidiToNoteName(minMidi)}-{MidiToNoteName(maxMidi)}";
+                }
+
+                var data = new SeatCardViewModel
+                {
+                    Name = prof.Name,
                     RoleSub = prof.CurrentInstrument.ToString(),
                     SeatBadge = i == 0 ? $"Seat {i + 1} · Host" : $"Seat {i + 1}",
-                    HwKicker = isMic ? "1-CLICK MIC PICKER" : isRg ? "GUITAR INPUT & TONE" : "ASSIGNED CONTROLLER",
-                    HwStatus = isMic ? "Live · 48 kHz" : isRg ? "0 ms Crunch" : "Ready",
+                    HwKicker = isMic ? "1-CLICK MIC PICKER" : isRg ? "REAL GUITAR INPUT" : "ASSIGNED CONTROLLER",
+                    HwStatus = hwStatus,
                     HwTitle = hwTitle,
-                    HwSub = isMic ? "Press Orange to switch mic" : isRg ? "WSOLA Shift Active" : "Low-Latency Polling",
-                    HwMeterFrac = isMic || isRg ? 0.68f : 0f,
+                    HwSub = hwSub,
                     Instrument = prof.CurrentInstrument.ToString(),
                     Difficulty = prof.CurrentDifficulty.ToString(),
+                    ExtraLabel = extraLabel,
+                    ExtraValue = extraValue,
                     NoteSpeed = prof.NoteSpeed,
                     SpeedLabel = isMic ? "Track Scroll" : "Note Speed",
                     ToggleRowLabel = isMic ? "Static Lyrics · Bot" : "Lefty Flip · Bot",
                     ToggleRowVal = $"{(prof.LeftyFlip ? "On" : "Off")} · {(prof.IsBot ? "On" : "Off")}",
-                    HighwayCamera = CustomContentManager.HighwayPresets.GetPresetById(prof.HighwayPreset)?.Name.Replace("[Shop] ", string.Empty) ?? "Default",
+                    HighwayCamera = isMic ? string.Empty : (CustomContentManager.HighwayPresets.GetPresetById(prof.HighwayPreset)?.Name.Replace("[Shop] ", string.Empty) ?? "Default"),
                     WalletLine = acc != null ? $"{acc.DisplayName} · ${acc.CurrencyBalance:N0}" : "Guest Profile",
                     IsMicCard = isMic,
+                    IsRealGuitarCard = isRg,
+                    HasBoundMic = boundMic != null,
                     IsFocused = i == 0,
+                    MicDevice = boundMic as BassMicDevice,
                 };
 
                 var capturedProf = prof;
                 var capturedPlayer = player;
+                Action onHwClick = isMic
+                    ? () => CycleSeatMicrophone(capturedPlayer)
+                    : isRg
+                        ? CycleRealGuitarMonitorTone
+                        : () => OpenSeatControllerPicker(capturedPlayer);
+
                 MountActiveSeatDrawerCard(
                     _dockRowHost,
                     seatIndex: i + 1,
                     d: data,
-                    onCycleInst: () => CycleSeatInstrument(capturedProf),
+                    onCycleInst: () => CycleSeatInstrument(capturedPlayer),
                     onCycleDiff: () => CycleSeatDifficulty(capturedProf),
-                    onCycleMic: () => CycleSeatMicrophone(capturedPlayer),
-                    onSpeedChanged: v => { capturedProf.NoteSpeed = Mathf.Clamp(v, 1f, 15f); PlayerContainer.SaveProfiles(); },
-                    onToggleLefty: () => { capturedProf.LeftyFlip = !capturedProf.LeftyFlip; PlayerContainer.SaveProfiles(); RefreshScreen(); },
+                    onHwClick: onHwClick,
+                    onSpeedChanged: v =>
+                    {
+                        capturedProf.NoteSpeed = Mathf.Clamp(Mathf.Round(v * 4f) * 0.25f, 1f, 15f);
+                        PlayerContainer.SaveProfiles();
+                    },
+                    onToggleLefty: () =>
+                    {
+                        capturedProf.LeftyFlip = !capturedProf.LeftyFlip;
+                        PlayerContainer.SaveProfiles();
+                        RefreshScreen();
+                    },
                     onEditProfile: () => OpenProfileEditorForSeat(capturedProf),
-                    onDropOut: () => { PlayerContainer.DisposePlayer(capturedPlayer); RefreshScreen(); });
+                    onDropOut: () =>
+                    {
+                        PlayerContainer.DisposePlayer(capturedPlayer);
+                        RefreshScreen();
+                    });
             }
 
-            // Fill remaining open slots up to 4 cleanly
             for (int i = seated.Count; i < 4; i++)
             {
-                MountOpenDashedSeat(_dockRowHost, i + 1, () => { _activeJoinSeatIdx = seated.Count; _mode = DockMode.Join; RefreshScreen(); });
+                int targetSeat = i;
+                MountOpenDashedSeat(_dockRowHost, i + 1, () =>
+                {
+                    _activeJoinSeatIdx = targetSeat;
+                    _mode = DockMode.Join;
+                    RefreshScreen();
+                });
             }
 
             _shell.Footer.Bind(new FretFooterProps
             {
                 Hints = new[]
                 {
-                    new FretHintItem(MaterialTokens.FretGreenFill, "Cycle / Select", null, FretPromptKind.Green),
+                    new FretHintItem(MaterialTokens.FretGreenFill, "Cycle / Select", OnFretGreen, FretPromptKind.Green),
                     new FretHintItem(MaterialTokens.FretRedFill, "Close Stage Dock", OnFretRed, FretPromptKind.Red),
                     new FretHintItem(MaterialTokens.FretOrangeFill, "1-Click Mic / Input Switch", () =>
                     {
@@ -713,50 +777,17 @@ namespace YARG.Menu.Overshell
             });
         }
 
-#if UNITY_EDITOR || YARG_DEV_BUILD
-        private void BuildSimulatedSeatDrawersV314B()
-        {
-            _topLeftSubTxt.text = "Active Band Seat Drawers · All 4 Bandmates Can Adjust Simultaneously";
-            _topRightStatusTxt.text = "4 of 4 Bandmates Seated · Midnight Static";
-
-            var seats = new[]
-            {
-                new SimulatedSeatData { Name = "Maya", RoleSub = "Real Guitar 22", SeatBadge = "Seat 1 · Host", HwKicker = "GUITAR INPUT & TONE", HwStatus = "0 ms Crunch", HwTitle = "Focusrite ASIO · Ch 1 (Hi-Z)", HwSub = "WSOLA Shift Active", HwMeterFrac = 0.72f, Instrument = "Real Guitar 22", Difficulty = "Expert (22 Frets)", NoteSpeed = 1.40f, SpeedLabel = "Note Speed", ToggleRowLabel = "Lefty Flip · Bot", ToggleRowVal = "Off · Off", HighwayCamera = "Studio Wide", WalletLine = "Maya · $8,420", IsFocused = true },
-                new SimulatedSeatData { Name = "Jordan", RoleSub = "Lead Vocals", SeatBadge = "Seat 2", HwKicker = "1-CLICK MIC PICKER", HwStatus = "Live · 48 kHz", HwTitle = "Focusrite USB Audio Ch 1-2", HwSub = "Press Orange to switch mic", HwMeterFrac = 0.64f, Instrument = "Lead Vocals", Difficulty = "Hard", ExtraLabel = "Vocal Range", ExtraValue = "Baritenor C3-D4", NoteSpeed = 1.20f, SpeedLabel = "Track Scroll", ToggleRowLabel = "Static Lyrics · Bot", ToggleRowVal = "Scrolling · Off", HighwayCamera = "", WalletLine = "Jordan · $4,840", IsMicCard = true },
-                new SimulatedSeatData { Name = "Sam", RoleSub = "5-Fret Lead", SeatBadge = "Seat 3", HwKicker = "ASSIGNED GUITAR", HwStatus = "88% Bat", HwTitle = "PDP Riffmaster 5-Fret", HwSub = "Wireless Dongle · Low Latency", Instrument = "5-Fret Lead", Difficulty = "Expert", NoteSpeed = 1.55f, SpeedLabel = "Note Speed", ToggleRowLabel = "Lefty Flip · Bot", ToggleRowVal = "Off · Off", HighwayCamera = "Classic Dark", WalletLine = "Sam · $3,910" },
-                new SimulatedSeatData { Name = "Alex Mercer", RoleSub = "Pro Drums", SeatBadge = "Seat 4", HwKicker = "ASSIGNED KIT", HwStatus = "MIDI USB", HwTitle = "Alesis Nitro Mesh Kit", HwSub = "4 Pads + 3 Cymbals Mapped", Instrument = "Pro Drums", Difficulty = "Expert Pro", NoteSpeed = 1.30f, SpeedLabel = "Note Speed", ToggleRowLabel = "Lefty Flip · Bot", ToggleRowVal = "Off · Off", HighwayCamera = "Wide Drums", WalletLine = "Alex · $4,180" },
-            };
-
-            for (int i = 0; i < seats.Length; i++)
-            {
-                MountActiveSeatDrawerCard(_dockRowHost, i + 1, seats[i], null, null, null, null, null, null, null);
-            }
-
-            _shell.Footer.Bind(new FretFooterProps
-            {
-                Hints = new[]
-                {
-                    new FretHintItem(MaterialTokens.FretGreenFill, "Cycle / Select"),
-                    new FretHintItem(MaterialTokens.FretRedFill, "Close My Drawer"),
-                    new FretHintItem(MaterialTokens.FretOrangeFill, "1-Click Mic / Input Switch"),
-                    new FretHintItem(MaterialTokens.FretBlueFill, "Edit Full Profile"),
-                },
-                RightCaption = "Every Seat Change Auto-Saves to Your Profile Immediately",
-            });
-        }
-#endif
-
         private void MountActiveSeatDrawerCard(
             RectTransform parent,
             int seatIndex,
-            SimulatedSeatData d,
-            Action? onCycleInst,
-            Action? onCycleDiff,
-            Action? onCycleMic,
-            Action<float>? onSpeedChanged,
-            Action? onToggleLefty,
-            Action? onEditProfile,
-            Action? onDropOut)
+            SeatCardViewModel d,
+            Action onCycleInst,
+            Action onCycleDiff,
+            Action onHwClick,
+            Action<float> onSpeedChanged,
+            Action onToggleLefty,
+            Action onEditProfile,
+            Action onDropOut)
         {
             var card = MaterialLayout.CreateSdfSurface(
                 parent,
@@ -771,7 +802,6 @@ namespace YARG.Menu.Overshell
             MaterialLayout.SetLayout(card, width: 200f, height: 678f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddVLayout(card, spacing: 11f, padding: new RectOffset(20, 20, 22, 18), expandWidth: true, expandHeight: false);
 
-            // Header
             var head = MaterialLayout.CreateChild(card, "Head");
             MaterialLayout.SetLayout(head, height: 50f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(head, spacing: 12f, align: TextAnchor.MiddleLeft);
@@ -793,48 +823,54 @@ namespace YARG.Menu.Overshell
             MaterialLayout.AddHLayout(seatPill, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
             MaterialLayout.SetLayout(MaterialLayout.CreateText(seatPill, d.SeatBadge, 11.2f, d.IsFocused ? MaterialTokens.Primary : MaterialTokens.OnSurfaceVariant, FontWeight.Bold, allowOverflow: true), height: 16f);
 
-            // Dedicated Hardware Card
+            // Real Instrument-Aware Hardware Card (clickable for ALL instrument types!)
             Color hwBg = d.IsMicCard
                 ? MaterialTokens.WithAlpha(MaterialTokens.StageSage, 0.14f)
-                : d.IsFocused
+                : d.IsRealGuitarCard
                     ? MaterialTokens.WithAlpha(MaterialTokens.Primary, 0.12f)
                     : MaterialTokens.SurfaceContainer;
-            var hwCard = MaterialLayout.CreateSdfSurface(card, "HwCard", hwBg, radius: 18f, raycastTarget: onCycleMic != null && d.IsMicCard).rectTransform;
-            MaterialLayout.SetLayout(hwCard, height: d.HwMeterFrac > 0.05f ? 96f : 78f, flexW: 1f, flexH: 0f);
+            bool showRealMicMeter = d.IsMicCard && d.HasBoundMic && d.MicDevice != null;
+            var hwCard = MaterialLayout.CreateSdfSurface(card, "HwCard", hwBg, radius: 18f, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(hwCard, height: showRealMicMeter ? 98f : 78f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddVLayout(hwCard, spacing: 4f, padding: new RectOffset(14, 14, 12, 10), expandWidth: true, expandHeight: false);
 
             var hkRow = MaterialLayout.CreateChild(hwCard, "HkRow");
             MaterialLayout.SetLayout(hkRow, height: 18f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(hkRow, align: TextAnchor.MiddleLeft);
             MaterialLayout.SetLayout(MaterialLayout.CreateText(hkRow, d.HwKicker, 11f, d.IsMicCard ? MaterialTokens.StageSage : MaterialTokens.Primary, FontWeight.Bold, uppercase: true), height: 16f, flexW: 1f, flexH: 0f);
-            MaterialLayout.SetLayout(MaterialLayout.CreateText(hkRow, d.HwStatus, 11.5f, d.IsMicCard ? MaterialTokens.StageSage : MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true), height: 16f);
+            var statusTxt = MaterialLayout.CreateText(hkRow, d.HwStatus, 11.5f, d.IsMicCard ? MaterialTokens.StageSage : MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(statusTxt, height: 16f);
 
             MaterialLayout.SetLayout(MaterialLayout.CreateText(hwCard, d.HwTitle, 14.5f, MaterialTokens.OnSurface, FontWeight.Bold), height: 20f, flexW: 1f, flexH: 0f);
 
-            if (d.HwMeterFrac > 0.05f)
+            if (showRealMicMeter && d.MicDevice != null)
             {
-                var track = MaterialLayout.CreateSdfPill(hwCard, "Meter", MaterialTokens.SurfaceContainerHighest).rectTransform;
+                var track = MaterialLayout.CreateSdfPill(hwCard, "MicMeterTrack", MaterialTokens.SurfaceContainerHighest).rectTransform;
                 MaterialLayout.SetLayout(track, height: 6f, flexW: 1f, flexH: 0f);
-                var fill = MaterialLayout.CreateSdfPill(track, "Fill", d.IsMicCard ? MaterialTokens.StageSage : MaterialTokens.Primary).rectTransform;
+                var fill = MaterialLayout.CreateSdfPill(track, "MicMeterFill", MaterialTokens.StageSage).rectTransform;
                 fill.anchorMin = Vector2.zero;
-                fill.anchorMax = new Vector2(d.HwMeterFrac, 1f);
+                fill.anchorMax = new Vector2(0f, 1f);
                 fill.offsetMin = Vector2.zero;
                 fill.offsetMax = Vector2.zero;
-                _liveMeterFills.Add(fill);
+                _liveMicMeters.Add(new LiveMicMeterEntry
+                {
+                    Mic = d.MicDevice,
+                    FillRt = fill,
+                    StatusTxt = statusTxt,
+                });
             }
 
             MaterialLayout.SetLayout(MaterialLayout.CreateText(hwCard, d.HwSub, 11.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium), height: 16f, flexW: 1f, flexH: 0f);
-            if (onCycleMic != null && d.IsMicCard) MaterialLayout.MakeInteractive(hwCard, onCycleMic);
+            MaterialLayout.MakeInteractive(hwCard, onHwClick);
 
-            // Setting Rows
             AddSeatOptionRow(card, "Instrument", d.Instrument, invertedFocus: d.IsFocused, onClick: onCycleInst);
             AddSeatOptionRow(card, "Difficulty", d.Difficulty, invertedFocus: false, onClick: onCycleDiff);
             if (!string.IsNullOrEmpty(d.ExtraLabel))
             {
-                AddSeatOptionRow(card, d.ExtraLabel, d.ExtraValue, invertedFocus: false, valueColor: MaterialTokens.Primary, onClick: null);
+                AddSeatOptionRow(card, d.ExtraLabel, d.ExtraValue, invertedFocus: false, valueColor: MaterialTokens.Primary, onClick: onEditProfile);
             }
 
-            // Note Speed / Track Scroll Slider Box
+            // Real YARG Highway Note Speed (1..15 plain scale, NO "x" suffix!)
             var spBox = MaterialLayout.CreateSdfSurface(card, "SpeedBox", MaterialTokens.SurfaceContainer, radius: 18f).rectTransform;
             MaterialLayout.SetLayout(spBox, height: 76f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddVLayout(spBox, spacing: 8f, padding: new RectOffset(14, 14, 11, 10), expandWidth: true, expandHeight: false);
@@ -842,39 +878,38 @@ namespace YARG.Menu.Overshell
             MaterialLayout.SetLayout(spHead, height: 18f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(spHead, align: TextAnchor.MiddleLeft);
             MaterialLayout.SetLayout(MaterialLayout.CreateText(spHead, d.SpeedLabel, 12.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold), height: 18f, flexW: 1f, flexH: 0f);
-            var spValTxt = MaterialLayout.CreateText(spHead, $"{d.NoteSpeed:0.00}x", 12.5f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            var spValTxt = MaterialLayout.CreateText(spHead, $"{d.NoteSpeed:0.##}", 12.5f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
             MaterialLayout.SetLayout(spValTxt, height: 18f);
-            MaterialLayout.CreateSdfSlider(spBox, "SeatSpeed", 0.5f, 2.5f, Mathf.Clamp(d.NoteSpeed, 0.5f, 2.5f), v =>
+            MaterialLayout.CreateSdfSlider(spBox, "SeatSpeed", 1f, 15f, Mathf.Clamp(d.NoteSpeed, 1f, 15f), v =>
             {
-                spValTxt.text = $"{v:0.00}x";
-                onSpeedChanged?.Invoke(v * 5f);
+                float snapped = Mathf.Clamp(Mathf.Round(v * 4f) * 0.25f, 1f, 15f);
+                spValTxt.text = $"{snapped:0.##}";
+                onSpeedChanged(snapped);
             }, trackHeight: 8f, thumbHeight: 20f);
 
             AddSeatOptionRow(card, d.ToggleRowLabel, d.ToggleRowVal, invertedFocus: false, onClick: onToggleLefty);
             if (!string.IsNullOrEmpty(d.HighwayCamera))
             {
-                AddSeatOptionRow(card, "Highway & Camera", d.HighwayCamera, invertedFocus: false, onClick: null);
+                AddSeatOptionRow(card, "Highway", d.HighwayCamera, invertedFocus: false, onClick: onEditProfile);
             }
-            AddSeatOptionRow(card, "Linked Wallet", d.WalletLine, invertedFocus: false, valueColor: MaterialTokens.Primary, onClick: null);
+            AddSeatOptionRow(card, "Linked Wallet", d.WalletLine, invertedFocus: false, valueColor: MaterialTokens.Primary, onClick: onEditProfile);
 
             MaterialLayout.CreateSpacer(card, flexH: true);
 
-            // Edit Profile & Bindings [B] Jump Button
-            var edBtn = MaterialLayout.CreateSdfPill(card, "EditProfJumpBtn", MaterialTokens.SurfaceContainerHigh, raycastTarget: onEditProfile != null).rectTransform;
+            var edBtn = MaterialLayout.CreateSdfPill(card, "EditProfJumpBtn", MaterialTokens.SurfaceContainerHigh, raycastTarget: true).rectTransform;
             MaterialLayout.SetLayout(edBtn, height: 42f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(edBtn, spacing: 8f, padding: new RectOffset(14, 10, 0, 0), align: TextAnchor.MiddleLeft);
             MaterialLayout.CreateIcon(edBtn, "tune", 17f, MaterialTokens.OnSurface);
             MaterialLayout.SetLayout(MaterialLayout.CreateText(edBtn, "Edit Profile & Bindings", 13.5f, MaterialTokens.OnSurface, FontWeight.Bold), height: 18f, flexW: 1f, flexH: 0f);
             MaterialLayout.CreateFretPromptBadge(edBtn, FretPromptKind.Blue, 20f);
-            if (onEditProfile != null) MaterialLayout.MakeInteractive(edBtn, onEditProfile);
+            MaterialLayout.MakeInteractive(edBtn, onEditProfile);
 
-            // Soft-Crimson Drop Out Seat Button
-            var dropBtn = MaterialLayout.CreateSdfPill(card, "DropOutBtn", MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.16f), raycastTarget: onDropOut != null).rectTransform;
+            var dropBtn = MaterialLayout.CreateSdfPill(card, "DropOutBtn", MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.16f), raycastTarget: true).rectTransform;
             MaterialLayout.SetLayout(dropBtn, height: 42f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(dropBtn, spacing: 8f, align: TextAnchor.MiddleCenter);
             MaterialLayout.CreateIcon(dropBtn, "person_remove", 17f, MaterialTokens.ErrorWarmCrimson);
             MaterialLayout.SetLayout(MaterialLayout.CreateText(dropBtn, $"Drop Out Seat {seatIndex}", 13.5f, MaterialTokens.ErrorWarmCrimson, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true), height: 18f);
-            if (onDropOut != null) MaterialLayout.MakeInteractive(dropBtn, onDropOut);
+            MaterialLayout.MakeInteractive(dropBtn, onDropOut);
         }
 
         private static void AddSeatOptionRow(
@@ -923,7 +958,7 @@ namespace YARG.Menu.Overshell
                 GameMode = GameMode.FiveFretGuitar,
                 CurrentInstrument = Instrument.FiveFretGuitar,
                 CurrentDifficulty = Difficulty.Expert,
-                NoteSpeed = 6f,
+                NoteSpeed = 5f,
                 HighwayLength = 1f,
             };
             PlayerContainer.AddProfile(prof);
@@ -931,13 +966,16 @@ namespace YARG.Menu.Overshell
             JoinWithProfile(prof);
         }
 
-        private static void CycleSeatInstrument(YargProfile prof)
+        private void CycleSeatInstrument(YargPlayer player)
         {
+            var prof = player.Profile;
             int idx = Array.FindIndex(QuickInstrumentOrder, o => o.Mode == prof.GameMode && o.Inst == prof.CurrentInstrument);
             var next = QuickInstrumentOrder[(idx + 1) % QuickInstrumentOrder.Length];
             prof.GameMode = next.Mode;
             prof.CurrentInstrument = next.Inst;
             PlayerContainer.SaveProfiles();
+            player.DeviceInfo?.RefreshGameMode();
+            RefreshScreen();
         }
 
         private void CycleSeatDifficulty(YargProfile prof)
@@ -946,6 +984,57 @@ namespace YARG.Menu.Overshell
             prof.CurrentDifficulty = QuickDifficulties[(idx + 1) % QuickDifficulties.Length];
             PlayerContainer.SaveProfiles();
             RefreshScreen();
+        }
+
+        private void CycleRealGuitarMonitorTone()
+        {
+            var settings = SettingsManager.Settings;
+            if (settings == null) return;
+            var tones = new[] { RealGuitarMonitorTone.Dry, RealGuitarMonitorTone.CleanAmp, RealGuitarMonitorTone.Crunch, RealGuitarMonitorTone.Acoustic };
+            int idx = Array.IndexOf(tones, settings.RealGuitarMonitorTone.Value);
+            var next = tones[(idx + 1) % tones.Length];
+            settings.RealGuitarMonitorTone.Value = next;
+            SettingsManager.SaveSettings();
+            ToastManager.ToastSuccess($"Real Guitar Tone -> {next}");
+            RefreshScreen();
+        }
+
+        private void OpenSeatControllerPicker(YargPlayer player)
+        {
+            if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing) return;
+            var detected = InputSystem.devices
+                .Where(d => d != null && d is not Mouse && !IgnoredDevices.IsIgnored(d))
+                .ToList();
+            if (detected.Count == 0)
+            {
+                ToastManager.ToastWarning("No controllers detected");
+                return;
+            }
+
+            var devInfo = player.DeviceInfo;
+            var dialog = DialogManager.Instance.ShowList($"Bind Controller - {player.Profile.Name}");
+            foreach (var dev in detected)
+            {
+                var captured = dev;
+                bool isBound = devInfo != null && devInfo.ContainsController(captured);
+                dialog.AddListButton($"{captured.displayName}{(isBound ? " [Bound]" : string.Empty)}", () =>
+                {
+                    DialogManager.Instance?.ClearDialog();
+                    if (isBound)
+                    {
+                        devInfo?.RemoveController(captured);
+                    }
+                    else
+                    {
+                        var owner = PlayerContainer.GetControllerUser(captured);
+                        if (owner != null && owner != player) owner.DeviceInfo.RemoveController(captured);
+                        devInfo?.AddController(captured);
+                        player.EnableInputs();
+                    }
+                    BindingsContainer.SaveBindings();
+                    if (isActiveAndEnabled) RefreshScreen();
+                });
+            }
         }
 
         private void CycleSeatMicrophone(YargPlayer player)
@@ -967,11 +1056,16 @@ namespace YARG.Menu.Overshell
 
         private async UniTaskVoid BindMicAsync(YargPlayer player, InputDeviceInfo mic)
         {
-            var res = await MicrophoneClaim.TryClaimAsync(player, mic, matchSavedBinding: true);
+            bool unique = MicrophoneWatcher.Connected.Count(other => other.Id == mic.Id) == 1;
+            var res = await MicrophoneClaim.TryClaimAsync(player, mic, matchSavedBinding: unique);
             if (res is MicrophoneClaimResult.Claimed or MicrophoneClaimResult.AlreadyHeld)
             {
                 BindingsContainer.SaveBindings();
                 ToastManager.ToastSuccess($"Switched Mic -> {mic.DisplayName}");
+            }
+            else
+            {
+                ToastManager.ToastWarning($"Could not bind '{mic.DisplayName}' ({res})");
             }
             if (isActiveAndEnabled) RefreshScreen();
         }
@@ -989,7 +1083,21 @@ namespace YARG.Menu.Overshell
             {
                 _joinProfileFocusIdx = ((_joinProfileFocusIdx + delta) % _availableProfiles.Count + _availableProfiles.Count) % _availableProfiles.Count;
                 RefreshScreen();
+                if (_joinListScroll != null && _joinProfileFocusIdx >= 0 && _joinProfileFocusIdx < _joinProfileRowRts.Count)
+                {
+                    MaterialLayout.ScrollIntoView(_joinListScroll, _joinProfileRowRts[_joinProfileFocusIdx]);
+                }
             }
+        }
+
+        protected override bool OnMouseWheelScroll(int direction, bool fastModifier)
+        {
+            if (_mode == DockMode.Join && _joinListScroll != null)
+            {
+                MaterialLayout.StepScrollRect(_joinListScroll, direction);
+                return true;
+            }
+            return false;
         }
 
         protected override void OnFretGreen()
@@ -1020,6 +1128,14 @@ namespace YARG.Menu.Overshell
                 var firstActive = PlayerContainer.Players.FirstOrDefault(p => p?.Profile != null && !p.Profile.IsBot);
                 OpenProfileEditorForSeat(firstActive?.Profile);
             }
+        }
+
+        private static string MidiToNoteName(int midi)
+        {
+            string[] names = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+            int note = ((midi % 12) + 12) % 12;
+            int octave = midi / 12 - 1;
+            return $"{names[note]}{octave}";
         }
     }
 }
