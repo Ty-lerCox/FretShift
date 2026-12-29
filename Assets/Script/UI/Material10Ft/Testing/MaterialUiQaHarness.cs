@@ -8,6 +8,8 @@ using Cysharp.Threading.Tasks;
 using Newtonsoft.Json;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 using YARG.Accounts;
 using YARG.Core;
@@ -746,11 +748,60 @@ namespace YARG.UI.Material10Ft.Testing
 
                         if (renderCam != null)
                         {
-                            var rt = new RenderTexture(1920, 1080, 24, RenderTextureFormat.ARGB32);
+                            // Match Gameplay.unity lighting isolation: disable external MenuScene lights (MenuBackground's
+                            // Directional Light includes Layer 9 Venue), apply Gameplay.unity ambient probe, apply
+                            // SetAsNotImportant immediately (since Start() has not run yet), and update Layer 9 Volume.
+                            var disabledExternalLights = new List<Light>();
+                            var prevAmbientMode = RenderSettings.ambientMode;
+                            var prevSky = RenderSettings.ambientSkyColor;
+                            var prevEquator = RenderSettings.ambientEquatorColor;
+                            var prevGround = RenderSettings.ambientGroundColor;
+                            var prevIntensity = RenderSettings.ambientIntensity;
+
+                            var rtDesc = new RenderTextureDescriptor(1920, 1080, RenderTextureFormat.ARGB32, 24)
+                            {
+                                sRGB = true,
+                                msaaSamples = 4,
+                            };
+                            var rt = new RenderTexture(rtDesc);
+                            rt.Create();
                             var prevRt = RenderTexture.active;
                             var prevTarget = renderCam.targetTexture;
                             try
                             {
+                                foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None))
+                                {
+                                    if (l != null && l.enabled && !l.transform.IsChildOf(instance.transform))
+                                    {
+                                        l.enabled = false;
+                                        disabledExternalLights.Add(l);
+                                    }
+                                }
+
+                                RenderSettings.ambientMode = AmbientMode.Trilight;
+                                RenderSettings.ambientSkyColor = new Color(0.212f, 0.227f, 0.259f, 1f);
+                                RenderSettings.ambientEquatorColor = new Color(0.114f, 0.125f, 0.133f, 1f);
+                                RenderSettings.ambientGroundColor = new Color(0.047f, 0.043f, 0.035f, 1f);
+                                RenderSettings.ambientIntensity = 1.0f;
+
+                                // Outside GameplayScene, GameplayBehaviour.Awake() queues Destroy() on "Light Manager",
+                                // which immediately marks child Lights disabled. Reparent onto instance root & re-enable
+                                // so this synchronous render matches real Gameplay.unity illumination 1:1.
+                                var venueLights = instance.GetComponentsInChildren<Light>(true);
+                                int enabledLights = 0;
+                                foreach (var vl in venueLights)
+                                {
+                                    if (vl == null) continue;
+                                    vl.transform.SetParent(instance.transform, worldPositionStays: true);
+                                    vl.enabled = true;
+                                    enabledLights++;
+                                }
+
+                                var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+                                YargLogger.LogInfo($"[VenueDiag] {fileName} URP={(urp != null ? urp.name : "null")} enabledLights={enabledLights}");
+
+                                VolumeManager.instance.Update(renderCam.transform, 1 << 9);
+
                                 renderCam.targetTexture = rt;
                                 renderCam.Render();
                                 RenderTexture.active = rt;
@@ -772,6 +823,17 @@ namespace YARG.UI.Material10Ft.Testing
                                 renderCam.targetTexture = prevTarget;
                                 RenderTexture.active = prevRt;
                                 Destroy(rt);
+
+                                RenderSettings.ambientMode = prevAmbientMode;
+                                RenderSettings.ambientSkyColor = prevSky;
+                                RenderSettings.ambientEquatorColor = prevEquator;
+                                RenderSettings.ambientGroundColor = prevGround;
+                                RenderSettings.ambientIntensity = prevIntensity;
+
+                                foreach (var l in disabledExternalLights)
+                                {
+                                    if (l != null) l.enabled = true;
+                                }
                             }
                         }
                     }
