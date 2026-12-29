@@ -12,6 +12,7 @@ using YARG.Helpers;
 using YARG.Player;
 using YARG.Settings;
 using YARG.Settings.Customization;
+using YARG.Venue;
 using YARG.Venue.Characters;
 using YARG.Venue.Instruments;
 
@@ -20,7 +21,7 @@ namespace YARG.Tour
     /// <summary>
     /// Applies purchased Gear Shop cosmetics directly to YARG's live <see cref="CustomContentManager"/>
     /// (<see cref="HighwayPreset"/>, <see cref="ColorProfile"/>), <see cref="InstrumentRegistry"/> (`.yarginst`),
-    /// and linked/active <see cref="YargProfile"/> rigs.
+    /// <see cref="VenueLoader"/> (`1920x1080` Stage Noir Era Venue Backdrops), and linked/active <see cref="YargProfile"/> rigs.
     /// </summary>
     public static class ShopCosmeticApplier
     {
@@ -41,6 +42,7 @@ namespace YARG.Tour
 
             if (string.Equals(item.Category, "Highway", StringComparison.OrdinalIgnoreCase))
             {
+                UnequipForgedItemsOfType(accountId, ForgedItemTypes.Highway);
                 var preset = EnsureHighwayPreset(item);
                 int updated = ApplyPresetToAccountProfiles(accountId, profile => profile.HighwayPreset = preset.Id);
                 statusMessage = $"Equipped highway '{item.Name}' on {updated} rig(s)";
@@ -49,6 +51,7 @@ namespace YARG.Tour
 
             if (string.Equals(item.Category, "ColorProfile", StringComparison.OrdinalIgnoreCase))
             {
+                UnequipForgedItemsOfType(accountId, ForgedItemTypes.GuitarFinish);
                 var profilePreset = EnsureColorProfile(item);
                 int updated = ApplyPresetToAccountProfiles(accountId, profile => profile.ColorProfile = profilePreset.Id);
                 statusMessage = $"Equipped gem palette '{item.Name}' on {updated} rig(s)";
@@ -60,6 +63,11 @@ namespace YARG.Tour
                 return ApplyInstrumentToAccount(accountId, item, out statusMessage);
             }
 
+            if (IsVenueCategory(item.Category))
+            {
+                return ApplyVenueBackdrop(item, out statusMessage);
+            }
+
             return false;
         }
 
@@ -68,6 +76,12 @@ namespace YARG.Tour
             return string.Equals(category, "Guitar", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(category, "Bass", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(category, "Vocals", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool IsVenueCategory(string? category)
+        {
+            return string.Equals(category, "Venue", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(category, "VenueBackdrop", StringComparison.OrdinalIgnoreCase);
         }
 
         public static bool TryGetInstrumentRole(ShopItemDefinition item, out VenueCharacter.CharacterType role)
@@ -87,8 +101,176 @@ namespace YARG.Tour
             return Path.GetFileName(pkg!.Trim());
         }
 
+        public static string? GetInstalledVenueIdentifier(ShopItemDefinition item)
+        {
+            string? backdrop = item.GetEffectiveVenueBackdrop();
+            if (string.IsNullOrWhiteSpace(backdrop))
+            {
+                return null;
+            }
+
+            return Path.GetFileName(backdrop!.Trim());
+        }
+
+        public static bool IsVenueEquipped(ShopItemDefinition item)
+        {
+            if (!IsVenueCategory(item.Category))
+            {
+                return false;
+            }
+
+            string? fileName = GetInstalledVenueIdentifier(item);
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                return false;
+            }
+
+            string destPath = Path.Combine(VenueLoader.VenueFolder, fileName);
+            if (!File.Exists(destPath))
+            {
+                return false;
+            }
+
+            var pinned = SettingsManager.Settings?.PinnedVenue ?? default;
+            if (pinned.Source == VenueEntrySource.LocalFile)
+            {
+                return string.Equals(pinned.Identifier, fileName, StringComparison.OrdinalIgnoreCase);
+            }
+
+            return pinned.Source == VenueEntrySource.None;
+        }
+
+        public static bool ApplyVenueBackdrop(ShopItemDefinition item, out string statusMessage)
+        {
+            statusMessage = string.Empty;
+            string? relPath = item.GetEffectiveVenueBackdrop();
+            string? fileName = GetInstalledVenueIdentifier(item);
+            if (string.IsNullOrWhiteSpace(relPath) || string.IsNullOrWhiteSpace(fileName))
+            {
+                statusMessage = $"Shop venue '{item.Name}' is missing its backdrop image path.";
+                return false;
+            }
+
+            string? srcPath = ResolveVenueSourcePath(relPath!, fileName!);
+            if (srcPath == null)
+            {
+                YargLogger.LogWarning($"Shop venue backdrop missing for '{item.Name}' ({relPath}).");
+                statusMessage = $"Venue backdrop '{fileName}' is missing from StreamingAssets.";
+                return false;
+            }
+
+            try
+            {
+                string destFolder = VenueLoader.VenueFolder;
+                Directory.CreateDirectory(destFolder);
+
+                // Remove any other previously staged Stage Noir shop venue backdrops so only the newly
+                // equipped Era backdrop is active in VenueLoader's local folder.
+                foreach (var existing in Directory.EnumerateFiles(destFolder, "venue_era*.png", PathHelper.SafeSearchOptions))
+                {
+                    if (!string.Equals(Path.GetFileName(existing), fileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { File.Delete(existing); } catch { }
+                    }
+                }
+
+                string destPath = Path.Combine(destFolder, fileName!);
+                if (!File.Exists(destPath) || new FileInfo(destPath).Length != new FileInfo(srcPath).Length)
+                {
+                    File.Copy(srcPath, destPath, overwrite: true);
+                }
+
+                if (SettingsManager.Settings != null)
+                {
+                    var venueInfo = new VenueSelectionInfo
+                    {
+                        Source = VenueEntrySource.LocalFile,
+                        Identifier = fileName!,
+                    };
+                    SettingsManager.Settings.PinnedVenue = venueInfo;
+                    SettingsManager.Settings.HiddenVenues.Remove(venueInfo);
+                    SettingsManager.SaveSettings();
+                }
+
+                statusMessage = $"Equipped Stage Venue '{item.Name}' in VenueLoader!";
+                return true;
+            }
+            catch (Exception ex)
+            {
+                YargLogger.LogException(ex, $"Failed to install shop venue backdrop '{srcPath}'");
+                statusMessage = $"Could not install stage venue '{item.Name}'.";
+                return false;
+            }
+        }
+
+        public static bool UnequipVenueBackdrop(ShopItemDefinition? item, out string statusMessage)
+        {
+            statusMessage = string.Empty;
+            string? targetFile = item != null ? GetInstalledVenueIdentifier(item) : null;
+
+            try
+            {
+                string destFolder = VenueLoader.VenueFolder;
+                if (Directory.Exists(destFolder))
+                {
+                    if (!string.IsNullOrWhiteSpace(targetFile))
+                    {
+                        string p = Path.Combine(destFolder, targetFile!);
+                        if (File.Exists(p)) File.Delete(p);
+                    }
+                    else
+                    {
+                        foreach (var f in Directory.EnumerateFiles(destFolder, "venue_era*.png", PathHelper.SafeSearchOptions))
+                        {
+                            try { File.Delete(f); } catch { }
+                        }
+                    }
+                }
+
+                if (SettingsManager.Settings != null)
+                {
+                    var pinned = SettingsManager.Settings.PinnedVenue;
+                    if (pinned.Source == VenueEntrySource.LocalFile && !string.IsNullOrWhiteSpace(pinned.Identifier))
+                    {
+                        bool matchesTarget = !string.IsNullOrWhiteSpace(targetFile)
+                            ? string.Equals(pinned.Identifier, targetFile, StringComparison.OrdinalIgnoreCase)
+                            : pinned.Identifier.StartsWith("venue_era", StringComparison.OrdinalIgnoreCase);
+                        if (matchesTarget)
+                        {
+                            SettingsManager.Settings.PinnedVenue = default;
+                            SettingsManager.SaveSettings();
+                        }
+                    }
+                }
+
+                statusMessage = item != null
+                    ? $"Unequipped '{item.Name}' (restored 3D stage venue)."
+                    : "Restored default 3D stage venue.";
+                return true;
+            }
+            catch (Exception ex)
+            {
+                YargLogger.LogException(ex, "Failed to unequip shop venue backdrop");
+                statusMessage = "Could not unequip stage venue.";
+                return false;
+            }
+        }
+
+        private static string? ResolveVenueSourcePath(string rawRelativePath, string fileName)
+        {
+            string normalized = rawRelativePath.Trim().Replace('/', Path.DirectorySeparatorChar);
+            string directStreaming = Path.Combine(PathHelper.StreamingAssetsPath, normalized);
+            if (File.Exists(directStreaming)) return directStreaming;
+
+            string shopArtVenues = Path.Combine(PathHelper.StreamingAssetsPath, "shop_art", "venues", fileName);
+            if (File.Exists(shopArtVenues)) return shopArtVenues;
+
+            return null;
+        }
+
         public static void ResetAccountCosmeticsToDefault(Guid accountId)
         {
+            AccountContainer.UnequipAllForgedItems(accountId);
             ApplyPresetToAccountProfiles(accountId, profile =>
             {
                 profile.HighwayPreset = HighwayPreset.Default.Id;
@@ -100,6 +282,257 @@ namespace YARG.Tour
             InstrumentRegistry.UnsetGlobal(VenueCharacter.CharacterType.Guitar);
             InstrumentRegistry.UnsetGlobal(VenueCharacter.CharacterType.Bass);
             InstrumentRegistry.UnsetGlobal(VenueCharacter.CharacterType.Vocals);
+            UnequipVenueBackdrop(null, out _);
+        }
+
+        public static bool ApplyForgedItemToAccount(Guid accountId, ForgedItemRecord item, out string statusMessage)
+        {
+            statusMessage = string.Empty;
+            if (accountId == Guid.Empty || item == null)
+            {
+                return false;
+            }
+
+            if (!AccountContainer.SetForgedItemEquipped(accountId, item.Id, equipped: true))
+            {
+                statusMessage = "Could not equip 1-of-1 forged item.";
+                return false;
+            }
+
+            string cleanType = ForgedItemTypes.Normalize(item.ItemType);
+            if (cleanType == ForgedItemTypes.Badge)
+            {
+                statusMessage = $"Equipped 1-of-1 Badge [{item.GetEffectiveBadgeTag()}] + Tour Perks!";
+                return true;
+            }
+
+            if (cleanType == ForgedItemTypes.Highway)
+            {
+                var preset = EnsureForgedHighwayPreset(item);
+                int updated = ApplyPresetToAccountProfiles(accountId, profile => profile.HighwayPreset = preset.Id);
+                statusMessage = $"Equipped 1-of-1 Highway '{item.Title}' on {updated} rig(s) + Tour Perks!";
+                return true;
+            }
+
+            var cp = EnsureForgedColorProfile(item);
+            int cpUpdated = ApplyPresetToAccountProfiles(accountId, profile => profile.ColorProfile = cp.Id);
+            statusMessage = $"Equipped 1-of-1 Finish '{item.Title}' on {cpUpdated} rig(s) + Tour Perks!";
+            return true;
+        }
+
+        public static bool UnequipForgedItemFromAccount(Guid accountId, ForgedItemRecord item, out string statusMessage)
+        {
+            statusMessage = string.Empty;
+            if (accountId == Guid.Empty || item == null)
+            {
+                return false;
+            }
+
+            if (!AccountContainer.SetForgedItemEquipped(accountId, item.Id, equipped: false))
+            {
+                statusMessage = "Could not unequip forged item.";
+                return false;
+            }
+
+            string cleanType = ForgedItemTypes.Normalize(item.ItemType);
+            if (cleanType == ForgedItemTypes.Highway)
+            {
+                ApplyPresetToAccountProfiles(accountId, profile =>
+                {
+                    if (profile.HighwayPreset == item.Id)
+                    {
+                        profile.HighwayPreset = HighwayPreset.Default.Id;
+                    }
+                });
+            }
+            else if (cleanType == ForgedItemTypes.GuitarFinish)
+            {
+                ApplyPresetToAccountProfiles(accountId, profile =>
+                {
+                    if (profile.ColorProfile == item.Id)
+                    {
+                        profile.ColorProfile = ColorProfile.Default.Id;
+                    }
+                });
+            }
+
+            statusMessage = $"Unequipped '{item.Title}'.";
+            return true;
+        }
+
+        private static void UnequipForgedItemsOfType(Guid accountId, string forgedType)
+        {
+            var equipped = AccountContainer.GetEquippedForgedItems(accountId);
+            foreach (var f in equipped)
+            {
+                if (string.Equals(ForgedItemTypes.Normalize(f.ItemType), forgedType, StringComparison.OrdinalIgnoreCase))
+                {
+                    AccountContainer.SetForgedItemEquipped(accountId, f.Id, equipped: false);
+                }
+            }
+        }
+
+        private static HighwayPreset EnsureForgedHighwayPreset(ForgedItemRecord item)
+        {
+            Guid presetId = item.Id;
+            bool hasForgedTex = !string.IsNullOrWhiteSpace(item.AssetRelativePath);
+            string srcPath = hasForgedTex
+                ? Path.Combine(PathHelper.PersistentDataPath, item.AssetRelativePath.Replace('/', Path.DirectorySeparatorChar))
+                : string.Empty;
+            bool texExists = !string.IsNullOrEmpty(srcPath) && File.Exists(srcPath);
+
+            var pal = new ShopHighwayPalette
+            {
+                StarPower = item.AccentColorHex,
+                Base1 = "#090E1A",
+                Base2 = item.PrimaryColorHex,
+                Pattern = item.AccentColorHex,
+                Groove1 = "#060A14",
+                Groove2 = item.PrimaryColorHex,
+                GroovePattern = item.AccentColorHex,
+                BaseWaviness = 0.01f,
+                SideWaviness = 0.01f,
+            };
+
+            int base2Alpha = texExists ? 255 : 150;
+            int patternAlpha = texExists ? 0 : 210;
+
+            var preset = CustomContentManager.HighwayPresets.GetPresetById(presetId);
+            if (preset == null)
+            {
+                preset = new HighwayPreset($"[1-of-1] {item.Title}", defaultPreset: false)
+                {
+                    Id = presetId,
+                };
+                ApplyHighwayPaletteFields(preset, pal, base2Alpha, patternAlpha, base2Alpha, patternAlpha);
+                CustomContentManager.HighwayPresets.AddPreset(preset);
+            }
+            else
+            {
+                ApplyHighwayPaletteFields(preset, pal, base2Alpha, patternAlpha, base2Alpha, patternAlpha);
+            }
+
+            if (texExists)
+            {
+                string? extraFolder = preset.GetExtraContentFolder();
+                if (!string.IsNullOrEmpty(extraFolder))
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(extraFolder);
+                        string dstBg = Path.Combine(extraFolder, "background.png");
+                        File.Copy(srcPath, dstBg, overwrite: true);
+                        preset.BackgroundImage = new FileInfo("background.png");
+                    }
+                    catch (Exception ex)
+                    {
+                        YargLogger.LogException(ex, $"Failed to stage forged highway texture '{srcPath}'");
+                    }
+                }
+            }
+
+            CustomContentManager.HighwayPresets.SavePresetFile(preset);
+            return preset;
+        }
+
+        private static ColorProfile EnsureForgedColorProfile(ForgedItemRecord item)
+        {
+            Guid presetId = item.Id;
+            var existing = CustomContentManager.ColorProfiles.GetPresetById(presetId);
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            var syntheticItem = new ShopItemDefinition
+            {
+                Id = item.Id.ToString("N"),
+                Name = item.Title,
+                Category = "ColorProfile",
+                Gems = new ShopGemPalette
+                {
+                    Green = "#22C55E",
+                    Red = "#EF4444",
+                    Yellow = item.AccentColorHex,
+                    Blue = item.PrimaryColorHex,
+                    Orange = "#F97316",
+                    Open = item.PrimaryColorHex,
+                    StarPower = item.AccentColorHex,
+                },
+            };
+
+            var gems = syntheticItem.Gems!;
+            var g = ParseHex(gems.Green, Color.FromArgb(255, 34, 197, 94));
+            var r = ParseHex(gems.Red, Color.FromArgb(255, 239, 68, 68));
+            var y = ParseHex(gems.Yellow, Color.FromArgb(255, 250, 204, 21));
+            var b = ParseHex(gems.Blue, Color.FromArgb(255, 59, 130, 246));
+            var o = ParseHex(gems.Orange, Color.FromArgb(255, 249, 115, 22));
+            var open = ParseHex(gems.Open, Color.FromArgb(255, 168, 85, 247));
+            var sp = ParseHex(gems.StarPower, Color.FromArgb(255, 56, 189, 248));
+
+            var cp = new ColorProfile($"[1-of-1] {item.Title}", defaultPreset: false)
+            {
+                Id = presetId,
+            };
+
+            cp.FiveFretGuitar.GreenFret = g;
+            cp.FiveFretGuitar.GreenFretInner = g;
+            cp.FiveFretGuitar.GreenParticles = g;
+            cp.FiveFretGuitar.GreenNote = g;
+            cp.FiveFretGuitar.GreenNoteStarPower = sp;
+
+            cp.FiveFretGuitar.RedFret = r;
+            cp.FiveFretGuitar.RedFretInner = r;
+            cp.FiveFretGuitar.RedParticles = r;
+            cp.FiveFretGuitar.RedNote = r;
+            cp.FiveFretGuitar.RedNoteStarPower = sp;
+
+            cp.FiveFretGuitar.YellowFret = y;
+            cp.FiveFretGuitar.YellowFretInner = y;
+            cp.FiveFretGuitar.YellowParticles = y;
+            cp.FiveFretGuitar.YellowNote = y;
+            cp.FiveFretGuitar.YellowNoteStarPower = sp;
+
+            cp.FiveFretGuitar.BlueFret = b;
+            cp.FiveFretGuitar.BlueFretInner = b;
+            cp.FiveFretGuitar.BlueParticles = b;
+            cp.FiveFretGuitar.BlueNote = b;
+            cp.FiveFretGuitar.BlueNoteStarPower = sp;
+
+            cp.FiveFretGuitar.OrangeFret = o;
+            cp.FiveFretGuitar.OrangeFretInner = o;
+            cp.FiveFretGuitar.OrangeParticles = o;
+            cp.FiveFretGuitar.OrangeNote = o;
+            cp.FiveFretGuitar.OrangeNoteStarPower = sp;
+
+            cp.FiveFretGuitar.OpenFret = open;
+            cp.FiveFretGuitar.OpenFretInner = open;
+            cp.FiveFretGuitar.OpenParticles = open;
+            cp.FiveFretGuitar.OpenNote = open;
+            cp.FiveFretGuitar.OpenNoteStarPower = sp;
+
+            cp.FourLaneDrums.RedDrum = r;
+            cp.FourLaneDrums.YellowDrum = y;
+            cp.FourLaneDrums.BlueDrum = b;
+            cp.FourLaneDrums.GreenDrum = g;
+            cp.FourLaneDrums.KickNote = o;
+            cp.FourLaneDrums.RedCymbal = r;
+            cp.FourLaneDrums.YellowCymbal = y;
+            cp.FourLaneDrums.BlueCymbal = b;
+            cp.FourLaneDrums.GreenCymbal = g;
+            cp.FourLaneDrums.RedDrumStarpower = sp;
+            cp.FourLaneDrums.YellowDrumStarpower = sp;
+            cp.FourLaneDrums.BlueDrumStarpower = sp;
+            cp.FourLaneDrums.GreenDrumStarpower = sp;
+            cp.FourLaneDrums.RedCymbalStarpower = sp;
+            cp.FourLaneDrums.YellowCymbalStarpower = sp;
+            cp.FourLaneDrums.BlueCymbalStarpower = sp;
+            cp.FourLaneDrums.GreenCymbalStarpower = sp;
+            cp.FourLaneDrums.KickStarpower = sp;
+
+            CustomContentManager.ColorProfiles.AddPreset(cp);
+            CustomContentManager.ColorProfiles.SaveAll();
+            return cp;
         }
 
         private static bool ApplyInstrumentToAccount(Guid accountId, ShopItemDefinition item, out string statusMessage)

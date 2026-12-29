@@ -58,11 +58,29 @@ namespace YARG.Tour
                 return _items.OrderBy(i => i.RequiredEra).ThenBy(i => i.Price).ToList();
             }
 
+            string filter = category.Trim();
             return _items
-                .Where(i => string.Equals(i.Category, category.Trim(), StringComparison.OrdinalIgnoreCase))
+                .Where(i => MatchesCategoryFilter(i.Category, filter))
                 .OrderBy(i => i.RequiredEra)
                 .ThenBy(i => i.Price)
                 .ToList();
+        }
+
+        private static bool MatchesCategoryFilter(string? itemCategory, string filter)
+        {
+            if (string.IsNullOrWhiteSpace(itemCategory))
+            {
+                return false;
+            }
+
+            if (string.Equals(filter, "Venue", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(filter, "VenueBackdrop", StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Equals(itemCategory!.Trim(), "Venue", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(itemCategory.Trim(), "VenueBackdrop", StringComparison.OrdinalIgnoreCase);
+            }
+
+            return string.Equals(itemCategory!.Trim(), filter, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -151,7 +169,7 @@ namespace YARG.Tour
             {
                 var item = _items[i];
                 if (!string.IsNullOrWhiteSpace(categoryFilter) &&
-                    !string.Equals(item.Category, categoryFilter!.Trim(), StringComparison.OrdinalIgnoreCase))
+                    !MatchesCategoryFilter(item.Category, categoryFilter!.Trim()))
                 {
                     continue;
                 }
@@ -199,6 +217,15 @@ namespace YARG.Tour
                 }
             }
 
+            if (tour.Category == TourCategory.Artist ||
+                (!string.IsNullOrWhiteSpace(tour.Id) && tour.Id.StartsWith("artist_", StringComparison.OrdinalIgnoreCase)) ||
+                tagSet.Contains("artist_cover") ||
+                tagSet.Contains("dynamic_tribute"))
+            {
+                tagSet.Add("artist_cover");
+                tagSet.Add("dynamic_tribute");
+            }
+
             for (int i = 0; i < _items.Count; i++)
             {
                 var item = _items[i];
@@ -209,8 +236,7 @@ namespace YARG.Tour
 
                 bool idMatch = !string.IsNullOrWhiteSpace(item.RequiredTourId) &&
                     string.Equals(item.RequiredTourId!.Trim(), tour.Id, StringComparison.OrdinalIgnoreCase);
-                bool tagMatch = !string.IsNullOrWhiteSpace(item.RequiredTourTag) &&
-                    tagSet.Contains(item.RequiredTourTag!.Trim());
+                bool tagMatch = item.EnumerateRequiredTourTags().Any(t => tagSet.Contains(t));
 
                 if (idMatch || tagMatch)
                 {
@@ -220,7 +246,7 @@ namespace YARG.Tour
 
             return matched
                 .OrderBy(i => i.UnlockScope == ShopUnlockScope.CompletedTourOnly ? 1 : 0)
-                .ThenBy(i => i.Category == "Guitar" || i.Category == "Bass" ? 0 : i.Category == "Highway" ? 1 : 2)
+                .ThenBy(i => GetCategoryDisplaySortOrder(i.Category))
                 .ThenBy(i => i.Price)
                 .ToList();
         }
@@ -262,10 +288,37 @@ namespace YARG.Tour
 
             return list
                 .OrderByDescending(i => i.UnlockScope == ShopUnlockScope.ActiveOrCompletedTour && MatchesActiveTour(i, band.ActiveTourId, activeTourTag))
-                .ThenBy(i => i.Category == "Guitar" || i.Category == "Bass" ? 0 : i.Category == "Highway" ? 1 : 2)
+                .ThenBy(i => GetCategoryDisplaySortOrder(i.Category))
                 .ThenBy(i => i.Price)
                 .ToList();
         }
+
+        private static int GetCategoryDisplaySortOrder(string? category)
+        {
+            if (string.Equals(category, "Guitar", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(category, "Bass", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(category, "Vocals", StringComparison.OrdinalIgnoreCase))
+            {
+                return 0;
+            }
+
+            if (string.Equals(category, "Venue", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(category, "VenueBackdrop", StringComparison.OrdinalIgnoreCase))
+            {
+                return 1;
+            }
+
+            if (string.Equals(category, "Highway", StringComparison.OrdinalIgnoreCase))
+            {
+                return 2;
+            }
+
+            return 3;
+        }
+
+        private static bool IsArtistTributeTag(string? tag) =>
+            string.Equals(tag, "artist_cover", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tag, "dynamic_tribute", StringComparison.OrdinalIgnoreCase);
 
         private static bool MatchesActiveTour(ShopItemDefinition item, string? activeTourId, string? activeTourTag)
         {
@@ -277,9 +330,19 @@ namespace YARG.Tour
                 }
             }
 
-            if (!string.IsNullOrWhiteSpace(item.RequiredTourTag) && !string.IsNullOrWhiteSpace(activeTourTag))
+            bool activeIsTribute = (!string.IsNullOrWhiteSpace(activeTourId) &&
+                    activeTourId!.Trim().StartsWith("artist_", StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrWhiteSpace(activeTourTag) && IsArtistTributeTag(activeTourTag!.Trim()));
+
+            string? cleanActiveTag = string.IsNullOrWhiteSpace(activeTourTag) ? null : activeTourTag!.Trim();
+            foreach (var reqTag in item.EnumerateRequiredTourTags())
             {
-                if (string.Equals(item.RequiredTourTag!.Trim(), activeTourTag!.Trim(), StringComparison.OrdinalIgnoreCase))
+                if (cleanActiveTag != null && string.Equals(reqTag, cleanActiveTag, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                if (activeIsTribute && IsArtistTributeTag(reqTag))
                 {
                     return true;
                 }
@@ -293,26 +356,54 @@ namespace YARG.Tour
             IReadOnlyCollection<string>? completedTourIds,
             IReadOnlyCollection<string>? completedTourTags)
         {
-            if (!string.IsNullOrWhiteSpace(item.RequiredTourId) && completedTourIds != null)
+            bool completedAnyTribute = false;
+            if (completedTourIds != null)
             {
-                string reqId = item.RequiredTourId!.Trim();
+                string? reqId = string.IsNullOrWhiteSpace(item.RequiredTourId) ? null : item.RequiredTourId!.Trim();
                 foreach (var id in completedTourIds)
                 {
-                    if (string.Equals(id?.Trim(), reqId, StringComparison.OrdinalIgnoreCase))
+                    string? cleanId = id?.Trim();
+                    if (string.IsNullOrEmpty(cleanId)) continue;
+
+                    if (reqId != null && string.Equals(cleanId, reqId, StringComparison.OrdinalIgnoreCase))
                     {
                         return true;
+                    }
+
+                    if (cleanId!.StartsWith("artist_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        completedAnyTribute = true;
                     }
                 }
             }
 
-            if (!string.IsNullOrWhiteSpace(item.RequiredTourTag) && completedTourTags != null)
+            if (completedTourTags != null)
             {
-                string reqTag = item.RequiredTourTag!.Trim();
-                foreach (var tag in completedTourTags)
+                foreach (var t in completedTourTags)
                 {
-                    if (string.Equals(tag?.Trim(), reqTag, StringComparison.OrdinalIgnoreCase))
+                    if (!string.IsNullOrWhiteSpace(t) && IsArtistTributeTag(t.Trim()))
                     {
-                        return true;
+                        completedAnyTribute = true;
+                        break;
+                    }
+                }
+            }
+
+            foreach (var reqTag in item.EnumerateRequiredTourTags())
+            {
+                if (completedAnyTribute && IsArtistTributeTag(reqTag))
+                {
+                    return true;
+                }
+
+                if (completedTourTags != null)
+                {
+                    foreach (var tag in completedTourTags)
+                    {
+                        if (string.Equals(tag?.Trim(), reqTag, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return true;
+                        }
                     }
                 }
             }

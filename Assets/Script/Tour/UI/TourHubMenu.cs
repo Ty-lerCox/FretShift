@@ -1923,7 +1923,14 @@ namespace YARG.Tour.UI
         {
             if (MenuManager.Instance != null)
             {
-                GearShopMenu.RequestOpenFromActiveTour();
+                if (TourSessionManager.HasPendingForgePrompt)
+                {
+                    GearShopMenu.RequestOpenAiForge(fromActiveTour: true);
+                }
+                else
+                {
+                    GearShopMenu.RequestOpenFromActiveTour();
+                }
                 MenuManager.Instance.PushMenu(MenuManager.Menu.GearShop);
                 return;
             }

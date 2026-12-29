@@ -9,6 +9,8 @@ using YARG.Accounts;
 using YARG.Helpers.Extensions;
 using YARG.Menu;
 using YARG.Menu.Persistent;
+using YARG.Tour;
+using YARG.Tour.UI;
 using YARG.UI.Material10Ft;
 
 namespace YARG.Accounts.UI
@@ -21,6 +23,8 @@ namespace YARG.Accounts.UI
     /// </summary>
     public sealed class AccountHubMenu : MaterialScreenBase
     {
+        private const string TrophyWallTrackId = "trophy_wall";
+
         private sealed class MountedAchCard
         {
             public AchievementProgress Progress = null!;
@@ -31,9 +35,21 @@ namespace YARG.Accounts.UI
             public GameObject FocusHalo = null!;
         }
 
+        private sealed class MountedTrophyCard
+        {
+            public ForgedItemRecord Item = null!;
+            public RectTransform Root = null!;
+            public CanvasGroup Group = null!;
+            public Image Bg = null!;
+            public Image LeftBar = null!;
+            public GameObject FocusHalo = null!;
+        }
+
         private readonly List<string> _trackIds = new();
         private readonly List<MountedAchCard> _achCards = new();
+        private readonly List<MountedTrophyCard> _trophyCards = new();
         private List<AccountBadgeInfo> _ownedBadges = new();
+        private List<ForgedItemRecord> _forgedItems = new();
 
         private MaterialScreenShell _shell = null!;
         private SeatedPlayerSwitcher _playerSwitcher = null!;
@@ -68,23 +84,32 @@ namespace YARG.Accounts.UI
         private TextMeshProUGUI _vocalMaxNoteTxt = null!;
         private RectTransform _recentLedgerHost = null!;
 
-        // Right Column: Achievements Grid OR Full Ledger Drawer
+        // Right Column: Achievements Grid, Trophy Wall, OR Full Ledger Drawer
         private RectTransform _achPaneHost = null!;
         private TextMeshProUGUI _achSummaryTxt = null!;
         private ScrollRect _achScroll = null!;
+        private RectTransform _trophyPaneHost = null!;
+        private TextMeshProUGUI _trophySummaryTxt = null!;
+        private ScrollRect _trophyScroll = null!;
         private RectTransform _fullLedgerHost = null!;
         private TextMeshProUGUI _fullLedgerTitle = null!;
         private ScrollRect _fullLedgerScroll = null!;
 
         private string _activeTrackId = "all";
         private int _focusedAchIndex;
+        private int _focusedTrophyIndex;
         private string _lastHubRenderSignature = string.Empty;
         private bool _showingFullLedger;
+
+        private bool IsShowingTrophyWall =>
+            !_showingFullLedger &&
+            string.Equals(_activeTrackId, TrophyWallTrackId, StringComparison.OrdinalIgnoreCase);
 
         protected override void OnScreenOpened()
         {
             _showingFullLedger = false;
             _focusedAchIndex = 0;
+            _focusedTrophyIndex = 0;
         }
 
         protected override void OnBuildScreen(RectTransform host)
@@ -425,6 +450,25 @@ namespace YARG.Accounts.UI
 
             _achScroll = MaterialLayout.CreateVerticalScrollView(_achPaneHost, "AchScroll", spacing: 11f, padding: new RectOffset(2, 6, 2, 6));
 
+            // A2. Milestone 6 Trophy Wall (1-of-1 AI-Forged Signature Gear)
+            _trophyPaneHost = MaterialLayout.CreateChild(rightStage.Root, "TrophyWallPane");
+            MaterialLayout.SetLayout(_trophyPaneHost, flexW: 1f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddVLayout(_trophyPaneHost, spacing: 10f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            _trophyPaneHost.gameObject.SetActive(false);
+
+            var trRow = MaterialLayout.CreateChild(_trophyPaneHost, "TrophySummaryRow");
+            MaterialLayout.SetLayout(trRow, height: 22f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(trRow, spacing: 12f, padding: new RectOffset(4, 4, 0, 0), align: TextAnchor.MiddleLeft);
+
+            _trophySummaryTxt = MaterialLayout.CreateText(trRow, string.Empty, 14.5f, MaterialTokens.TextSecondary, FontWeight.Medium);
+            MaterialLayout.SetLayout(_trophySummaryTxt, height: 22f, flexW: 1f, flexH: 0f);
+
+            var trCue = MaterialLayout.CreateText(trRow, "[GREEN] EQUIP / UNEQUIP · TOUR-ONLY PERKS", 13f, MaterialTokens.Gold, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            trCue.characterSpacing = 1.2f;
+            MaterialLayout.SetLayout(trCue, height: 20f, flexW: 0f, flexH: 0f);
+
+            _trophyScroll = MaterialLayout.CreateVerticalScrollView(_trophyPaneHost, "TrophyWallScroll", spacing: 12f, padding: new RectOffset(2, 6, 2, 6));
+
             // B. Full Wallet Ledger View (toggled via Orange)
             _fullLedgerHost = MaterialLayout.CreateChild(rightStage.Root, "FullLedgerHost");
             MaterialLayout.SetLayout(_fullLedgerHost, flexW: 1f, flexH: 1f, minH: 0f);
@@ -472,6 +516,7 @@ namespace YARG.Accounts.UI
             var stats = AccountContainer.GetAggregateStats(account.Id);
             var equippedBadge = AccountContainer.GetEquippedBadge(account.Id);
             _ownedBadges = AccountContainer.GetOwnedBadges(account.Id);
+            _forgedItems = AccountContainer.GetForgedItems(account.Id);
             var allBadges = AccountContainer.GetAllBadges();
             int linkedProfiles = AccountContainer.GetLinkedProfileCount(account.Id);
             var allProgress = AccountContainer.GetAchievementProgress(account.Id);
@@ -513,16 +558,22 @@ namespace YARG.Accounts.UI
             _walletValTxt.text = $"${account.CurrencyBalance:N0}";
             _forgeValTxt.text = $"{account.ForgeTokens} FT";
 
-            // 2. Mastery Track Pivot Bar ([BLUE])
+            // 2. Mastery Track + Milestone 6 Trophy Wall Pivot Bar ([BLUE])
             int unlockedTotal = allProgress.Count(p => p.Unlocked);
             _trackIds.Clear();
             var pivotItems = new List<PivotPillItem>
             {
                 new("all", $"All ({unlockedTotal} / {allProgress.Count})"),
+                new(
+                    TrophyWallTrackId,
+                    $"{MaterialTokens.StarGlyph()} Trophy Wall ({_forgedItems.Count})",
+                    null,
+                    _forgedItems.Count > 0 ? MaterialTokens.Gold : (Color?) null),
             };
             _trackIds.Add("all");
+            _trackIds.Add(TrophyWallTrackId);
 
-            foreach (var tr in tracks.Take(6))
+            foreach (var tr in tracks.Take(5))
             {
                 string label = tr.Percent >= 100
                     ? $"{MaterialTokens.StarGlyph()} {tr.DisplayName} 100%"
@@ -541,7 +592,9 @@ namespace YARG.Accounts.UI
                 Items = pivotItems,
                 ActiveId = _activeTrackId,
                 ShowBlueFretIndicator = true,
-                RightHintText = $"{allProgress.Count} ACHIEVEMENTS {dot} NO PAYWALL",
+                RightHintText = IsShowingTrophyWall
+                    ? $"1-OF-1 SIGNATURE GEAR {dot} 0% QUICKPLAY EFFECT"
+                    : $"{allProgress.Count} ACHIEVEMENTS {dot} NO PAYWALL",
             });
 
             // 3. Left Column: Nameplate, Vocal Range, Badge Grid & Recent Ledger
@@ -578,8 +631,9 @@ namespace YARG.Accounts.UI
                 _nameplateRingTxt.gameObject.SetActive(true);
             }
 
-            // Skip rebuilding 41 achievement cards + 6 badge tiles + ledger rows on warm re-open when unchanged (SPA <15ms!)
-            string sig = $"{account.Id}|{account.CurrencyBalance}|{account.ForgeTokens}|{stats.PersonalArenaXp}|{stats.PersonalSessionProXp}|{stats.TotalSongsCompleted}|{equippedBadge?.Id}|{_ownedBadges.Count}|{unlockedTotal}|{_activeTrackId}|{_showingFullLedger}";
+            // Skip rebuilding cards + badge tiles + ledger rows on warm re-open when unchanged (SPA <15ms!)
+            string forgedSig = string.Join(",", _forgedItems.Select(f => $"{f.Id:N}:{(f.IsEquipped ? 1 : 0)}"));
+            string sig = $"{account.Id}|{account.CurrencyBalance}|{account.ForgeTokens}|{stats.PersonalArenaXp}|{stats.PersonalSessionProXp}|{stats.TotalSongsCompleted}|{equippedBadge?.Id}|{_ownedBadges.Count}|{unlockedTotal}|{_activeTrackId}|{_showingFullLedger}|{forgedSig}";
             bool dataChanged = !string.Equals(sig, _lastHubRenderSignature, StringComparison.Ordinal);
             _lastHubRenderSignature = sig;
 
@@ -588,16 +642,25 @@ namespace YARG.Accounts.UI
                 BindBadgeGrid(account, equippedBadge, allBadges);
                 BindRecentLedger(account);
 
-                // 4. Right Column: Achievements Grid OR Full Ledger
+                // 4. Right Column: Full Ledger OR Trophy Wall OR Achievements Grid
                 if (_showingFullLedger)
                 {
                     _achPaneHost.gameObject.SetActive(false);
+                    _trophyPaneHost.gameObject.SetActive(false);
                     _fullLedgerHost.gameObject.SetActive(true);
                     BindFullLedger(account);
+                }
+                else if (IsShowingTrophyWall)
+                {
+                    _fullLedgerHost.gameObject.SetActive(false);
+                    _achPaneHost.gameObject.SetActive(false);
+                    _trophyPaneHost.gameObject.SetActive(true);
+                    BindTrophyWall(account, dot);
                 }
                 else
                 {
                     _fullLedgerHost.gameObject.SetActive(false);
+                    _trophyPaneHost.gameObject.SetActive(false);
                     _achPaneHost.gameObject.SetActive(true);
                     BindAchievementsGrid(account, stats, allProgress, dot);
                 }
@@ -914,6 +977,268 @@ namespace YARG.Accounts.UI
             };
         }
 
+        private void BindTrophyWall(PlayerAccountRecord account, string dot)
+        {
+            string star = MaterialTokens.StarGlyph();
+            int equippedCount = _forgedItems.Count(f => f.IsEquipped);
+            _trophySummaryTxt.text =
+                $"<color=#FACC15><b>{star} {_forgedItems.Count}</b></color> Signature Artifact(s)  {dot}  " +
+                $"<color=#4ADE80><b>{equippedCount}</b></color> Equipped  {dot}  " +
+                $"Balance: <color=#FACC15><b>{account.ForgeTokens} FT</b></color>";
+
+            _trophyScroll.content.DestroyChildren();
+            _trophyCards.Clear();
+
+            if (_forgedItems.Count == 0)
+            {
+                var empty = MaterialLayout.CreatePanel(
+                    _trophyScroll.content,
+                    "EmptyTrophyWall",
+                    MaterialTokens.BgWell,
+                    radius: 15,
+                    borderColor: MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.30f),
+                    borderThickness: 1);
+                MaterialLayout.SetLayout(empty, height: 220f, flexW: 1f, flexH: 0f);
+                MaterialLayout.AddVLayout(empty, spacing: 10f, padding: new RectOffset(28, 28, 26, 26), align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: false);
+
+                var title = MaterialLayout.CreateText(empty, $"{star} NO 1-OF-1 SIGNATURE GEAR FORGED YET", 24f, MaterialTokens.Gold, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+                MaterialLayout.SetLayout(title, height: MaterialLayout.SafeLineHeight(24f), flexW: 1f, flexH: 0f);
+
+                string subMsg = account.ForgeTokens > 0
+                    ? $"You have {account.ForgeTokens} AI Forge Token(s) ready! Open the ★ AI Forge Studio in Gear Shop to craft your first 1-of-1 Signature Highway, Guitar Finish, or Enamel Crest."
+                    : "Earn AI Forge Tokens by clearing Venue Headliners, finishing Tours, or winning Promoter Wager Gigs, then forge 1-of-1 gear seeded by your exact gig setlist!";
+                var desc = MaterialLayout.CreateText(empty, subMsg, 14.5f, MaterialTokens.TextSecondary, FontWeight.Regular, TextAlignmentOptions.Center, wrap: true);
+                MaterialLayout.SetLayout(desc, flexW: 1f, flexH: 0f, minH: 38f);
+
+                var btnRow = MaterialLayout.CreateChild(empty, "OpenForgeBtnRow");
+                MaterialLayout.SetLayout(btnRow, height: 44f, flexW: 1f, flexH: 0f);
+                MaterialLayout.AddHLayout(btnRow, align: TextAnchor.MiddleCenter);
+
+                var openBtn = new FretActionButton(height: 42f, fontSize: 16f, padX: 22, minWidth: 260f);
+                openBtn.Mount(btnRow);
+                openBtn.Bind(new FretActionButtonProps(
+                    account.ForgeTokens > 0 ? $"OPEN {star} AI FORGE ({account.ForgeTokens} FT)" : $"OPEN {star} AI FORGE STUDIO",
+                    FretButtonVariant.PrimaryCyan,
+                    MaterialTokens.Gold,
+                    OpenGearShop));
+                return;
+            }
+
+            for (int i = 0; i < _forgedItems.Count; i++)
+            {
+                var card = MountTrophyCard(_trophyScroll.content, account, _forgedItems[i], i, dot, star);
+                _trophyCards.Add(card);
+            }
+
+            _focusedTrophyIndex = Mathf.Clamp(_focusedTrophyIndex, 0, _trophyCards.Count - 1);
+            ApplyTrophyFocusVisuals(scrollIntoView: false);
+        }
+
+        private MountedTrophyCard MountTrophyCard(
+            RectTransform parent,
+            PlayerAccountRecord account,
+            ForgedItemRecord item,
+            int index,
+            string dot,
+            string star)
+        {
+            Color primaryCol = MaterialTokens.Hex(item.PrimaryColorHex);
+            Color accentCol = MaterialTokens.Hex(item.AccentColorHex);
+            Color rarityCol = MaterialTokens.Hex(ForgedRarityTiers.GetRarityColorHex(item.RarityTier));
+            bool eq = item.IsEquipped;
+
+            var card = MaterialLayout.CreatePanel(
+                parent,
+                $"Trophy_{item.Id:N}",
+                eq ? MaterialTokens.Hex("#102820", 0.90f) : MaterialTokens.BgWell,
+                radius: 14,
+                raycastTarget: true);
+            MaterialLayout.SetLayout(card, height: 158f, flexW: 1f, flexH: 0f);
+
+            var cg = card.gameObject.AddComponent<CanvasGroup>();
+            var bg = card.GetComponent<Image>();
+
+            var barRt = MaterialLayout.CreatePanel(card, "FocusLeftBar", accentCol, radius: 3);
+            barRt.anchorMin = new Vector2(0f, 0f);
+            barRt.anchorMax = new Vector2(0f, 1f);
+            barRt.offsetMin = new Vector2(0f, 10f);
+            barRt.offsetMax = new Vector2(5f, -10f);
+            MaterialLayout.SetLayout(barRt, ignoreLayout: true);
+            var leftBar = barRt.GetComponent<Image>();
+            leftBar.gameObject.SetActive(false);
+
+            var halo = MaterialLayout.AddFocusHalo(card, radius: 14, accentCol);
+
+            MaterialLayout.AddHLayout(card, spacing: 16f, padding: new RectOffset(16, 16, 13, 13), align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: true);
+
+            // Left 126x130 Forged Artwork Thumbnail Well
+            var artFrame = MaterialLayout.CreatePanel(
+                card,
+                "ArtPreview",
+                MaterialTokens.Hex("#070B14"),
+                radius: 12,
+                borderColor: MaterialTokens.WithAlpha(accentCol, 0.58f),
+                borderThickness: 2);
+            MaterialLayout.SetLayout(artFrame, width: 126f, height: 130f, flexW: 0f, flexH: 0f);
+            artFrame.gameObject.AddComponent<RectMask2D>();
+
+            var forgedTex = ShopArtCache.GetPersistentTexture(item.AssetRelativePath);
+            if (forgedTex != null)
+            {
+                var imgGo = MaterialLayout.CreateChild(artFrame, "ForgedRawImg");
+                imgGo.anchorMin = Vector2.zero;
+                imgGo.anchorMax = Vector2.one;
+                imgGo.offsetMin = new Vector2(2f, 2f);
+                imgGo.offsetMax = new Vector2(-2f, -2f);
+                var raw = imgGo.gameObject.AddComponent<RawImage>();
+                raw.texture = forgedTex;
+                raw.raycastTarget = false;
+            }
+            else
+            {
+                MaterialLayout.AddVLayout(artFrame, spacing: 6f, align: TextAnchor.MiddleCenter);
+                var mono = MaterialLayout.CreateText(artFrame, $"[{item.GetEffectiveBadgeTag()}]", 14f, accentCol, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+                MaterialLayout.SetLayout(mono, height: 22f, flexW: 0f, flexH: 0f);
+                MaterialLayout.CreateStatusDot(artFrame, primaryCol, size: 18f);
+            }
+
+            // Right Metadata Column
+            var col = MaterialLayout.CreateChild(card, "MetaCol");
+            MaterialLayout.SetLayout(col, width: 0f, flexW: 1f, flexH: 1f, minW: 0f);
+            MaterialLayout.AddVLayout(col, spacing: 5f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+            var topRow = MaterialLayout.CreateChild(col, "TopRow");
+            MaterialLayout.SetLayout(topRow, height: 22f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(topRow, spacing: 8f, align: TextAnchor.MiddleLeft);
+
+            var tierPill = new BadgePill(fontSize: 12f, padX: 9, padY: 2, radius: 6, weight: FontWeight.Heavy);
+            tierPill.Mount(topRow);
+            tierPill.Bind(new BadgePillProps(
+                $"{star} 1-OF-1 {item.RarityTier.ToUpperInvariant()} {dot} {ForgedItemTypes.Normalize(item.ItemType).ToUpperInvariant()}",
+                MaterialTokens.WithAlpha(rarityCol, 0.20f),
+                rarityCol));
+
+            MaterialLayout.CreateSpacer(topRow, flexW: true);
+
+            var dateTxt = MaterialLayout.CreateText(topRow, item.ForgedAt.ToLocalTime().ToString("MMM d, yyyy"), 12.5f, MaterialTokens.TextMuted, FontWeight.Medium, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(dateTxt, height: 18f, flexW: 0f, flexH: 0f);
+
+            var statusPill = new BadgePill(fontSize: 12f, padX: 10, padY: 2, radius: 6, weight: FontWeight.Heavy);
+            statusPill.Mount(topRow);
+            statusPill.Bind(new BadgePillProps(
+                eq ? "EQUIPPED" : "EQUIP [GREEN]",
+                eq ? MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.22f) : MaterialTokens.BgChipIdle,
+                eq ? MaterialTokens.EmeraldBright : MaterialTokens.TextSecondary));
+
+            var titleTxt = MaterialLayout.CreateText(col, item.Title, 20.5f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true);
+            MaterialLayout.SetLayout(titleTxt, height: MaterialLayout.SafeLineHeight(20.5f), flexW: 1f, flexH: 0f);
+
+            var loreTxt = MaterialLayout.CreateText(col, item.LoreInscription, 13f, MaterialTokens.TextLight, FontWeight.Regular, wrap: true);
+            MaterialLayout.SetLayout(loreTxt, flexW: 1f, flexH: 1f, minH: 32f);
+
+            var prov = item.TryParseProvenance();
+            string provText = prov != null
+                ? prov.FormatCompactSummary($" {dot} ")
+                : $"1-of-1 Signature Artifact {dot} Stage Noir Collection";
+
+            var footRow = MaterialLayout.CreateChild(col, "FootRow");
+            MaterialLayout.SetLayout(footRow, height: 24f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(footRow, spacing: 8f, align: TextAnchor.MiddleLeft);
+
+            var provLbl = MaterialLayout.CreateText(footRow, provText, 12.5f, MaterialTokens.TextSecondary, FontWeight.SemiBold);
+            MaterialLayout.SetLayout(provLbl, height: 18f, flexW: 1f, flexH: 0f);
+
+            var perks = ForgedPerkEvaluator.GetItemPerkBadges(item);
+            for (int p = 0; p < perks.Count; p++)
+            {
+                var pPill = new BadgePill(fontSize: 11.5f, padX: 8, padY: 2, radius: 6, weight: FontWeight.Bold);
+                pPill.Mount(footRow);
+                pPill.Bind(new BadgePillProps(perks[p], MaterialTokens.WithAlpha(primaryCol, 0.18f), primaryCol));
+            }
+
+            int capturedIdx = index;
+            MaterialLayout.MakeInteractive(
+                card,
+                onClick: () =>
+                {
+                    _focusedTrophyIndex = capturedIdx;
+                    ApplyTrophyFocusVisuals(scrollIntoView: false);
+                    ToggleFocusedTrophyEquip();
+                },
+                onHover: () =>
+                {
+                    if (_focusedTrophyIndex != capturedIdx)
+                    {
+                        _focusedTrophyIndex = capturedIdx;
+                        ApplyTrophyFocusVisuals(scrollIntoView: false);
+                    }
+                });
+
+            return new MountedTrophyCard
+            {
+                Item = item,
+                Root = card,
+                Group = cg,
+                Bg = bg,
+                LeftBar = leftBar,
+                FocusHalo = halo,
+            };
+        }
+
+        private void ApplyTrophyFocusVisuals(bool scrollIntoView)
+        {
+            for (int i = 0; i < _trophyCards.Count; i++)
+            {
+                bool focused = i == _focusedTrophyIndex;
+                var c = _trophyCards[i];
+                bool eq = c.Item.IsEquipped;
+
+                c.Group.alpha = focused ? 1f : (eq ? 0.96f : 0.86f);
+                c.Bg.color = focused
+                    ? MaterialTokens.Hex("#16314A", 0.98f)
+                    : eq
+                        ? MaterialTokens.Hex("#102820", 0.90f)
+                        : MaterialTokens.BgWell;
+                c.LeftBar.gameObject.SetActive(focused);
+                c.FocusHalo.SetActive(focused);
+            }
+
+            if (scrollIntoView && _focusedTrophyIndex >= 0 && _focusedTrophyIndex < _trophyCards.Count)
+            {
+                MaterialLayout.ScrollIntoView(_trophyScroll, _trophyCards[_focusedTrophyIndex].Root);
+            }
+        }
+
+        private void ToggleFocusedTrophyEquip()
+        {
+            var account = CouchSessionService.GetActiveAccount();
+            if (account == null) return;
+
+            if (_forgedItems.Count == 0 || _trophyCards.Count == 0)
+            {
+                OpenGearShop();
+                return;
+            }
+
+            int idx = Mathf.Clamp(_focusedTrophyIndex, 0, _trophyCards.Count - 1);
+            var target = _trophyCards[idx].Item;
+            string status;
+            bool ok = target.IsEquipped
+                ? ShopCosmeticApplier.UnequipForgedItemFromAccount(account.Id, target, out status)
+                : ShopCosmeticApplier.ApplyForgedItemToAccount(account.Id, target, out status);
+
+            if (ok)
+            {
+                ToastManager.ToastSuccess(status);
+                _lastHubRenderSignature = string.Empty;
+                RefreshScreen();
+            }
+            else if (!string.IsNullOrWhiteSpace(status))
+            {
+                ToastManager.ToastWarning(status);
+            }
+        }
+
         private void ApplyAchFocusVisuals(bool scrollIntoView)
         {
             for (int i = 0; i < _achCards.Count; i++)
@@ -942,15 +1267,21 @@ namespace YARG.Accounts.UI
         private void BindFooter()
         {
             string dot = MaterialTokens.MidDot();
+            string greenHint = _showingFullLedger
+                ? "Close Ledger"
+                : IsShowingTrophyWall
+                    ? (_forgedItems.Count > 0 ? "Equip / Unequip 1-of-1" : "Open AI Forge")
+                    : "Equip Badge";
+
             _shell.Footer.Bind(new FretFooterProps
             {
                 Hints = new[]
                 {
-                    new FretHintItem(MaterialTokens.Emerald, _showingFullLedger ? "Close Ledger" : "Equip Badge", OnFretGreen),
+                    new FretHintItem(MaterialTokens.Emerald, greenHint, OnFretGreen),
                     new FretHintItem(MaterialTokens.Crimson, "Back", OnFretRed),
                     new FretHintItem(MaterialTokens.Gold, "Switch Player", OnFretYellow),
-                    new FretHintItem(MaterialTokens.Blue, "Next Mastery Track", OnFretBlue),
-                    new FretHintItem(MaterialTokens.Amber, _showingFullLedger ? "Achievements" : "Full Wallet Ledger", OnFretOrange),
+                    new FretHintItem(MaterialTokens.Blue, "Next Tab / Trophy Wall", OnFretBlue),
+                    new FretHintItem(MaterialTokens.Amber, _showingFullLedger ? "Back to Hub" : "Full Wallet Ledger", OnFretOrange),
                 },
                 RightCaption = $"FRETSHIFT {dot} A YARG FORK",
             });
@@ -960,7 +1291,16 @@ namespace YARG.Accounts.UI
 
         protected override void OnNavigateVertical(int delta)
         {
-            if (_showingFullLedger || _achCards.Count == 0) return;
+            if (_showingFullLedger) return;
+            if (IsShowingTrophyWall)
+            {
+                if (_trophyCards.Count == 0) return;
+                _focusedTrophyIndex = ((_focusedTrophyIndex + delta) % _trophyCards.Count + _trophyCards.Count) % _trophyCards.Count;
+                ApplyTrophyFocusVisuals(scrollIntoView: true);
+                return;
+            }
+
+            if (_achCards.Count == 0) return;
             _focusedAchIndex = ((_focusedAchIndex + delta) % _achCards.Count + _achCards.Count) % _achCards.Count;
             ApplyAchFocusVisuals(scrollIntoView: true);
         }
@@ -968,7 +1308,10 @@ namespace YARG.Accounts.UI
         protected override bool OnMouseWheelScroll(int direction, bool fastModifier)
         {
             float px = fastModifier ? 280f : 112f;
-            MaterialLayout.StepScrollRect(_showingFullLedger ? _fullLedgerScroll : _achScroll, direction, px);
+            ScrollRect targetScroll = _showingFullLedger
+                ? _fullLedgerScroll
+                : (IsShowingTrophyWall ? _trophyScroll : _achScroll);
+            MaterialLayout.StepScrollRect(targetScroll, direction, px);
             return true;
         }
 
@@ -978,6 +1321,10 @@ namespace YARG.Accounts.UI
             if (_showingFullLedger)
             {
                 ToggleFullLedger();
+            }
+            else if (IsShowingTrophyWall)
+            {
+                ToggleFocusedTrophyEquip();
             }
             else
             {
@@ -1001,6 +1348,7 @@ namespace YARG.Accounts.UI
             if (next != null)
             {
                 _focusedAchIndex = 0;
+                _focusedTrophyIndex = 0;
                 RefreshScreen();
             }
         }
@@ -1013,6 +1361,7 @@ namespace YARG.Accounts.UI
             if (string.Equals(_activeTrackId, trackId, StringComparison.OrdinalIgnoreCase)) return;
             _activeTrackId = trackId;
             _focusedAchIndex = 0;
+            _focusedTrophyIndex = 0;
             _showingFullLedger = false;
             RefreshScreen();
         }
@@ -1070,6 +1419,7 @@ namespace YARG.Accounts.UI
         {
             if (MenuManager.Instance != null)
             {
+                GearShopMenu.RequestOpenAiForge(fromActiveTour: false);
                 MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.GearShop);
             }
         }

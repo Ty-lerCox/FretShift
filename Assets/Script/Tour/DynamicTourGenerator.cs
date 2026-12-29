@@ -272,7 +272,7 @@ namespace YARG.Tour
                     });
                 }
 
-                var tags = new List<string> { "artist_cover", slug };
+                var tags = new List<string> { "artist_cover", "dynamic_tribute", slug };
                 var topGenre = uniqueTracks
                     .Where(t => !string.IsNullOrWhiteSpace(t.Genre))
                     .GroupBy(t => t.Genre.Trim(), StringComparer.OrdinalIgnoreCase)

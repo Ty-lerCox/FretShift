@@ -463,6 +463,10 @@
       "RequiredEra": 1,
       "UnlockScope": "ActiveOrCompletedTour",
       "RequiredTourTag": "artist_cover",
+      "RequiredTourTags": [
+        "artist_cover",
+        "dynamic_tribute"
+      ],
       "BadgeTag": "TRIBUTE ACT",
       "BadgeColor": "#22D3EE"
     },
@@ -512,6 +516,10 @@
       "UnlockScope": "ActiveOrCompletedTour",
       "RequiredTourId": "classic_rock_world_tour",
       "RequiredTourTag": "classic_rock",
+      "RequiredTourTags": [
+        "artist_cover",
+        "dynamic_tribute"
+      ],
       "PreviewImage": "shop_art/showroom/hero_classic-sunburst-tribute.png",
       "InstrumentPackage": "shop_art/instruments/classic-sunburst-tribute.yarginst",
       "InstrumentRole": "Guitar"
@@ -632,6 +640,10 @@
       "UnlockScope": "ActiveOrCompletedTour",
       "RequiredTourId": "indie_pop_spotlight",
       "RequiredTourTag": "indie_pop",
+      "RequiredTourTags": [
+        "artist_cover",
+        "dynamic_tribute"
+      ],
       "PreviewImage": "shop_art/showroom/hero_neon-pop-synth.png",
       "InstrumentPackage": "shop_art/instruments/neon-pop-synth.yarginst",
       "InstrumentRole": "Guitar"
@@ -647,6 +659,10 @@
       "UnlockScope": "ActiveOrCompletedTour",
       "RequiredTourId": "indie_pop_spotlight",
       "RequiredTourTag": "indie_pop",
+      "RequiredTourTags": [
+        "artist_cover",
+        "dynamic_tribute"
+      ],
       "PreviewImage": "shop_art/highways/highway_neon_pop.png",
       "Highway": {
         "BackgroundTexture": "shop_art/highways/highway_neon_pop.png",
@@ -740,6 +756,168 @@
       "BadgeColor": "#FACC15",
       "BadgeIcon": "shop_art/badges/badge_stadium_legends.png",
       "PreviewImage": "shop_art/badges/badge_stadium_legends.png"
+    },
+    {
+      "Id": "shop_guitar_fretshift_hydra_doubleneck",
+      "Name": "FretShift Hydra Twin-Neck",
+      "Description": "Tier 2B Custom-Geometry 3D Double-Neck Electric Guitar: sculpted asymmetric triple-horn obsidian-crimson quilted flame maple body with continuous 3D electric-cyan edge binding, dual parallel 12-string (upper, Forge Gold crown inlays, 6+6 gold tuners) and 6-string (lower, Electric Cyan split-diamond inlays, 3+3 gold tuners) necks, twill-carbon pickguards, 4 dual-coil humbuckers, twin Tune-O-Matic bridges & stopbars, and 24K brushed gold controls.",
+      "Category": "Guitar",
+      "Price": 14500,
+      "RequiredEra": 3,
+      "IsPrestige": true,
+      "UnlockScope": "CompletedTourOnly",
+      "RequiredTourId": "gh3_career",
+      "RequiredTourTag": "gh3_career",
+      "PreviewImage": "shop_art/showroom/hero_fretshift-hydra-doubleneck.png",
+      "HeroImagePath": "shop_art/showroom/hero_fretshift-hydra-doubleneck.png",
+      "InstrumentPackage": "shop_art/instruments/fretshift-hydra-doubleneck.yarginst",
+      "InstrumentBundleFile": "shop_art/instruments/fretshift-hydra-doubleneck.yarginst",
+      "InstrumentRole": "Guitar"
+    },
+    {
+      "Id": "shop_guitar_stage_noir_flying_v",
+      "Name": "Stage Noir Flying V",
+      "Description": "Heavy Metal & Shred Gauntlet exclusive: sharp beveled Flying V custom 3D silhouette in matte volcanic obsidian forged-carbon & smoldering crimson grain, dual molten-crimson and electric-cyan 3D edge binding, brushed 24K gold V-chevron string-thru tailpiece, twin active blackout humbuckers, and glowing cyan sharkfin fret inlays.",
+      "Category": "Guitar",
+      "Price": 4800,
+      "RequiredEra": 2,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "metal_shred_gauntlet",
+      "RequiredTourTag": "metal_shred",
+      "PreviewImage": "shop_art/showroom/hero_stage-noir-flying-v.png",
+      "HeroImagePath": "shop_art/showroom/hero_stage-noir-flying-v.png",
+      "InstrumentPackage": "shop_art/instruments/stage-noir-flying-v.yarginst",
+      "InstrumentBundleFile": "shop_art/instruments/stage-noir-flying-v.yarginst",
+      "InstrumentRole": "Guitar"
+    },
+    {
+      "Id": "shop_guitar_obsidian_explorer_axe",
+      "Name": "Obsidian Explorer Axe",
+      "Description": "Rock Band 2 / Arena Headliner & Tribute Tour exclusive: angular stadium-rock Explorer custom 3D silhouette in CNC-brushed gunmetal & 2x2 diagonal twill carbon fiber, precision 24K Forge-Gold 3D bevel pinstripe, 6-in-line angled scimitar headstock, matte-black anodized hardware, and glowing 24K gold lightning-bolt fret inlays.",
+      "Category": "Guitar",
+      "Price": 4400,
+      "RequiredEra": 2,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "rb2_tour",
+      "RequiredTourTag": "rb2_tour",
+      "RequiredTourTags": [
+        "artist_cover",
+        "dynamic_tribute"
+      ],
+      "PreviewImage": "shop_art/showroom/hero_obsidian-explorer-axe.png",
+      "HeroImagePath": "shop_art/showroom/hero_obsidian-explorer-axe.png",
+      "InstrumentPackage": "shop_art/instruments/obsidian-explorer-axe.yarginst",
+      "InstrumentBundleFile": "shop_art/instruments/obsidian-explorer-axe.yarginst",
+      "InstrumentRole": "Guitar"
+    },
+    {
+      "Id": "shop_guitar_custom_acoustic_semihollow",
+      "Name": "Custom Acoustic Semi-Hollow",
+      "Description": "Real Guitar & Acoustic Showcase exclusive: carved archtop double-cutaway semi-hollow acoustic-electric custom 3D silhouette with bookmatched honey-amber flamed Sitka spruce top, sculpted 3D twin violin F-holes opening into a recessed dark soundbox cavity, vintage tortoiseshell celluloid binding & floating jazz pickguard, carved Indian rosewood bridge with trapeze tailpiece, and warm ivory trapezoid inlays.",
+      "Category": "Guitar",
+      "Price": 4200,
+      "RequiredEra": 1,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "acoustic_real_guitar_showcase",
+      "RequiredTourTag": "real_guitar",
+      "PreviewImage": "shop_art/showroom/hero_custom-acoustic-semihollow.png",
+      "HeroImagePath": "shop_art/showroom/hero_custom-acoustic-semihollow.png",
+      "InstrumentPackage": "shop_art/instruments/custom-acoustic-semihollow.yarginst",
+      "InstrumentBundleFile": "shop_art/instruments/custom-acoustic-semihollow.yarginst",
+      "InstrumentRole": "Guitar"
+    },
+    {
+      "Id": "shop_bass_neon_stage_bass",
+      "Name": "Neon Stage 4-String Bass",
+      "Description": "Custom long-scale 4-string electric bass (.yarginst Role=Bass, calibrated 1:1 to DefaultBass IK anchors): elongated offset double-cutaway sandblasted midnight swamp-ash body with electric-cyan ceruse grain & cyan/gold Stage Noir binding, 4 heavy-gauge wound strings, 2+2 oversized paddle tuning machines, active P/J split & bridge pickups, high-mass 4-saddle bridge, and dual cyan/gold block inlays.",
+      "Category": "Bass",
+      "Price": 3600,
+      "RequiredEra": 2,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "rb4_rivaltour",
+      "RequiredTourTag": "rb4_rivals",
+      "RequiredTourTags": [
+        "artist_cover",
+        "dynamic_tribute"
+      ],
+      "PreviewImage": "shop_art/showroom/hero_neon-stage-bass.png",
+      "HeroImagePath": "shop_art/showroom/hero_neon-stage-bass.png",
+      "InstrumentPackage": "shop_art/instruments/neon-stage-bass.yarginst",
+      "InstrumentBundleFile": "shop_art/instruments/neon-stage-bass.yarginst",
+      "InstrumentRole": "Bass"
+    },
+    {
+      "Id": "shop_vocals_vintage_chrome_stage_mic",
+      "Name": "Vintage Chrome Stage Mic",
+      "Description": "Custom 3D handheld stage vocalist microphone (.yarginst Role=Vocals, SingleMountInstrumentAnchors HandheldHand): classic 1950s Art Deco 9-rib mirror-chrome condenser cage with 24K gold center crest, visible internal gold diaphragm & dark-cyan acoustic windscreen core, glowing electric-cyan & brushed gold stage collar ring, fluted satin-obsidian ergonomic grip with ON/OFF slide switch, and 3-pin gold XLR tail.",
+      "Category": "Vocals",
+      "Price": 2900,
+      "RequiredEra": 1,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "rb3_tour",
+      "RequiredTourTag": "rb3_tour",
+      "RequiredTourTags": [
+        "artist_cover",
+        "dynamic_tribute"
+      ],
+      "PreviewImage": "shop_art/showroom/hero_vintage-chrome-stage-mic.png",
+      "HeroImagePath": "shop_art/showroom/hero_vintage-chrome-stage-mic.png",
+      "InstrumentPackage": "shop_art/instruments/vintage-chrome-stage-mic.yarginst",
+      "InstrumentBundleFile": "shop_art/instruments/vintage-chrome-stage-mic.yarginst",
+      "InstrumentRole": "Vocals"
+    },
+    {
+      "Id": "shop_venue_era1_basement_dive",
+      "Name": "Era 1: The Basement Dive",
+      "Description": "Stage Noir Intimate Brick & Warm Tungsten Garage / Dive Bar Stage — unlocks 1920x1080 concert stage backdrop directly into VenueLoader.",
+      "Category": "Venue",
+      "Price": 800,
+      "RequiredEra": 1,
+      "IsPrestige": false,
+      "UnlockScope": "Core",
+      "PreviewImage": "shop_art/venues/venue_era1_basement_dive.png",
+      "VenueBackdropFile": "shop_art/venues/venue_era1_basement_dive.png"
+    },
+    {
+      "Id": "shop_venue_era2_neon_indie_club",
+      "Name": "Era 2: Neon Indie Club",
+      "Description": "Stage Noir Moody Cyan & Amber Underground Indie Club Stage — unlocks 1920x1080 concert stage backdrop directly into VenueLoader.",
+      "Category": "Venue",
+      "Price": 1600,
+      "RequiredEra": 2,
+      "IsPrestige": false,
+      "UnlockScope": "Core",
+      "PreviewImage": "shop_art/venues/venue_era2_neon_indie_club.png",
+      "VenueBackdropFile": "shop_art/venues/venue_era2_neon_indie_club.png"
+    },
+    {
+      "Id": "shop_venue_era3_festival_truss_arena",
+      "Name": "Era 3: Festival Truss Arena",
+      "Description": "Stage Noir Massive Steel Box-Truss Arena & Volumetric Beam Stage — unlocks 1920x1080 concert stage backdrop directly into VenueLoader.",
+      "Category": "Venue",
+      "Price": 3200,
+      "RequiredEra": 3,
+      "IsPrestige": false,
+      "UnlockScope": "Core",
+      "PreviewImage": "shop_art/venues/venue_era3_festival_truss_arena.png",
+      "VenueBackdropFile": "shop_art/venues/venue_era3_festival_truss_arena.png"
+    },
+    {
+      "Id": "shop_venue_era4_obsidian_stadium",
+      "Name": "Era 4: Obsidian Mega-Stadium",
+      "Description": "Stage Noir Futuristic Chamfered Obsidian, 24K Gold & Prism Laser Bowl — unlocks 1920x1080 concert stage backdrop directly into VenueLoader.",
+      "Category": "Venue",
+      "Price": 6500,
+      "RequiredEra": 4,
+      "IsPrestige": true,
+      "UnlockScope": "Core",
+      "PreviewImage": "shop_art/venues/venue_era4_obsidian_stadium.png",
+      "VenueBackdropFile": "shop_art/venues/venue_era4_obsidian_stadium.png"
     }
   ]
 }

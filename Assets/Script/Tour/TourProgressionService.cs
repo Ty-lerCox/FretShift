@@ -111,7 +111,8 @@ namespace YARG.Tour
             IReadOnlyCollection<Guid> participatingAccountIds,
             bool aborted = false,
             string? abortReason = null,
-            TourDefinition? activeTour = null)
+            TourDefinition? activeTour = null,
+            ForgedPerkContext? explicitPerkContext = null)
         {
             var bandBefore = db.GetBand(bandId);
             string bandName = bandBefore?.BandName ?? "Band";
@@ -134,8 +135,8 @@ namespace YARG.Tour
                 (passed, avgStars, avgPercent, failureReason) = TourSlotMatcher.EvaluateGigOutcomes(gig, outcomes);
             }
 
-            long cashAwarded = passed ? Math.Max(0, gig.BonusCash) : 0;
-            long fansAwarded = passed ? Math.Max(0, gig.BonusFans) : 0;
+            long baseCashAwarded = passed ? Math.Max(0, gig.BonusCash) : 0;
+            long baseFansAwarded = passed ? Math.Max(0, gig.BonusFans) : 0;
             int tokensAwarded = passed ? Math.Max(0, gig.ForgeTokenReward) : 0;
 
             var distinctAccounts = participatingAccountIds
@@ -143,18 +144,50 @@ namespace YARG.Tour
                 .Distinct()
                 .ToList();
 
+            long maxPerkCashBonus = 0;
+            long perkFansBonus = 0;
+            long fansAwarded = baseFansAwarded;
+
+            var resolvedTourForPerks = activeTour ?? TryRestoreActiveTour(bandBefore);
+            var perkContext = passed
+                ? BuildTourModePerkContext(db, gig, resolvedTourForPerks, distinctAccounts, explicitPerkContext)
+                : ForgedPerkContextDisabled;
+
             if (passed)
             {
+                if (baseFansAwarded > 0 && distinctAccounts.Count > 0)
+                {
+                    var bandEquipped = db.GetEquippedForgedItemsForAccounts(distinctAccounts);
+                    var bandPerkEval = ForgedPerkEvaluator.Evaluate(bandEquipped, perkContext);
+                    fansAwarded = bandPerkEval.ApplyFans(baseFansAwarded);
+                    perkFansBonus = Math.Max(0L, fansAwarded - baseFansAwarded);
+                }
+
                 foreach (var accountId in distinctAccounts)
                 {
-                    if (cashAwarded > 0)
+                    long accountCash = baseCashAwarded;
+                    long accountPerkDelta = 0;
+                    if (baseCashAwarded > 0)
                     {
+                        var accEquipped = db.GetEquippedForgedItems(accountId);
+                        var accPerkEval = ForgedPerkEvaluator.Evaluate(accEquipped, perkContext);
+                        accountCash = accPerkEval.ApplyCash(baseCashAwarded);
+                        accountPerkDelta = Math.Max(0L, accountCash - baseCashAwarded);
+                        if (accountPerkDelta > maxPerkCashBonus)
+                        {
+                            maxPerkCashBonus = accountPerkDelta;
+                        }
+                    }
+
+                    if (accountCash > 0)
+                    {
+                        string perkNote = accountPerkDelta > 0 ? $" (+${accountPerkDelta:N0} Signature Perk)" : string.Empty;
                         db.TryApplyCurrencyDelta(
                             accountId,
-                            cashAwarded,
+                            accountCash,
                             gig.IsWager ? "WagerWin" : "TourGig",
                             gig.Id,
-                            $"{(gig.IsWager ? "Wager Win" : "Gig Clear")}: {gig.Name}",
+                            $"{(gig.IsWager ? "Wager Win" : "Gig Clear")}: {gig.Name}{perkNote}",
                             out _);
                     }
 
@@ -167,6 +200,8 @@ namespace YARG.Tour
                     EvaluateCumulativeAchievements(db, achievements, accountId);
                 }
             }
+
+            long cashAwarded = baseCashAwarded + maxPerkCashBonus;
 
             long newTotalFans = (bandBefore?.TotalFans ?? 0) + fansAwarded;
             var newEraInfo = SplitCareerCalculator.GetEraForFans(newTotalFans);
@@ -270,7 +305,10 @@ namespace YARG.Tour
                 AveragePercent = avgPercent,
                 BonusCashAwardedPerAccount = cashAwarded,
                 BonusFansAwarded = fansAwarded,
+                ForgePerkCashBonus = maxPerkCashBonus,
+                ForgePerkFansBonus = perkFansBonus,
                 ForgeTokensAwarded = tokensAwarded,
+                EligibleForAiForge = passed && (gig.IsHeadliner || tourCompleted || tokensAwarded > 0 || tourBonusTokens > 0),
                 EraUpgraded = passed && finalEra > prevEra,
                 NewEra = finalEra,
                 NewEraName = newEraInfo.EraName,
@@ -351,6 +389,124 @@ namespace YARG.Tour
 
             newlyUnlocked = EvaluateCumulativeAchievements(db, achievements, accountId);
             return true;
+        }
+
+        private static readonly ForgedPerkContext ForgedPerkContextDisabled = new ForgedPerkContext
+        {
+            IsTourMode = false,
+        };
+
+        private static ForgedPerkContext BuildTourModePerkContext(
+            AccountDatabase db,
+            TourGigDefinition gig,
+            TourDefinition? tour,
+            List<Guid> distinctAccounts,
+            ForgedPerkContext? explicitContext)
+        {
+            if (explicitContext != null)
+            {
+                return new ForgedPerkContext
+                {
+                    IsTourMode = true,
+                    IsWager = explicitContext.IsWager || gig.IsWager,
+                    IsHeadliner = explicitContext.IsHeadliner || gig.IsHeadliner,
+                    HasRowdyCrowd = explicitContext.HasRowdyCrowd || (gig.Modifiers != null && gig.Modifiers.Contains(GigModifierKind.RowdyCrowd)),
+                    TrackMode = explicitContext.TrackMode,
+                    UsesRealGuitar = explicitContext.UsesRealGuitar,
+                    Genres = explicitContext.Genres ?? Array.Empty<string>(),
+                    SongYears = explicitContext.SongYears ?? Array.Empty<int>(),
+                    CampaignOrTourTags = explicitContext.CampaignOrTourTags ?? string.Empty,
+                };
+            }
+
+            var genres = new List<string>();
+            var years = new List<int>();
+            bool usesRg = false;
+
+            if (gig.Slots != null)
+            {
+                foreach (var slot in gig.Slots)
+                {
+                    if (slot.PreferRealGuitar) usesRg = true;
+                    if (slot.PreferredGenres != null)
+                    {
+                        foreach (var g in slot.PreferredGenres)
+                        {
+                            if (!string.IsNullOrWhiteSpace(g)) genres.Add(g.Trim());
+                        }
+                    }
+
+                    if (slot.YearMin.HasValue && slot.YearMax.HasValue)
+                    {
+                        years.Add((slot.YearMin.Value + slot.YearMax.Value) / 2);
+                    }
+                    else if (slot.YearMin.HasValue)
+                    {
+                        years.Add(slot.YearMin.Value);
+                    }
+                    else if (slot.YearMax.HasValue)
+                    {
+                        years.Add(slot.YearMax.Value);
+                    }
+                }
+            }
+
+            var tagsBuilder = new List<string>();
+            if (!string.IsNullOrWhiteSpace(gig.CampaignId)) tagsBuilder.Add(gig.CampaignId);
+            if (!string.IsNullOrWhiteSpace(gig.CampaignName)) tagsBuilder.Add(gig.CampaignName);
+            if (tour != null)
+            {
+                if (!string.IsNullOrWhiteSpace(tour.Id)) tagsBuilder.Add(tour.Id);
+                if (!string.IsNullOrWhiteSpace(tour.Name)) tagsBuilder.Add(tour.Name);
+                if (!string.IsNullOrWhiteSpace(tour.UnlockShopTag)) tagsBuilder.Add(tour.UnlockShopTag!);
+                tagsBuilder.Add(tour.Category.ToString());
+                if (tour.Category == TourCategory.RealGuitar) usesRg = true;
+                if (tour.Tags != null)
+                {
+                    foreach (var t in tour.Tags)
+                    {
+                        if (!string.IsNullOrWhiteSpace(t)) tagsBuilder.Add(t.Trim());
+                    }
+                }
+            }
+
+            bool anyPlastic = false;
+            foreach (var accId in distinctAccounts)
+            {
+                var recent = db.GetRecentAccountSongCompletions(accId, limit: Math.Max(1, gig.Slots?.Count ?? 3));
+                foreach (var r in recent)
+                {
+                    var gm = (YARG.Core.GameMode) r.GameMode;
+                    var inst = (YARG.Core.Instrument) r.Instrument;
+                    if (gm == YARG.Core.GameMode.ProGuitar ||
+                        inst == YARG.Core.Instrument.ProGuitar_17Fret ||
+                        inst == YARG.Core.Instrument.ProGuitar_22Fret ||
+                        inst == YARG.Core.Instrument.ProBass_17Fret ||
+                        inst == YARG.Core.Instrument.ProBass_22Fret)
+                    {
+                        usesRg = true;
+                    }
+                    else
+                    {
+                        anyPlastic = true;
+                    }
+                }
+            }
+
+            string trackMode = usesRg && anyPlastic ? "Hybrid" : (usesRg ? "SessionPro" : "Arena");
+
+            return new ForgedPerkContext
+            {
+                IsTourMode = true,
+                IsWager = gig.IsWager,
+                IsHeadliner = gig.IsHeadliner,
+                HasRowdyCrowd = gig.Modifiers != null && gig.Modifiers.Contains(GigModifierKind.RowdyCrowd),
+                TrackMode = trackMode,
+                UsesRealGuitar = usesRg,
+                Genres = genres,
+                SongYears = years,
+                CampaignOrTourTags = string.Join(" ", tagsBuilder),
+            };
         }
 
         private static List<AchievementDefinition> EvaluateCumulativeAchievements(
