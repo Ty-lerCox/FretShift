@@ -535,6 +535,11 @@ namespace YARG.Accounts
             return TourProgressionService.TryRestoreActiveTour(band, TourSessionManager.TourCatalog);
         }
 
+        public static (int ClearedGigs, int TotalGigs) GetActiveTourGigProgress(BandRecord? band, TourDefinition? activeTour = null)
+        {
+            return TourProgressionService.ComputeActiveTourGigProgress(_db, band, activeTour, TourSessionManager.TourCatalog);
+        }
+
         public static HashSet<string> GetOwnedUnlockItemIds(Guid accountId)
         {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -635,7 +640,8 @@ namespace YARG.Accounts
             BandRecord? band = null,
             string? activeTourTag = null,
             HashSet<string>? completedTourTags = null,
-            IEnumerable<string>? extraCompletedTourIds = null)
+            IEnumerable<string>? extraCompletedTourIds = null,
+            TourDefinition? activeTour = null)
         {
             newlyUnlocked = new List<AchievementDefinition>();
             if (_db == null)
@@ -655,7 +661,8 @@ namespace YARG.Accounts
                 band,
                 activeTourTag,
                 completedTourTags,
-                extraCompletedTourIds);
+                extraCompletedTourIds,
+                activeTour);
             if (ok)
             {
                 NotifyChanged();

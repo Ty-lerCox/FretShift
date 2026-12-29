@@ -6,7 +6,7 @@
       "Name": "Stage Noir Anodized Cyan",
       "Description": "Custom seamless dark anodized carbon highway with glowing electric-cyan outer rails and brushed gold center inlays.",
       "Category": "Highway",
-      "Price": 1,
+      "Price": 650,
       "RequiredEra": 1,
       "PreviewImage": "shop_art/highways/01-highway-stage-noir-cyan.png",
       "Highway": {
@@ -31,7 +31,7 @@
       "Name": "Custom Shop Smoked Maple & Gold",
       "Description": "Session Pro Prestige bookmatched smoked flamed-maple highway with 24K brushed-gold fretwires and split-diamond inlays.",
       "Category": "Highway",
-      "Price": 1,
+      "Price": 950,
       "RequiredEra": 1,
       "PreviewImage": "shop_art/highways/02-highway-custom-shop-maple-gold.png",
       "Highway": {
@@ -56,7 +56,7 @@
       "Name": "Session Virtuoso Enamel Pin",
       "Description": "Die-cast obsidian & 24K gold cloisonne collector badge with electric-cyan shifted frets and emerald apex gem.",
       "Category": "Badge",
-      "Price": 1,
+      "Price": 450,
       "RequiredEra": 1,
       "BadgeTag": "SESSION VIRTUOSO",
       "BadgeColor": "#00D3FF",
@@ -68,7 +68,7 @@
       "Name": "Obsidian Pulse Custom",
       "Description": "Live 3D Stage Guitar: bookmatched smoked-obsidian flamed maple body with electric-cyan contour binding, twill carbon pickguard, roasted ebony cyan-inlay fretboard, and 24K brushed gold hardware.",
       "Category": "Guitar",
-      "Price": 1,
+      "Price": 2400,
       "RequiredEra": 1,
       "PreviewImage": "shop_art/showroom/hero_obsidian-pulse-custom.png",
       "InstrumentPackage": "shop_art/instruments/obsidian-pulse-custom.yarginst",
@@ -1346,7 +1346,548 @@
         "alternative",
         "emo"
       ]
+    },
+    {
+      "Id": "shop_badge_eras_lucky_13",
+      "Name": "Lucky 13 Starburst Pin",
+      "Description": "Die-cast 24K brushed-gold and midnight-obsidian 8-point starburst diamond crest pin with crystal studs and a raised gold 13 centerpiece.",
+      "Category": "Badge",
+      "Price": 650,
+      "RequiredEra": 1,
+      "RequiredTourGigsCleared": 0,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "BadgeTag": "LUCKY 13",
+      "BadgeColor": "#F5BC4E",
+      "BadgeIcon": "shop_art/badges/shop_badge_eras_lucky_13.png",
+      "PreviewImage": "shop_art/badges/shop_badge_eras_lucky_13.png"
+    },
+    {
+      "Id": "shop_badge_eras_red_scarf",
+      "Name": "All Too Well Crimson Scarf",
+      "Description": "Antique 24K gold and autumn burgundy-crimson cable-knit folded winter scarf pin with fringed ends and a golden maple leaf charm (10-Minute Encore lore).",
+      "Category": "Badge",
+      "Price": 800,
+      "RequiredEra": 1,
+      "RequiredTourGigsCleared": 0,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "BadgeTag": "ALL TOO WELL",
+      "BadgeColor": "#DC2626",
+      "BadgeIcon": "shop_art/badges/shop_badge_eras_red_scarf.png",
+      "PreviewImage": "shop_art/badges/shop_badge_eras_red_scarf.png"
+    },
+    {
+      "Id": "shop_badge_eras_friendship_bracelets",
+      "Name": "Eras Friendship Bracelet Stack",
+      "Description": "Three stacked pastel, pearl, and 24K gold beaded concert friendship bracelets featuring heart and star charms and crisp white 13 letter beads.",
+      "Category": "Badge",
+      "Price": 950,
+      "RequiredEra": 1,
+      "RequiredTourGigsCleared": 0,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "BadgeTag": "ERA BRACELET",
+      "BadgeColor": "#F472B6",
+      "BadgeIcon": "shop_art/badges/shop_badge_eras_friendship_bracelets.png",
+      "PreviewImage": "shop_art/badges/shop_badge_eras_friendship_bracelets.png"
+    },
+    {
+      "Id": "shop_hw_eras_lover_clouds",
+      "Name": "Lover Iridescent Clouds",
+      "Description": "Dreamy dusk-plum and twilight-rose high-contrast 5-lane note highway kissed by pastel pink and sky-blue cloud margins, rose-gold pearl heart side rails, and heart-butterfly inlays.",
+      "Category": "Highway",
+      "Price": 1400,
+      "RequiredEra": 1,
+      "RequiredTourGigsCleared": 0,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "PreviewImage": "shop_art/highways/highway_eras_lover_clouds.png",
+      "Highway": {
+        "BackgroundTexture": "shop_art/highways/highway_eras_lover_clouds.png",
+        "StarPower": "#F472B6",
+        "Base1": "#070B14",
+        "Base2": "#FFFFFF",
+        "Base2Alpha": 255,
+        "Pattern": "#000000",
+        "PatternAlpha": 0,
+        "Groove1": "#0B1222",
+        "Groove2": "#FCE7F3",
+        "Groove2Alpha": 255,
+        "GroovePattern": "#000000",
+        "GroovePatternAlpha": 0,
+        "BaseWaviness": 0.006,
+        "SideWaviness": 0.0
+      }
+    },
+    {
+      "Id": "inst_eras_lover_pastel_acoustic",
+      "Name": "Lover Pastel Iridescent J-180",
+      "Description": "Lover & Eras Tour Opener Signature Acoustic: curvy hourglass Jumbo acoustic in dreamy cotton-candy blush-pink, pastel lavender, and iridescent sky-blue sunset finish with matching painted crown headstock, sculpted moustache bridge, mother-of-pearl pickguard, rose-gold hardware, and graduated 5-point star fretboard inlays.",
+      "Category": "Guitar",
+      "Price": 2200,
+      "RequiredEra": 1,
+      "RequiredTourGigsCleared": 0,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "PreviewImage": "shop_art/showroom/hero_inst_eras_lover_pastel_acoustic.png",
+      "HeroImagePath": "shop_art/showroom/hero_inst_eras_lover_pastel_acoustic.png",
+      "InstrumentPackage": "shop_art/instruments/inst_eras_lover_pastel_acoustic.yarginst",
+      "InstrumentBundleFile": "shop_art/instruments/inst_eras_lover_pastel_acoustic.yarginst",
+      "InstrumentRole": "Guitar"
+    },
+    {
+      "Id": "shop_badge_eras_heart_shades",
+      "Name": "22 Ruby Heart Sunglasses",
+      "Description": "Oversized retro pearl-white and ruby-red double-rimmed heart sunglasses pin with glossy ruby-rose lenses and golden star glints.",
+      "Category": "Badge",
+      "Price": 1100,
+      "RequiredEra": 2,
+      "RequiredTourGigsCleared": 2,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "BadgeTag": "FEELING 22",
+      "BadgeColor": "#F43F5E",
+      "BadgeIcon": "shop_art/badges/shop_badge_eras_heart_shades.png",
+      "PreviewImage": "shop_art/badges/shop_badge_eras_heart_shades.png"
+    },
+    {
+      "Id": "shop_badge_eras_getaway_key",
+      "Name": "Getaway Car Motel Keychain",
+      "Description": "Retro mid-century seafoam-teal and 24K brass-gold diamond motel key tag pin with top split keyring, art-deco key motif, and raised 1989 lettering.",
+      "Category": "Badge",
+      "Price": 1250,
+      "RequiredEra": 2,
+      "RequiredTourGigsCleared": 2,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "BadgeTag": "1989 KEY",
+      "BadgeColor": "#2DD4BF",
+      "BadgeIcon": "shop_art/badges/shop_badge_eras_getaway_key.png",
+      "PreviewImage": "shop_art/badges/shop_badge_eras_getaway_key.png"
+    },
+    {
+      "Id": "shop_badge_eras_koi_crest",
+      "Name": "Speak Now Twin Koi Crest",
+      "Description": "Scalloped 24K gold, Speak Now royal-violet, and pond-teal lotus medallion pin with twin yin-yang calico Koi Fish circling a gold starburst jewel.",
+      "Category": "Badge",
+      "Price": 1400,
+      "RequiredEra": 2,
+      "RequiredTourGigsCleared": 2,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "BadgeTag": "SPEAK NOW",
+      "BadgeColor": "#C084FC",
+      "BadgeIcon": "shop_art/badges/shop_badge_eras_koi_crest.png",
+      "PreviewImage": "shop_art/badges/shop_badge_eras_koi_crest.png"
+    },
+    {
+      "Id": "shop_hw_eras_speak_now_koi",
+      "Name": "Enchanted Koi Pond",
+      "Description": "Twilight royal-violet and deep pond-teal lacquered water-ripple 5-lane note highway framed by 24K gold scrollwork, purple-abalone rails, and twin-koi lotus inlays.",
+      "Category": "Highway",
+      "Price": 1800,
+      "RequiredEra": 2,
+      "RequiredTourGigsCleared": 2,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "PreviewImage": "shop_art/highways/highway_eras_speak_now_koi.png",
+      "Highway": {
+        "BackgroundTexture": "shop_art/highways/highway_eras_speak_now_koi.png",
+        "StarPower": "#C084FC",
+        "Base1": "#070B14",
+        "Base2": "#FFFFFF",
+        "Base2Alpha": 255,
+        "Pattern": "#000000",
+        "PatternAlpha": 0,
+        "Groove1": "#0B1222",
+        "Groove2": "#E9D5FF",
+        "Groove2Alpha": 255,
+        "GroovePattern": "#000000",
+        "GroovePatternAlpha": 0,
+        "BaseWaviness": 0.006,
+        "SideWaviness": 0.0
+      }
+    },
+    {
+      "Id": "inst_eras_koi_fish_acoustic",
+      "Name": "Koi Fish Living Jewels Acoustic",
+      "Description": "Speak Now & Eras Tour Signature Acoustic: rare full-shoulder Dreadnought in translucent Living-Jewel Aqua-Blue gloss over Bearclaw Sitka Spruce and quilted Big Leaf Maple, hand-painted orange, coral, and ivory Koi Fish sweeping across the soundboard and swimming up the West African Ebony fretboard, ivoroid binding, and 24K gold tuners with black ebony buttons.",
+      "Category": "Guitar",
+      "Price": 3200,
+      "RequiredEra": 2,
+      "RequiredTourGigsCleared": 2,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "PreviewImage": "shop_art/showroom/hero_inst_eras_koi_fish_acoustic.png",
+      "HeroImagePath": "shop_art/showroom/hero_inst_eras_koi_fish_acoustic.png",
+      "InstrumentPackage": "shop_art/instruments/inst_eras_koi_fish_acoustic.yarginst",
+      "InstrumentBundleFile": "shop_art/instruments/inst_eras_koi_fish_acoustic.yarginst",
+      "InstrumentRole": "Guitar"
+    },
+    {
+      "Id": "inst_eras_red_sparkle_lp",
+      "Name": "Red Tour Sparkle Les Paul",
+      "Description": "Red Tour Signature Electric: sculpted single-cutaway carved-archtop Les Paul drenched in deep candy-apple ruby metallic glitter flake, vintage cream body and neck binding, elevated cream pickguard, mirror-chrome dual covered humbuckers, Tune-O-Matic bridge, amber top-hat speed knobs, and mother-of-pearl trapezoid inlays.",
+      "Category": "Guitar",
+      "Price": 3600,
+      "RequiredEra": 2,
+      "RequiredTourGigsCleared": 2,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "PreviewImage": "shop_art/showroom/hero_inst_eras_red_sparkle_lp.png",
+      "HeroImagePath": "shop_art/showroom/hero_inst_eras_red_sparkle_lp.png",
+      "InstrumentPackage": "shop_art/instruments/inst_eras_red_sparkle_lp.yarginst",
+      "InstrumentBundleFile": "shop_art/instruments/inst_eras_red_sparkle_lp.yarginst",
+      "InstrumentRole": "Guitar"
+    },
+    {
+      "Id": "shop_badge_eras_mirrorball",
+      "Name": "Folklore Disco Mirrorball",
+      "Description": "Polished sterling-silver and iridescent pastel crystal faceted disco mirrorball pin with top hanging bail and shimmering star gleams.",
+      "Category": "Badge",
+      "Price": 1500,
+      "RequiredEra": 3,
+      "RequiredTourGigsCleared": 3,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "BadgeTag": "MIRRORBALL",
+      "BadgeColor": "#E2E8F0",
+      "BadgeIcon": "shop_art/badges/shop_badge_eras_mirrorball.png",
+      "PreviewImage": "shop_art/badges/shop_badge_eras_mirrorball.png"
+    },
+    {
+      "Id": "shop_badge_eras_cardigan",
+      "Name": "Star-Patch Knit Cardigan",
+      "Description": "Warm ivory-cream cable-knit V-neck cardigan pin with charcoal-slate varsity trim stripes, silver buttons, and embroidered metallic sleeve stars.",
+      "Category": "Badge",
+      "Price": 1650,
+      "RequiredEra": 3,
+      "RequiredTourGigsCleared": 3,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "BadgeTag": "CARDIGAN",
+      "BadgeColor": "#FDE68A",
+      "BadgeIcon": "shop_art/badges/shop_badge_eras_cardigan.png",
+      "PreviewImage": "shop_art/badges/shop_badge_eras_cardigan.png"
+    },
+    {
+      "Id": "shop_badge_eras_willow_lantern",
+      "Name": "Evermore Willow Lantern",
+      "Description": "Antique bronze-gold Victorian hexagonal forest lantern pin suspended from a golden weeping-willow branch with emerald leaves and glowing amber glass.",
+      "Category": "Badge",
+      "Price": 1800,
+      "RequiredEra": 3,
+      "RequiredTourGigsCleared": 3,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "BadgeTag": "EVERMORE",
+      "BadgeColor": "#F59E0B",
+      "BadgeIcon": "shop_art/badges/shop_badge_eras_willow_lantern.png",
+      "PreviewImage": "shop_art/badges/shop_badge_eras_willow_lantern.png"
+    },
+    {
+      "Id": "shop_badge_eras_emerald_serpent",
+      "Name": "Reputation Emerald Serpent",
+      "Description": "Gothic hexagonal matte-obsidian and 24K gold shield pin framing a coiled jewel-emerald scaled cobra with flared hood and glowing emerald eyes.",
+      "Category": "Badge",
+      "Price": 2100,
+      "RequiredEra": 3,
+      "RequiredTourGigsCleared": 3,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "BadgeTag": "REPUTATION",
+      "BadgeColor": "#10B981",
+      "BadgeIcon": "shop_art/badges/shop_badge_eras_emerald_serpent.png",
+      "PreviewImage": "shop_art/badges/shop_badge_eras_emerald_serpent.png"
+    },
+    {
+      "Id": "shop_hw_eras_folklore_pines",
+      "Name": "Folklore Cabin & Mirrorball",
+      "Description": "Moody monochrome charcoal-ebony and misty silver-slate pine woodgrain 5-lane note highway with carved sterling-silver pine-and-mirrorball side rails.",
+      "Category": "Highway",
+      "Price": 2200,
+      "RequiredEra": 3,
+      "RequiredTourGigsCleared": 3,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "PreviewImage": "shop_art/highways/highway_eras_folklore_pines.png",
+      "Highway": {
+        "BackgroundTexture": "shop_art/highways/highway_eras_folklore_pines.png",
+        "StarPower": "#E2E8F0",
+        "Base1": "#070B14",
+        "Base2": "#FFFFFF",
+        "Base2Alpha": 255,
+        "Pattern": "#000000",
+        "PatternAlpha": 0,
+        "Groove1": "#0B1222",
+        "Groove2": "#F1F5F9",
+        "Groove2Alpha": 255,
+        "GroovePattern": "#000000",
+        "GroovePatternAlpha": 0,
+        "BaseWaviness": 0.006,
+        "SideWaviness": 0.0
+      }
+    },
+    {
+      "Id": "inst_eras_serpent_stage_mic",
+      "Name": "Reputation Gold & Obsidian Serpent Mic",
+      "Description": "Reputation & Eras Tour Signature Stage Microphone (.yarginst Role=Vocals, HandheldHand): bead-blasted matte volcanic obsidian wireless touring handle wrapped by a sculpted 3D coiled 24K gold and jewel-emerald serpent with flared cobra hood, glowing emerald gem eyes, and a crystal-studded 24K gold diamond-mesh condenser grille.",
+      "Category": "Vocals",
+      "Price": 3400,
+      "RequiredEra": 3,
+      "RequiredTourGigsCleared": 3,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "PreviewImage": "shop_art/showroom/hero_inst_eras_serpent_stage_mic.png",
+      "HeroImagePath": "shop_art/showroom/hero_inst_eras_serpent_stage_mic.png",
+      "InstrumentPackage": "shop_art/instruments/inst_eras_serpent_stage_mic.yarginst",
+      "InstrumentBundleFile": "shop_art/instruments/inst_eras_serpent_stage_mic.yarginst",
+      "InstrumentRole": "Vocals"
+    },
+    {
+      "Id": "inst_eras_floral_surprise_acoustic",
+      "Name": "Eras Floral Surprise-Song Acoustic",
+      "Description": "Eras Tour Acoustic Set Signature Guitar: warm dark roasted walnut cutaway acoustic hand-painted with folk-art botanical wildflowers, terracotta roses, cream daisies, climbing emerald ivy vines, and 24K gold-leaf petals around an antique gold and emerald rosette, moustache bridge, and botanical vine fretboard inlays.",
+      "Category": "Guitar",
+      "Price": 4200,
+      "RequiredEra": 3,
+      "RequiredTourGigsCleared": 3,
+      "IsPrestige": false,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "PreviewImage": "shop_art/showroom/hero_inst_eras_floral_surprise_acoustic.png",
+      "HeroImagePath": "shop_art/showroom/hero_inst_eras_floral_surprise_acoustic.png",
+      "InstrumentPackage": "shop_art/instruments/inst_eras_floral_surprise_acoustic.yarginst",
+      "InstrumentBundleFile": "shop_art/instruments/inst_eras_floral_surprise_acoustic.yarginst",
+      "InstrumentRole": "Guitar"
+    },
+    {
+      "Id": "shop_badge_eras_midnights_clock",
+      "Name": "Midnights 12:00 Vinyl Clock",
+      "Description": "24K brushed-gold 4-quadrant vinyl record celestial clock medallion (moonstone, jade, mahogany, blood-moon) with golden hands striking 12:00 midnight.",
+      "Category": "Badge",
+      "Price": 2400,
+      "RequiredEra": 4,
+      "RequiredTourGigsCleared": 5,
+      "IsPrestige": true,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "BadgeTag": "MIDNIGHTS",
+      "BadgeColor": "#818CF8",
+      "BadgeIcon": "shop_art/badges/shop_badge_eras_midnights_clock.png",
+      "PreviewImage": "shop_art/badges/shop_badge_eras_midnights_clock.png"
+    },
+    {
+      "Id": "shop_badge_eras_vault_key",
+      "Name": "From The Vault Gold Key",
+      "Description": "Ornate 24K antique filigree skeleton key pin inlaid with royal amethyst enamel, sparkling central diamond star, and intricate vault key wards.",
+      "Category": "Badge",
+      "Price": 2800,
+      "RequiredEra": 4,
+      "RequiredTourGigsCleared": 5,
+      "IsPrestige": true,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "BadgeTag": "FROM VAULT",
+      "BadgeColor": "#FBBF24",
+      "BadgeIcon": "shop_art/badges/shop_badge_eras_vault_key.png",
+      "PreviewImage": "shop_art/badges/shop_badge_eras_vault_key.png"
+    },
+    {
+      "Id": "shop_hw_eras_midnights_sequins",
+      "Name": "Midnights Starlight Sequins",
+      "Description": "Deep midnight-indigo velvet micro-sequin 5-lane note highway framed by champagne-gold filigree, sapphire diamond-sequin rails, and 12:00 starburst diamond inlays.",
+      "Category": "Highway",
+      "Price": 2800,
+      "RequiredEra": 4,
+      "RequiredTourGigsCleared": 5,
+      "IsPrestige": true,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "PreviewImage": "shop_art/highways/highway_eras_midnights_sequins.png",
+      "Highway": {
+        "BackgroundTexture": "shop_art/highways/highway_eras_midnights_sequins.png",
+        "StarPower": "#F5BC4E",
+        "Base1": "#070B14",
+        "Base2": "#FFFFFF",
+        "Base2Alpha": 255,
+        "Pattern": "#000000",
+        "PatternAlpha": 0,
+        "Groove1": "#0B1222",
+        "Groove2": "#FEF3C7",
+        "Groove2Alpha": 255,
+        "GroovePattern": "#000000",
+        "GroovePatternAlpha": 0,
+        "BaseWaviness": 0.006,
+        "SideWaviness": 0.0
+      }
+    },
+    {
+      "Id": "shop_gems_eras_crystal",
+      "Name": "Eras Diamond Prism Fret Gems",
+      "Description": "Crystalline stadium-tour fret gem palette: Reputation emerald, Red Tour ruby, Fearless champagne-gold, Speak Now sapphire-violet, Evermore amber, Lover pastel-orchid open bar, and dazzling Swarovski diamond Star Power.",
+      "Category": "ColorProfile",
+      "Price": 3200,
+      "RequiredEra": 4,
+      "RequiredTourGigsCleared": 5,
+      "IsPrestige": true,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "Gems": {
+        "Green": "#10B981",
+        "Red": "#F43F5E",
+        "Yellow": "#FACC15",
+        "Blue": "#60A5FA",
+        "Orange": "#FB923C",
+        "Open": "#C084FC",
+        "StarPower": "#F8FAFC"
+      }
+    },
+    {
+      "Id": "inst_eras_silver_crystal_614ce",
+      "Name": "Fearless Silver Crystal 614ce",
+      "Description": "Fearless & Eras Tour Signature Acoustic: Venetian-cutaway Grand Auditorium completely encrusted in thousands of sparkling Swarovski silver-diamond rhinestones with a hand-laid crystal 13 mosaic on the lower bout, jet-black contrast teardrop pickguard, mirror-chrome tuners, and diamond-star pearl fretboard inlays.",
+      "Category": "Guitar",
+      "Price": 5500,
+      "RequiredEra": 4,
+      "RequiredTourGigsCleared": 5,
+      "IsPrestige": true,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "PreviewImage": "shop_art/showroom/hero_inst_eras_silver_crystal_614ce.png",
+      "HeroImagePath": "shop_art/showroom/hero_inst_eras_silver_crystal_614ce.png",
+      "InstrumentPackage": "shop_art/instruments/inst_eras_silver_crystal_614ce.yarginst",
+      "InstrumentBundleFile": "shop_art/instruments/inst_eras_silver_crystal_614ce.yarginst",
+      "InstrumentRole": "Guitar"
+    },
+    {
+      "Id": "shop_char_eras_headliner",
+      "Name": "Eras Headliner 3D Stage Character",
+      "Description": "Full 54-bone Humanoid VRM10 3D Stage Character (.yargchar): sparkling champagne-gold and midnight-sapphire crystal sequin concert bodysuit, silver crystal knee-high crimson-sole stage boots, 28 facial lipsync blendshapes, and calibrated Guitar IK plus Vocals mic socket.",
+      "Category": "Character",
+      "Price": 6500,
+      "RequiredEra": 4,
+      "RequiredTourGigsCleared": 5,
+      "IsPrestige": true,
+      "UnlockScope": "ActiveOrCompletedTour",
+      "RequiredTourId": "artist_taylor_swift",
+      "RequiredTourTag": "taylor_swift",
+      "RequiredTourTags": [
+        "taylor_swift"
+      ],
+      "PreviewImage": "shop_art/characters/hero_eras_headliner.png",
+      "HeroImagePath": "shop_art/characters/hero_eras_headliner.png",
+      "CharacterPackage": "characters/ts_neon_stylized_v2.yargchar"
     }
   ]
 }
-

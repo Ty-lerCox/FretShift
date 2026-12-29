@@ -15,6 +15,19 @@ namespace YARG.Tour
         ActiveOrCompletedTour,
         CompletedTourOnly,
     }
+
+    public static class ShopCategory
+    {
+        public const string Highway = "Highway";
+        public const string ColorProfile = "ColorProfile";
+        public const string Badge = "Badge";
+        public const string Guitar = "Guitar";
+        public const string Bass = "Bass";
+        public const string Vocals = "Vocals";
+        public const string Venue = "Venue";
+        public const string Character = "Character";
+    }
+
     public sealed class ShopHighwayPalette
     {
         public string StarPower { get; set; } = "#FF9800";
@@ -53,10 +66,11 @@ namespace YARG.Tour
         public string Id { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
-        /// <summary>"Highway", "ColorProfile", "Badge", "Guitar", "Bass", "Vocals", or "Venue".</summary>
+        /// <summary>"Highway", "ColorProfile", "Badge", "Guitar", "Bass", "Vocals", "Character", or "Venue".</summary>
         public string Category { get; set; } = "Highway";
         public long Price { get; set; }
         public int RequiredEra { get; set; } = 1;
+        public int RequiredTourGigsCleared { get; set; }
         public bool IsPrestige { get; set; }
 
         public string? BadgeTag { get; set; }
@@ -67,6 +81,8 @@ namespace YARG.Tour
         public string? InstrumentPackage { get; set; }
         public string? InstrumentBundleFile { get; set; }
         public string? InstrumentRole { get; set; }
+        public string? CharacterPackage { get; set; }
+        public string? CharacterBundleFile { get; set; }
         public string? VenueBackdropFile { get; set; }
 
         /// <summary>Contextual tour visibility &amp; unlock scope (defaults to Core).</summary>
@@ -84,8 +100,22 @@ namespace YARG.Tour
         public string? GetEffectiveInstrumentPackage() =>
             !string.IsNullOrWhiteSpace(InstrumentBundleFile) ? InstrumentBundleFile : InstrumentPackage;
 
+        public string? GetEffectiveCharacterPackage() =>
+            !string.IsNullOrWhiteSpace(CharacterBundleFile) ? CharacterBundleFile : CharacterPackage;
+
         public string? GetEffectiveVenueBackdrop() =>
             !string.IsNullOrWhiteSpace(VenueBackdropFile) ? VenueBackdropFile : GetEffectivePreviewImage();
+
+        public int GetEffectiveRequiredTourGigs(int activeTourTotalGigs = 0)
+        {
+            int raw = Math.Max(0, RequiredTourGigsCleared);
+            if (raw <= 0 || activeTourTotalGigs <= 0)
+            {
+                return raw;
+            }
+
+            return Math.Min(raw, Math.Max(0, activeTourTotalGigs - 1));
+        }
 
         public IEnumerable<string> EnumerateRequiredTourTags()
         {

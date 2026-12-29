@@ -51,6 +51,7 @@ namespace YARG.Tour.UI
             string clean = rawId!.Trim();
             if (string.Equals(clean, "Guitar", StringComparison.OrdinalIgnoreCase)) return "Guitars";
             if (string.Equals(clean, "Mics", StringComparison.OrdinalIgnoreCase)) return "Vocals";
+            if (string.Equals(clean, "Characters", StringComparison.OrdinalIgnoreCase)) return "Character";
             if (string.Equals(clean, "Venues", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(clean, "VenueBackdrop", StringComparison.OrdinalIgnoreCase)) return "Venue";
             return clean;
@@ -370,6 +371,7 @@ namespace YARG.Tour.UI
                 : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             ResolveBandTourContext(band, shopper?.Id ?? Guid.Empty, out var activeTour, out var completedTourIds, out string? activeTourTag, out var completedTourTags);
+            var (activeTourGigsCleared, activeTourTotalGigs) = AccountContainer.GetActiveTourGigProgress(band, activeTour);
             var activeExclusives = TourSessionManager.ShopCatalog.GetActiveTourExclusiveItems(
                 band, completedTourIds, activeTourTag, completedTourTags);
 
@@ -382,7 +384,7 @@ namespace YARG.Tour.UI
             string shopperName = shopper?.DisplayName ?? "Player 1";
             int forgeTokens = shopper?.ForgeTokens ?? 0;
             _pageSubTxt.text = activeTour != null
-                ? $"Shopping for {shopperName} {dot} On Tour: {activeTour.Name}"
+                ? $"Shopping for {shopperName} {dot} On Tour: {activeTour.Name} ({activeTourGigsCleared}/{Math.Max(1, activeTourTotalGigs)} Gigs)"
                 : $"Shopping for {shopperName} {dot} Era {bandEra} {eraInfo.TransportName} Showroom";
 
             _walletAvatarTxt.text = MaterialTokens.BuildMonogram(shopperName);
@@ -399,6 +401,8 @@ namespace YARG.Tour.UI
                 band, completedTourIds, ownedIds, activeTourTag, completedTourTags, categoryFilter: "Bass");
             var visibleMics = TourSessionManager.ShopCatalog.GetVisibleItemsForBand(
                 band, completedTourIds, ownedIds, activeTourTag, completedTourTags, categoryFilter: "Vocals");
+            var visibleCharacters = TourSessionManager.ShopCatalog.GetVisibleItemsForBand(
+                band, completedTourIds, ownedIds, activeTourTag, completedTourTags, categoryFilter: "Character");
             var visibleVenues = TourSessionManager.ShopCatalog.GetVisibleItemsForBand(
                 band, completedTourIds, ownedIds, activeTourTag, completedTourTags, categoryFilter: "Venue");
 
@@ -410,6 +414,7 @@ namespace YARG.Tour.UI
             _activeFilterTabs.Add(("Guitars", "Guitars", false));
             if (visibleBass.Count > 0) _activeFilterTabs.Add(("Bass", "Basses", false));
             if (visibleMics.Count > 0) _activeFilterTabs.Add(("Vocals", "Mics", false));
+            if (visibleCharacters.Count > 0) _activeFilterTabs.Add(("Character", "Characters", false));
             if (visibleVenues.Count > 0) _activeFilterTabs.Add(("Venue", "Venues", false));
             _activeFilterTabs.Add(("Highway", "Highways", false));
             _activeFilterTabs.Add(("ColorProfile", "Fret Gems", false));
@@ -439,7 +444,7 @@ namespace YARG.Tour.UI
             });
 
             // Build Left Gear Rail
-            BuildEntriesForActiveCategory(shopper, band, activeTour, completedTourIds, ownedIds, activeTourTag, completedTourTags, activeExclusives, forgedOwned, dot);
+            BuildEntriesForActiveCategory(shopper, band, activeTour, completedTourIds, ownedIds, activeTourTag, completedTourTags, activeExclusives, forgedOwned, dot, activeTourGigsCleared, activeTourTotalGigs);
 
             var activeTabTuple = _activeFilterTabs.FirstOrDefault(t => string.Equals(t.Id, _activeCategory, StringComparison.OrdinalIgnoreCase));
             _railHeaderTxt.text = $"{(string.IsNullOrEmpty(activeTabTuple.Label) ? "Gear" : activeTabTuple.Label)} {dot} {_visibleEntries.Count} Available".ToUpperInvariant();
@@ -480,10 +485,20 @@ namespace YARG.Tour.UI
                 var item = entry.LiveItem!;
                 bool owned = shopper != null && AccountContainer.OwnsUnlock(shopper.Id, item.Category, item.Id);
                 bool equipped = owned && shopper != null && IsItemEquipped(shopper, item);
+                bool unlockedToBuy = owned || ShopCatalog.IsItemUnlockedForBand(
+                    item, band, completedTourIds, activeTourTag, completedTourTags, out _, activeTourGigsCleared, activeTourTotalGigs);
+                int reqGigs = item.GetEffectiveRequiredTourGigs(activeTourTotalGigs);
 
-                string cueText = equipped ? "Equipped" : owned ? "Owned" : $"${item.Price:N0}";
-                Color cueCol = equipped || owned ? MaterialTokens.StageSage : MaterialTokens.Primary;
-                Color? cueBg = (!owned && !equipped) ? MaterialTokens.PrimaryContainer : null;
+                string cueText = equipped ? "Equipped"
+                    : owned ? "Owned"
+                    : !unlockedToBuy ? (reqGigs > 0 ? $"Locked ({activeTourGigsCleared}/{reqGigs} Gigs)" : "Locked")
+                    : $"${item.Price:N0}";
+                Color cueCol = equipped || owned ? MaterialTokens.StageSage
+                    : !unlockedToBuy ? MaterialTokens.OnSurfaceMuted
+                    : MaterialTokens.Primary;
+                Color? cueBg = (!owned && !equipped)
+                    ? (!unlockedToBuy ? MaterialTokens.SurfaceContainerHigh : MaterialTokens.PrimaryContainer)
+                    : null;
 
                 rows.Add(new SpineRowProps
                 {
@@ -535,7 +550,9 @@ namespace YARG.Tour.UI
             HashSet<string> completedTourTags,
             List<ShopItemDefinition> activeExclusives,
             List<ForgedItemRecord> forgedOwned,
-            string dot)
+            string dot,
+            int activeTourGigsCleared,
+            int activeTourTotalGigs)
         {
             _visibleEntries.Clear();
 
@@ -598,7 +615,7 @@ namespace YARG.Tour.UI
             {
                 source = TourSessionManager.ShopCatalog.Items
                     .Where(i => ownedIds.Contains(i.Id))
-                    .OrderBy(i => ShopCosmeticApplier.IsInstrumentCategory(i.Category) ? 0 : ShopCosmeticApplier.IsVenueCategory(i.Category) ? 1 : i.Category == "Highway" ? 2 : 3)
+                    .OrderBy(i => ShopCosmeticApplier.IsCharacterCategory(i.Category) || ShopCosmeticApplier.IsInstrumentCategory(i.Category) ? 0 : ShopCosmeticApplier.IsVenueCategory(i.Category) ? 1 : i.Category == "Highway" ? 2 : 3)
                     .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
                     .ToList();
             }
@@ -627,6 +644,7 @@ namespace YARG.Tour.UI
                     "ColorProfile" => "Fret Gems",
                     "Guitar" or "Bass" => $"3D {item.Category}",
                     "Vocals" => "3D Stage Mic",
+                    "Character" or "Characters" => "3D Character",
                     "Venue" or "VenueBackdrop" => "Stage Venue",
                     _ => item.Category,
                 };
@@ -635,10 +653,17 @@ namespace YARG.Tour.UI
                     ((!string.IsNullOrWhiteSpace(item.RequiredTourId) && completedTourIds.Contains(item.RequiredTourId!)) ||
                      item.EnumerateRequiredTourTags().Any(t => completedTourTags.Contains(t)));
 
+                int reqTourGigs = item.GetEffectiveRequiredTourGigs(activeTourTotalGigs);
+                string activeTierLabel = reqTourGigs > 0
+                    ? (activeTourGigsCleared >= reqTourGigs
+                        ? $"Tour Tier {item.RequiredEra} Unlocked"
+                        : $"Tour Tier {item.RequiredEra} (Clear {reqTourGigs} {(reqTourGigs == 1 ? "Gig" : "Gigs")})")
+                    : "On Tour Exclusive";
+
                 string scopeLabel = item.UnlockScope == ShopUnlockScope.CompletedTourOnly
                     ? "Tour Trophy"
                     : item.UnlockScope == ShopUnlockScope.ActiveOrCompletedTour
-                        ? (isCompletedUnlock ? "Tour Unlocked" : "On Tour Exclusive")
+                        ? (isCompletedUnlock ? "Tour Unlocked" : activeTierLabel)
                         : (item.IsPrestige ? "Studio Prestige" : $"Era {item.RequiredEra} Showroom");
 
                 _visibleEntries.Add(new CatalogEntry
@@ -866,6 +891,13 @@ namespace YARG.Tour.UI
             bool equipped = owned && shopper != null && IsItemEquipped(shopper, item);
             long wallet = shopper?.CurrencyBalance ?? 0L;
 
+            ResolveBandTourContext(band, shopper?.Id ?? Guid.Empty, out var activeTour, out var completedTourIds, out string? activeTourTag, out var completedTourTags);
+            var (activeTourGigsCleared, activeTourTotalGigs) = AccountContainer.GetActiveTourGigProgress(band, activeTour);
+            string lockReason = string.Empty;
+            bool unlockedToBuy = owned || ShopCatalog.IsItemUnlockedForBand(
+                item, band, completedTourIds, activeTourTag, completedTourTags, out lockReason, activeTourGigsCleared, activeTourTotalGigs);
+            int reqTourGigs = item.GetEffectiveRequiredTourGigs(activeTourTotalGigs);
+
             _captionTagTxt.text = equipped
                 ? $"EQUIPPED {dot} {entry.ScopePill.ToUpperInvariant()}"
                 : entry.ScopePill.ToUpperInvariant();
@@ -885,6 +917,11 @@ namespace YARG.Tour.UI
                         : "5-Fret + Real Guitar 22";
                 AddFinishChip(_finishChipsHost, roleChip, MaterialTokens.StageSage);
             }
+            else if (ShopCosmeticApplier.IsCharacterCategory(item.Category))
+            {
+                AddFinishChip(_finishChipsHost, "Live 3D .yargchar", MaterialTokens.Primary);
+                AddFinishChip(_finishChipsHost, "54-Bone Humanoid + IK", MaterialTokens.StageSage);
+            }
             else if (ShopCosmeticApplier.IsVenueCategory(item.Category))
             {
                 AddFinishChip(_finishChipsHost, "1080p Stage Venue", MaterialTokens.Primary);
@@ -897,13 +934,22 @@ namespace YARG.Tour.UI
             AddFinishChip(_finishChipsHost, "Permanent Locker", MaterialTokens.OnPrimaryContainer);
             AddFinishChip(_finishChipsHost, shopper != null ? $"Syncs to {shopper.DisplayName}" : "Account-Wide", MaterialTokens.OnSurfaceVariant);
 
+            bool isVenueCat = ShopCosmeticApplier.IsVenueCategory(item.Category);
+            bool isCharCat = ShopCosmeticApplier.IsCharacterCategory(item.Category);
             if (equipped)
             {
-                _walletAfterTxt.text = ShopCosmeticApplier.IsVenueCategory(item.Category)
+                _walletAfterTxt.text = isVenueCat
                     ? $"Equipped in VenueLoader {dot} Select to unequip"
-                    : $"Equipped on <color=#7FD6A0><b>{shopper?.DisplayName}</b></color>";
+                    : isCharCat
+                        ? $"Equipped on Stage & <color=#7FD6A0><b>{shopper?.DisplayName}</b></color> {dot} Select to unequip"
+                        : $"Equipped on <color=#7FD6A0><b>{shopper?.DisplayName}</b></color>";
+                string equippedBtnLabel = isVenueCat
+                    ? "Unequip Venue"
+                    : isCharCat
+                        ? "Unequip Character"
+                        : "Equipped";
                 _buyCta.Bind(new FretActionButtonProps(
-                    ShopCosmeticApplier.IsVenueCategory(item.Category) ? "Unequip Venue" : "Equipped",
+                    equippedBtnLabel,
                     FretButtonVariant.SecondaryTonal,
                     null,
                     HandlePrimaryAction,
@@ -913,6 +959,14 @@ namespace YARG.Tour.UI
             {
                 _walletAfterTxt.text = $"Owned in your locker {dot} Instant free equip";
                 _buyCta.Bind(new FretActionButtonProps("Equip to Band", FretButtonVariant.PrimaryCyan, null, HandlePrimaryAction, iconName: "check"));
+            }
+            else if (!unlockedToBuy)
+            {
+                _walletAfterTxt.text = $"<color=#F5BC4E><b>{lockReason}</b></color> {dot} Price ${item.Price:N0}";
+                string lockBtnLabel = reqTourGigs > 0
+                    ? $"Clear {reqTourGigs} {(reqTourGigs == 1 ? "Gig" : "Gigs")} to Unlock"
+                    : "Tour Locked";
+                _buyCta.Bind(new FretActionButtonProps(lockBtnLabel, FretButtonVariant.SecondaryTonal, null, HandlePrimaryAction));
             }
             else if (wallet < item.Price)
             {
@@ -935,8 +989,10 @@ namespace YARG.Tour.UI
             var item = entry.LiveItem;
             if (item == null) return;
 
-            // 1. 3D .yarginst Guitar / Bass / Mic Studio Render OR 1920x1080 Stage Venue
-            if (ShopCosmeticApplier.IsInstrumentCategory(item.Category) || ShopCosmeticApplier.IsVenueCategory(item.Category))
+            // 1. 3D .yarginst Guitar / Bass / Mic / .yargchar Character Studio Render OR 1920x1080 Stage Venue
+            if (ShopCosmeticApplier.IsInstrumentCategory(item.Category) ||
+                ShopCosmeticApplier.IsCharacterCategory(item.Category) ||
+                ShopCosmeticApplier.IsVenueCategory(item.Category))
             {
                 bool isVenue = ShopCosmeticApplier.IsVenueCategory(item.Category);
                 string? texRelPath = isVenue ? item.GetEffectiveVenueBackdrop() : item.GetEffectivePreviewImage();
@@ -1079,16 +1135,25 @@ namespace YARG.Tour.UI
 
             if (badgeTex != null)
             {
-                var pinArt = MaterialLayout.CreateSdfArt(
+                var pinCard = MaterialLayout.CreateSdfSurface(
                     showcaseRow,
-                    "EnamelPinArt",
+                    "EnamelPinCard",
+                    MaterialTokens.GlassFloatingCard,
                     radius: 26f,
-                    texture: badgeTex,
+                    borderColor: MaterialTokens.WithAlpha(bCol, 0.55f),
+                    borderThickness: 2f,
                     shadowSoftness: 24f,
                     shadowOffsetY: -10f,
-                    shadowAlpha: 0.50f);
-                pinArt.SetBorder(2f, MaterialTokens.WithAlpha(bCol, 0.55f));
-                MaterialLayout.SetLayout(pinArt, width: 180f, height: 180f, flexW: 0f, flexH: 0f);
+                    shadowAlpha: 0.50f).rectTransform;
+                MaterialLayout.SetLayout(pinCard, width: 180f, height: 180f, flexW: 0f, flexH: 0f);
+                MaterialLayout.AddHLayout(pinCard, align: TextAnchor.MiddleCenter);
+
+                var pinRawRt = MaterialLayout.CreateChild(pinCard, "EnamelPinArt");
+                MaterialLayout.SetLayout(pinRawRt, width: 152f, height: 152f, flexW: 0f, flexH: 0f);
+                var pinRaw = pinRawRt.gameObject.AddComponent<RawImage>();
+                pinRaw.texture = badgeTex;
+                pinRaw.color = Color.white;
+                pinRaw.raycastTarget = false;
             }
 
             var plate = MaterialLayout.CreateSdfSurface(
@@ -1399,7 +1464,7 @@ namespace YARG.Tour.UI
             var item = entry.LiveItem!;
             var effectiveBand = ResolveEffectiveShopBand(band);
             int bandEra = effectiveBand?.CurrentEra ?? 1;
-            ResolveBandTourContext(effectiveBand, shopper.Id, out _, out var completedTourIds, out string? activeTourTag, out var completedTourTags);
+            ResolveBandTourContext(effectiveBand, shopper.Id, out var activeTour, out var completedTourIds, out string? activeTourTag, out var completedTourTags);
 
             bool owned = AccountContainer.OwnsUnlock(shopper.Id, item.Category, item.Id);
             if (owned && ShopCosmeticApplier.IsVenueCategory(item.Category) && IsItemEquipped(shopper, item))
@@ -1412,9 +1477,19 @@ namespace YARG.Tour.UI
                 return;
             }
 
+            if (owned && ShopCosmeticApplier.IsCharacterCategory(item.Category) && IsItemEquipped(shopper, item))
+            {
+                if (ShopCosmeticApplier.UnequipCharacterFromAccount(shopper.Id, item, out string unequipCharStatus))
+                {
+                    ToastManager.ToastInformation(unequipCharStatus);
+                }
+                RefreshScreen();
+                return;
+            }
+
             if (!owned)
             {
-                if (!AccountContainer.PurchaseShopItem(shopper.Id, bandEra, item, out string err, out var newlyUnlocked, effectiveBand, activeTourTag, completedTourTags, completedTourIds))
+                if (!AccountContainer.PurchaseShopItem(shopper.Id, bandEra, item, out string err, out var newlyUnlocked, effectiveBand, activeTourTag, completedTourTags, completedTourIds, activeTour))
                 {
                     ToastManager.ToastWarning(err);
                     return;
@@ -1445,6 +1520,11 @@ namespace YARG.Tour.UI
             if (ShopCosmeticApplier.IsVenueCategory(item.Category))
             {
                 return ShopCosmeticApplier.IsVenueEquipped(item);
+            }
+
+            if (ShopCosmeticApplier.IsCharacterCategory(item.Category))
+            {
+                return ShopCosmeticApplier.IsCharacterEquipped(shopper.Id, item);
             }
 
             if (ShopCosmeticApplier.IsInstrumentCategory(item.Category) &&

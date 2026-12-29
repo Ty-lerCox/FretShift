@@ -172,6 +172,7 @@ namespace YARG.Accounts
                     ColorHex = color,
                     SourceAchievementId = def.Id,
                     Description = def.Description,
+                    IconPath = !string.IsNullOrWhiteSpace(def.RewardBadgeIcon) ? def.RewardBadgeIcon!.Trim() : null,
                 };
             }
             return map;

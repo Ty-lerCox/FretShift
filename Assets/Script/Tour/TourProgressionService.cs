@@ -56,6 +56,43 @@ namespace YARG.Tour
 
             return null;
         }
+
+        /// <summary>
+        /// Computes how many non-wager gigs the specified band has cleared within its currently committed Active Tour.
+        /// </summary>
+        public static (int ClearedGigs, int TotalGigs) ComputeActiveTourGigProgress(
+            AccountDatabase? db,
+            BandRecord? band,
+            TourDefinition? activeTour = null,
+            TourCatalog? catalog = null)
+        {
+            if (db == null || band == null || band.Id == Guid.Empty || string.IsNullOrWhiteSpace(band.ActiveTourId))
+            {
+                return (0, 0);
+            }
+
+            var resolved = activeTour ?? TryRestoreActiveTour(band, catalog);
+            if (resolved == null || resolved.Gigs == null || resolved.Gigs.Count == 0)
+            {
+                return (0, 0);
+            }
+
+            if (!string.Equals(resolved.Id, band.ActiveTourId, StringComparison.OrdinalIgnoreCase))
+            {
+                return (0, 0);
+            }
+
+            var requiredGigs = resolved.Gigs.Where(g => !g.IsWager).ToList();
+            if (requiredGigs.Count == 0)
+            {
+                return (0, 0);
+            }
+
+            var passedIds = db.GetPassedGigIds(band.Id);
+            int cleared = requiredGigs.Count(g => passedIds.Contains(g.Id));
+            return (cleared, requiredGigs.Count);
+        }
+
         public static bool TryEscrowWagerBuyIn(
             AccountDatabase db,
             Guid payerAccountId,
@@ -334,7 +371,8 @@ namespace YARG.Tour
             BandRecord? band = null,
             string? activeTourTag = null,
             HashSet<string>? completedTourTags = null,
-            IEnumerable<string>? extraCompletedTourIds = null)
+            IEnumerable<string>? extraCompletedTourIds = null,
+            TourDefinition? activeTour = null)
         {
             error = string.Empty;
             newlyUnlocked = new List<AchievementDefinition>();
@@ -382,7 +420,16 @@ namespace YARG.Tour
                     mergedCompletedTags.Add(personalTag);
                 }
 
-                if (!ShopCatalog.IsItemUnlockedForBand(item, band, completedIds, activeTourTag, mergedCompletedTags, out string tourLock))
+                var (clearedGigs, totalGigs) = ComputeActiveTourGigProgress(db, band, activeTour);
+                if (!ShopCatalog.IsItemUnlockedForBand(
+                    item,
+                    band,
+                    completedIds,
+                    activeTourTag,
+                    mergedCompletedTags,
+                    out string tourLock,
+                    clearedGigs,
+                    totalGigs))
                 {
                     error = tourLock;
                     return false;

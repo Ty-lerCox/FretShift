@@ -719,7 +719,24 @@ namespace YARG.Accounts.UI
                 : catLower.Contains("band") || catLower.Contains("coop") ? "groups"
                 : catLower.Contains("streak") || catLower.Contains("fc") ? "local_fire_department"
                 : "emoji_events";
-            var iconImg = MaterialLayout.CreateIcon(iconBox.rectTransform, iconName, 26f, unlocked ? MaterialTokens.Primary : MaterialTokens.OnSurfaceVariant);
+
+            Image? iconImg = null;
+            var customPinTex = !string.IsNullOrWhiteSpace(def.RewardBadgeIcon)
+                ? ShopArtCache.GetTexture(def.RewardBadgeIcon)
+                : null;
+            if (customPinTex != null)
+            {
+                var pinRt = MaterialLayout.CreateChild(iconBox.rectTransform, "CustomPinArt");
+                MaterialLayout.SetLayout(pinRt, width: 40f, height: 40f, flexW: 0f, flexH: 0f);
+                var pinRaw = pinRt.gameObject.AddComponent<RawImage>();
+                pinRaw.texture = customPinTex;
+                pinRaw.color = unlocked ? Color.white : new Color(1f, 1f, 1f, 0.42f);
+                pinRaw.raycastTarget = false;
+            }
+            else
+            {
+                iconImg = MaterialLayout.CreateIcon(iconBox.rectTransform, iconName, 26f, unlocked ? MaterialTokens.Primary : MaterialTokens.OnSurfaceVariant);
+            }
 
             MaterialLayout.CreateSpacer(top, flexW: true);
 

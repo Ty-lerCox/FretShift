@@ -63,12 +63,23 @@ namespace YARG.Tour
                 return ApplyInstrumentToAccount(accountId, item, out statusMessage);
             }
 
+            if (IsCharacterCategory(item.Category))
+            {
+                return ApplyCharacterToAccount(accountId, item, out statusMessage);
+            }
+
             if (IsVenueCategory(item.Category))
             {
                 return ApplyVenueBackdrop(item, out statusMessage);
             }
 
             return false;
+        }
+
+        public static bool IsCharacterCategory(string? category)
+        {
+            return string.Equals(category, "Character", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(category, "Characters", StringComparison.OrdinalIgnoreCase);
         }
 
         public static bool IsInstrumentCategory(string? category)
@@ -268,6 +279,190 @@ namespace YARG.Tour
             return null;
         }
 
+        public static string? GetInstalledCharacterIdentifier(ShopItemDefinition item)
+        {
+            string? pkg = item.GetEffectiveCharacterPackage();
+            if (string.IsNullOrWhiteSpace(pkg))
+            {
+                return null;
+            }
+
+            return Path.GetFileName(pkg!.Trim());
+        }
+
+        public static string GetCharacterDestinationFolder() =>
+            Path.Combine(CustomContentManager.CustomizationDirectory, "characters");
+
+        public static bool IsCharacterEquipped(Guid accountId, ShopItemDefinition item)
+        {
+            if (!IsCharacterCategory(item.Category))
+            {
+                return false;
+            }
+
+            string? fileName = GetInstalledCharacterIdentifier(item);
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                return false;
+            }
+
+            string destPath = Path.Combine(GetCharacterDestinationFolder(), fileName!);
+            if (!File.Exists(destPath))
+            {
+                return false;
+            }
+
+            var globalChars = SettingsManager.Settings?.CustomCharacters;
+            if (globalChars != null &&
+                globalChars.TryGetValue(VenueCharacter.CharacterType.Vocals, out var vocChar) &&
+                vocChar.Source == CustomCharacterSource.File &&
+                !string.IsNullOrWhiteSpace(vocChar.Identifier) &&
+                string.Equals(Path.GetFileName(vocChar.Identifier), fileName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            foreach (var profile in PlayerContainer.Profiles)
+            {
+                if (profile.IsBot) continue;
+                if (AccountContainer.GetActiveAccountId(profile.Id) != accountId &&
+                    AccountContainer.GetDefaultAccountId(profile.Id) != accountId)
+                {
+                    continue;
+                }
+
+                var profChar = ProfileCustomization.GetCharacter(profile);
+                if (profChar is { Source: CustomCharacterSource.File } pc &&
+                    !string.IsNullOrWhiteSpace(pc.Identifier) &&
+                    string.Equals(Path.GetFileName(pc.Identifier), fileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public static bool ApplyCharacterToAccount(Guid accountId, ShopItemDefinition item, out string statusMessage)
+        {
+            statusMessage = string.Empty;
+            string? relPath = item.GetEffectiveCharacterPackage();
+            string? fileName = GetInstalledCharacterIdentifier(item);
+            if (string.IsNullOrWhiteSpace(relPath) || string.IsNullOrWhiteSpace(fileName))
+            {
+                statusMessage = $"Shop character '{item.Name}' is missing its .yargchar package path.";
+                return false;
+            }
+
+            string destFolder = GetCharacterDestinationFolder();
+            Directory.CreateDirectory(destFolder);
+            string destPath = Path.Combine(destFolder, fileName!);
+
+            string? srcPath = ResolveCharacterSourcePath(relPath!, fileName!);
+            if (srcPath != null)
+            {
+                try
+                {
+                    if (!File.Exists(destPath) || new FileInfo(destPath).Length != new FileInfo(srcPath).Length)
+                    {
+                        File.Copy(srcPath, destPath, overwrite: true);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    YargLogger.LogException(ex, $"Failed to install shop character '{srcPath}' -> '{destPath}'");
+                    statusMessage = $"Could not install 3D character '{item.Name}'.";
+                    return false;
+                }
+            }
+            else if (!File.Exists(destPath))
+            {
+                YargLogger.LogWarning($"Shop character package missing for '{item.Name}' ({relPath}).");
+                statusMessage = $"3D character pack '{fileName}' is missing from StreamingAssets.";
+                return false;
+            }
+
+            var customCharInfo = new CustomCharacterInfo
+            {
+                Source = CustomCharacterSource.File,
+                Identifier = Path.GetFullPath(destPath),
+            };
+
+            if (SettingsManager.Settings != null)
+            {
+                SettingsManager.Settings.CustomCharacters[VenueCharacter.CharacterType.Vocals] = customCharInfo;
+                SettingsManager.Settings.HiddenCharacters.Remove(customCharInfo);
+                SettingsManager.SaveSettings();
+            }
+
+            int updated = ApplyPresetToAccountProfiles(accountId, profile =>
+            {
+                ProfileCustomization.SetCharacter(profile, customCharInfo);
+            });
+
+            statusMessage = $"Equipped 3D Stage Character '{item.Name}' on stage & {updated} rig(s)";
+            return true;
+        }
+
+        public static bool UnequipCharacterFromAccount(Guid accountId, ShopItemDefinition? item, out string statusMessage)
+        {
+            statusMessage = string.Empty;
+            string? targetFile = item != null ? GetInstalledCharacterIdentifier(item) : null;
+
+            ApplyPresetToAccountProfiles(accountId, profile =>
+            {
+                if (string.IsNullOrWhiteSpace(targetFile))
+                {
+                    ProfileCustomization.SetCharacter(profile, null);
+                    return;
+                }
+
+                var current = ProfileCustomization.GetCharacter(profile);
+                if (current is { Source: CustomCharacterSource.File } pc &&
+                    !string.IsNullOrWhiteSpace(pc.Identifier) &&
+                    string.Equals(Path.GetFileName(pc.Identifier), targetFile, StringComparison.OrdinalIgnoreCase))
+                {
+                    ProfileCustomization.SetCharacter(profile, null);
+                }
+            });
+
+            if (SettingsManager.Settings != null)
+            {
+                if (SettingsManager.Settings.CustomCharacters.TryGetValue(VenueCharacter.CharacterType.Vocals, out var vocChar) &&
+                    vocChar.Source == CustomCharacterSource.File)
+                {
+                    bool matches = string.IsNullOrWhiteSpace(targetFile) ||
+                        (!string.IsNullOrWhiteSpace(vocChar.Identifier) &&
+                         string.Equals(Path.GetFileName(vocChar.Identifier), targetFile, StringComparison.OrdinalIgnoreCase));
+                    if (matches)
+                    {
+                        SettingsManager.Settings.CustomCharacters.Remove(VenueCharacter.CharacterType.Vocals);
+                        SettingsManager.SaveSettings();
+                    }
+                }
+            }
+
+            statusMessage = item != null
+                ? $"Unequipped 3D Stage Character '{item.Name}'."
+                : "Restored default stage character.";
+            return true;
+        }
+
+        private static string? ResolveCharacterSourcePath(string rawPackagePath, string fileName)
+        {
+            string normalized = rawPackagePath.Trim().Replace('/', Path.DirectorySeparatorChar);
+            string directStreaming = Path.Combine(PathHelper.StreamingAssetsPath, normalized);
+            if (File.Exists(directStreaming)) return directStreaming;
+
+            string charactersStreaming = Path.Combine(PathHelper.StreamingAssetsPath, "characters", fileName);
+            if (File.Exists(charactersStreaming)) return charactersStreaming;
+
+            string shopArtCharacters = Path.Combine(PathHelper.StreamingAssetsPath, "shop_art", "characters", fileName);
+            if (File.Exists(shopArtCharacters)) return shopArtCharacters;
+
+            return null;
+        }
+
         public static void ResetAccountCosmeticsToDefault(Guid accountId)
         {
             AccountContainer.UnequipAllForgedItems(accountId);
@@ -278,10 +473,12 @@ namespace YARG.Tour
                 ProfileCustomization.SetInstrument(profile, VenueCharacter.CharacterType.Guitar, null);
                 ProfileCustomization.SetInstrument(profile, VenueCharacter.CharacterType.Bass, null);
                 ProfileCustomization.SetInstrument(profile, VenueCharacter.CharacterType.Vocals, null);
+                ProfileCustomization.SetCharacter(profile, null);
             });
             InstrumentRegistry.UnsetGlobal(VenueCharacter.CharacterType.Guitar);
             InstrumentRegistry.UnsetGlobal(VenueCharacter.CharacterType.Bass);
             InstrumentRegistry.UnsetGlobal(VenueCharacter.CharacterType.Vocals);
+            UnequipCharacterFromAccount(accountId, null, out _);
             UnequipVenueBackdrop(null, out _);
         }
 

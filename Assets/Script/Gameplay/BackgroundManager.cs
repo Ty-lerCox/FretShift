@@ -1135,9 +1135,13 @@ namespace YARG.Gameplay
             var customSlots = new HashSet<VenueCharacter.CharacterType>();
             var bundlePrefabCache = new Dictionary<string, GameObject>();
 
-            // Snapshot before we start mutating the hierarchy
-            var slots = venueRoot.GetComponentsInChildren<VenueCharacter>(false).ToList();
+            // Snapshot before we start mutating the hierarchy; resolve human-occupied instrument slots first
+            // so a shared custom .yargchar file prioritizes the active player's stage role without cloning twins.
+            var slots = venueRoot.GetComponentsInChildren<VenueCharacter>(false)
+                .OrderBy(s => ProfileCustomization.GetPlayerForSlot(GameManager.YargPlayers, s.Type) != null ? 0 : 1)
+                .ToList();
             var handledTypes = new HashSet<VenueCharacter.CharacterType>();
+            var spawnedCustomCharacterFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var slot in slots)
             {
@@ -1149,7 +1153,7 @@ namespace YARG.Gameplay
                 }
 
                 var (characterPrefab, characterInfo) = await ResolveCharacter(slotType, vocalHint, vocalGender,
-                    bundlePrefabCache);
+                    bundlePrefabCache, spawnedCustomCharacterFiles);
 
                 // If the player equipped a custom 3D Guitar/Bass (.yarginst) but hasn't manually assigned a
                 // custom character for that slot yet, automatically mount an Addressable humanoid character so
@@ -1181,6 +1185,16 @@ namespace YARG.Gameplay
 
                 if (characterInfo != null)
                 {
+                    if (characterInfo.Value.Source == CustomCharacterSource.File &&
+                        !string.IsNullOrWhiteSpace(characterInfo.Value.Identifier))
+                    {
+                        string fileKey = Path.GetFileName(characterInfo.Value.Identifier);
+                        if (!string.IsNullOrEmpty(fileKey))
+                        {
+                            spawnedCustomCharacterFiles.Add(fileKey);
+                        }
+                    }
+
                     RecordUsedCharacter(slotType, characterInfo);
                 }
 
@@ -1252,7 +1266,8 @@ namespace YARG.Gameplay
 
         private async UniTask<(GameObject Prefab, CustomCharacterInfo? Info)> ResolveCharacter(
             VenueCharacter.CharacterType slotType, string vocalHint, VocalGender vocalGender,
-            Dictionary<string, GameObject> bundlePrefabCache)
+            Dictionary<string, GameObject> bundlePrefabCache,
+            HashSet<string> spawnedCustomCharacterFiles = null)
         {
             if (GetReplayCharacter(slotType) is { } replayCharacter)
             {
@@ -1282,10 +1297,22 @@ namespace YARG.Gameplay
             if ((ProfileCustomization.GetCharacterForSlot(GameManager.YargPlayers, slotType)
                     ?? GetGlobalCharacter(slotType)) is { } characterInfo)
             {
-                var characterPrefab = await GetCharacterPrefab(characterInfo, bundlePrefabCache);
-                if (characterPrefab != null)
+                bool alreadySpawnedSameFile = false;
+                if (characterInfo.Source == CustomCharacterSource.File &&
+                    spawnedCustomCharacterFiles != null &&
+                    !string.IsNullOrWhiteSpace(characterInfo.Identifier))
                 {
-                    return (characterPrefab, characterInfo);
+                    string fileKey = Path.GetFileName(characterInfo.Identifier);
+                    alreadySpawnedSameFile = !string.IsNullOrEmpty(fileKey) && spawnedCustomCharacterFiles.Contains(fileKey);
+                }
+
+                if (!alreadySpawnedSameFile)
+                {
+                    var characterPrefab = await GetCharacterPrefab(characterInfo, bundlePrefabCache);
+                    if (characterPrefab != null)
+                    {
+                        return (characterPrefab, characterInfo);
+                    }
                 }
             }
 

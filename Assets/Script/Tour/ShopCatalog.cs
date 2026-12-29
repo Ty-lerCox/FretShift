@@ -80,12 +80,19 @@ namespace YARG.Tour
                     || string.Equals(itemCategory.Trim(), "VenueBackdrop", StringComparison.OrdinalIgnoreCase);
             }
 
+            if (string.Equals(filter, "Character", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(filter, "Characters", StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Equals(itemCategory!.Trim(), "Character", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(itemCategory.Trim(), "Characters", StringComparison.OrdinalIgnoreCase);
+            }
+
             return string.Equals(itemCategory!.Trim(), filter, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
         /// Evaluates whether a shop item is unlocked for purchase by the specified band given its
-        /// current Era, committed Active Tour, and Completed Tour history.
+        /// current Era, committed Active Tour, active-tour gig clears, and Completed Tour history.
         /// </summary>
         public static bool IsItemUnlockedForBand(
             ShopItemDefinition item,
@@ -93,7 +100,9 @@ namespace YARG.Tour
             IReadOnlyCollection<string>? completedTourIds,
             string? activeTourTag,
             IReadOnlyCollection<string>? completedTourTags,
-            out string lockReason)
+            out string lockReason,
+            int activeTourGigsCleared = 0,
+            int activeTourTotalGigs = 0)
         {
             lockReason = string.Empty;
             if (item == null)
@@ -118,8 +127,22 @@ namespace YARG.Tour
 
             if (item.UnlockScope == ShopUnlockScope.ActiveOrCompletedTour)
             {
-                if (matchesActive || matchesCompleted)
+                if (matchesCompleted)
                 {
+                    return true;
+                }
+
+                if (matchesActive)
+                {
+                    int requiredGigs = item.GetEffectiveRequiredTourGigs(activeTourTotalGigs);
+                    int clearedGigs = Math.Max(0, activeTourGigsCleared);
+                    if (requiredGigs > 0 && clearedGigs < requiredGigs)
+                    {
+                        string gigNoun = requiredGigs == 1 ? "Gig" : "Gigs";
+                        lockReason = $"Clear {requiredGigs} {gigNoun} in This Tour to Unlock ({clearedGigs}/{requiredGigs} Cleared).";
+                        return false;
+                    }
+
                     return true;
                 }
 
@@ -147,12 +170,39 @@ namespace YARG.Tour
             return true;
         }
 
+        private static bool IsItemContextuallyVisibleForBand(
+            ShopItemDefinition item,
+            BandRecord? band,
+            IReadOnlyCollection<string>? completedTourIds,
+            string? activeTourTag,
+            IReadOnlyCollection<string>? completedTourTags)
+        {
+            int bandEra = band?.CurrentEra ?? 1;
+            if (item.UnlockScope == ShopUnlockScope.Core)
+            {
+                return bandEra >= item.RequiredEra;
+            }
+
+            bool matchesCompleted = MatchesCompletedTours(item, completedTourIds, completedTourTags);
+            if (matchesCompleted)
+            {
+                return true;
+            }
+
+            if (item.UnlockScope == ShopUnlockScope.ActiveOrCompletedTour)
+            {
+                return MatchesActiveTour(item, band?.ActiveTourId, activeTourTag);
+            }
+
+            return false;
+        }
+
         /// <summary>
         /// Contextual Tour-Gated store filter: hides locked items from tours the band is NOT currently
         /// playing and has NOT completed. Shows ONLY:
         /// 1. Items already owned by the shopper,
         /// 2. Core items unlocked for the band's current Era,
-        /// 3. ActiveOrCompletedTour items matching the band's Active Tour or Completed Tours,
+        /// 3. ActiveOrCompletedTour items matching the band's Active Tour (including higher gig tiers with lock status) or Completed Tours,
         /// 4. CompletedTourOnly items permanently unlocked by Completed Tours.
         /// </summary>
         public List<ShopItemDefinition> GetVisibleItemsForBand(
@@ -175,7 +225,7 @@ namespace YARG.Tour
                 }
 
                 bool owned = ownedItemIds != null && ownedItemIds.Contains(item.Id);
-                if (owned || IsItemUnlockedForBand(item, band, completedTourIds, activeTourTag, completedTourTags, out _))
+                if (owned || IsItemContextuallyVisibleForBand(item, band, completedTourIds, activeTourTag, completedTourTags))
                 {
                     visible.Add(item);
                 }
@@ -183,6 +233,7 @@ namespace YARG.Tour
 
             return visible
                 .OrderByDescending(i => i.UnlockScope != ShopUnlockScope.Core)
+                .ThenBy(i => i.RequiredTourGigsCleared)
                 .ThenBy(i => i.RequiredEra)
                 .ThenBy(i => i.Price)
                 .ToList();
@@ -288,6 +339,7 @@ namespace YARG.Tour
 
             return list
                 .OrderByDescending(i => i.UnlockScope == ShopUnlockScope.ActiveOrCompletedTour && MatchesActiveTour(i, band.ActiveTourId, activeTourTag))
+                .ThenBy(i => i.RequiredTourGigsCleared)
                 .ThenBy(i => GetCategoryDisplaySortOrder(i.Category))
                 .ThenBy(i => i.Price)
                 .ToList();
@@ -295,7 +347,9 @@ namespace YARG.Tour
 
         private static int GetCategoryDisplaySortOrder(string? category)
         {
-            if (string.Equals(category, "Guitar", StringComparison.OrdinalIgnoreCase) ||
+            if (string.Equals(category, "Character", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(category, "Characters", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(category, "Guitar", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(category, "Bass", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(category, "Vocals", StringComparison.OrdinalIgnoreCase))
             {

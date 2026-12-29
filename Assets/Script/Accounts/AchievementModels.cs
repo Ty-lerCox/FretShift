@@ -57,6 +57,7 @@ namespace YARG.Accounts
         public string? RewardUnlockName { get; set; }
         public string? RewardBadgeTag { get; set; }
         public string? RewardBadgeColor { get; set; }
+        public string? RewardBadgeIcon { get; set; }
 
         // Optional mastery track override (Guitar, Bass, Drums, Vocals, Keys, RealGuitar, Band, MultiInstrument, etc.)
         public string? MasteryTrack { get; set; }
