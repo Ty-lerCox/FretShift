@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -24,17 +25,17 @@ using YARG.UI.Material10Ft;
 namespace YARG.Menu.MusicLibrary
 {
     /// <summary>
-    /// 10-Foot Guitar Material Screen 08 ("Music Library, Active Band Filter &amp; Key Shift"):
-    /// Virtualized 7-song 1D left spine (0ms lag across 3,700+ songs!), All-Instruments Stage
-    /// (connected couch seats highlighted + all other charted instruments below), live Active Band
-    /// &amp; Hide Upstream YARG Stock Songs toggles, Saved Key &amp; Smart Capo readout, Setlist queue,
-    /// and instant launch into Screen 09 Pre-Song Lobby.
+    /// FretShift AAA UI v3 Screen V3-04 ("Quickplay Song Library - Material Design 3 Expressive"):
+    /// Native 1920x1080 layout (2.0x integer 4K), 68x68 SDF-rounded album art thumbnails on every virtualized row,
+    /// Warm Alabaster (#F6F3EC) 10-foot inverted focus pills, dynamic album-art ambient tonal wash,
+    /// M3 Expressive Connected Button Group filters, 184x184 SDF-rounded showcase cover, interactive per-song
+    /// Runtime Key &amp; Capo stepper, 2x3 charted instruments grid with 5-dot intensity meters, and canonical 5-Fret legend.
     /// </summary>
     public sealed class QuickplayLibrary10FtOverlay : MaterialScreenBase
     {
-        private const float SPINE_ROW_HEIGHT = 66f;
-        private const float SPINE_ROW_SPACING = 7f;
-        private const float DEFAULT_SPINE_VIEWPORT_HEIGHT = 876f;
+        private const float SPINE_ROW_HEIGHT = 90f;
+        private const float SPINE_ROW_SPACING = 10f;
+        private const float DEFAULT_SPINE_VIEWPORT_HEIGHT = 820f;
 
         private enum SortMode
         {
@@ -46,8 +47,8 @@ namespace YARG.Menu.MusicLibrary
 
         private static readonly (string Id, string Label, QuickplayQuickFilter Filter)[] QuickFilterTabs =
         {
-            ("all", "All", QuickplayQuickFilter.All),
-            ("rg", "Real Guitar", QuickplayQuickFilter.RealGuitar),
+            ("all", "All Songs", QuickplayQuickFilter.All),
+            ("rg", "Real Guitar 22", QuickplayQuickFilter.RealGuitar),
             ("ai", "AI Charted", QuickplayQuickFilter.AiCharted),
             ("vocals", "Vocals", QuickplayQuickFilter.Vocals),
         };
@@ -56,20 +57,25 @@ namespace YARG.Menu.MusicLibrary
         private readonly List<SongEntry> _queuedSetlist = new();
 
         private MaterialScreenShell _shell = null!;
+        private CancellationTokenSource? _stageAlbumCts;
+        private HashWrapper? _loadedStageAlbumHash;
+
+        // Top Row
         private TextMeshProUGUI _titleTxt = null!;
+        private TextMeshProUGUI _pageSubTxt = null!;
         private BadgePill _playablePill = null!;
         private BadgePill _sharedOnlinePill = null!;
-        private BadgePill _stockPill = null!;
         private BadgePill _setlistPill = null!;
+
         private TMP_InputField _searchInput = null!;
         private RectTransform _searchClearBtn = null!;
-        private Image _searchPillBg = null!;
-        private Image _searchPillBorder = null!;
+        private SdfRoundedImage _searchPillBg = null!;
         private TextMeshProUGUI _searchCountTxt = null!;
-        private TextMeshProUGUI _sortTxt = null!;
-        private PivotPillRail _quickFilterRail = null!;
 
-        private SplitStageLayout _split = null!;
+        private RectTransform _filterGroupHost = null!;
+        private TextMeshProUGUI _sortTxt = null!;
+
+        // Main 2-Column Content Grid
         private TextMeshProUGUI _windowHeaderLeft = null!;
         private TextMeshProUGUI _windowHeaderRight = null!;
         private RectTransform _spineSlot = null!;
@@ -77,20 +83,30 @@ namespace YARG.Menu.MusicLibrary
         private Scrollbar _songScrollbar = null!;
         private bool _suppressScrollbarEvent;
 
-        // Right All-Instruments Song Stage
+        // Right 620px Song Inspector
         private RectTransform _stageContent = null!;
         private TextMeshProUGUI _emptyStageTxt = null!;
-        private TextMeshProUGUI _sourceTileCode = null!;
-        private TextMeshProUGUI _sourceTileYear = null!;
+        private SdfRoundedRawImage _inspectorArt = null!;
+        private TextMeshProUGUI _inspectorEyebrowTxt = null!;
         private TextMeshProUGUI _songHeroTitle = null!;
-        private TextMeshProUGUI _songHeroSub = null!;
-        private TextMeshProUGUI _songChartCountTxt = null!;
-        private TextMeshProUGUI _keyShiftValTxt = null!;
-        private TextMeshProUGUI _keyShiftBadgeTxt = null!;
-        private RectTransform _connectedSeatsGrid = null!;
-        private RectTransform _otherPartsGrid = null!;
-        private TextMeshProUGUI _highScoreValTxt = null!;
+        private TextMeshProUGUI _songHeroArtist = null!;
+        private TextMeshProUGUI _songFactsTxt = null!;
+
+        // Runtime Key & Real Guitar Capo Card
+        private TextMeshProUGUI _keyModePillTxt = null!;
+        private TextMeshProUGUI _keyPrimaryTxt = null!;
+        private TextMeshProUGUI _keySubTxt = null!;
+        private TextMeshProUGUI _keyStepperValTxt = null!;
+
+        // Charted Instruments 2x3 Grid
+        private TextMeshProUGUI _instHeaderLeftTxt = null!;
+        private TextMeshProUGUI _instHeaderRightTxt = null!;
+        private RectTransform _instGridHost = null!;
+
+        // Bottom CTA Row
         private FretActionButton _playCta = null!;
+        private SdfRoundedImage _practiceBtn = null!;
+        private TextMeshProUGUI _practiceBtnTxt = null!;
 
         private SortMode _sortMode = SortMode.Artist;
         private QuickplayQuickFilter _quickFilter = QuickplayQuickFilter.All;
@@ -113,9 +129,15 @@ namespace YARG.Menu.MusicLibrary
                 : null;
 
         protected override int SortingOrder => 115;
+        protected override bool UseV3Native1080pCanvas => true;
 
         protected override void OnScreenOpened()
         {
+            _stageAlbumCts?.Cancel();
+            _stageAlbumCts?.Dispose();
+            _stageAlbumCts = new CancellationTokenSource();
+            _loadedStageAlbumHash = null;
+
             _queuedSetlist.Clear();
             SongContainer.LibraryRefreshed += HandleLibraryRefreshed;
             YARG.Online.OnlineSessionManager.SessionStateChanged += HandleLibraryRefreshed;
@@ -136,6 +158,9 @@ namespace YARG.Menu.MusicLibrary
         {
             SongContainer.LibraryRefreshed -= HandleLibraryRefreshed;
             YARG.Online.OnlineSessionManager.SessionStateChanged -= HandleLibraryRefreshed;
+            _stageAlbumCts?.Cancel();
+            _stageAlbumCts?.Dispose();
+            _stageAlbumCts = null;
         }
 
         private void HandleLibraryRefreshed() => MarkDirty();
@@ -144,51 +169,50 @@ namespace YARG.Menu.MusicLibrary
         {
             _shell = new MaterialScreenShell(new MaterialScreenShellOptions
             {
-                TopBarHeight = 64f,
-                SubBarHeight = 44f,
-                ShowSubBar = true,
-                FooterHeight = 52f,
-                HorizontalPadding = 32f,
-                CyanGlowAlpha = 0.11f,
-                GoldGlowAlpha = 0.03f,
+                TopBarHeight = 104f,
+                ShowSubBar = false,
+                FooterHeight = 56f,
+                HorizontalPadding = 64f,
+                CyanGlowAlpha = 0.20f,
+                GoldGlowAlpha = 0.05f,
+                BackdropTexture = V3AssetCache.GetQuickplayStudioBackdrop(),
+                BackdropAlpha = 0.34f,
+                TransparentFooter = true,
             });
             _shell.Mount(host);
 
-            MountTopBar(_shell.TopBarSlot);
-            MountSubBar(_shell.SubBarSlot);
+            MountTopRow(_shell.TopBarSlot);
 
-            _split = new SplitStageLayout(new SplitStageLayoutOptions
-            {
-                LeftWidth = 780f,
-                Gap = 24f,
-                Padding = new RectOffset(32, 32, 4, 12),
-                CenterLeftVertically = false,
-                MountStageCard = true,
-                StagePadding = new RectOffset(24, 24, 20, 20),
-                StageSpacing = 13f,
-                StageRadius = 20,
-            });
-            _split.Mount(_shell.BodySlot);
+            // Main 2-Column Content Grid (Left Song List | 620px Right Inspector)
+            var contentGrid = MaterialLayout.CreateChild(_shell.BodySlot, "QuickplayContentGrid");
+            MaterialLayout.SetLayout(contentGrid, flexW: 1f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddHLayout(
+                contentGrid,
+                spacing: 34f,
+                padding: new RectOffset(64, 64, 8, 14),
+                align: TextAnchor.UpperLeft,
+                expandWidth: false,
+                expandHeight: true);
 
-            // Left: Dynamic Full-Height Virtualized Song Window Header + StrumSpineList
-            var leftWrap = MaterialLayout.CreateChild(_split.LeftSlot, "SongWindowWrap");
-            MaterialLayout.SetLayout(leftWrap, flexW: 1f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddVLayout(leftWrap, spacing: 8f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
+            // Left Virtualized Song List
+            var leftWrap = MaterialLayout.CreateChild(contentGrid, "SongListCol");
+            MaterialLayout.SetLayout(leftWrap, flexW: 1f, flexH: 1f, minW: 560f, minH: 0f);
+            MaterialLayout.AddVLayout(leftWrap, spacing: 10f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
 
-            var whRow = MaterialLayout.CreateChild(leftWrap, "WindowHead");
-            MaterialLayout.SetLayout(whRow, height: 20f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(whRow, padding: new RectOffset(6, 6, 0, 0), align: TextAnchor.MiddleLeft);
+            var whRow = MaterialLayout.CreateChild(leftWrap, "SectionBar");
+            MaterialLayout.SetLayout(whRow, height: 22f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(whRow, padding: new RectOffset(16, 18, 0, 0), align: TextAnchor.MiddleLeft);
 
-            _windowHeaderLeft = MaterialLayout.CreateText(whRow, "LIBRARY", 13f, MaterialTokens.Cyan, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            _windowHeaderLeft.characterSpacing = 1.6f;
+            _windowHeaderLeft = MaterialLayout.CreateText(whRow, "LIBRARY", 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            _windowHeaderLeft.characterSpacing = 1.2f;
             MaterialLayout.SetLayout(_windowHeaderLeft, height: 20f, flexW: 1f, flexH: 0f);
 
-            _windowHeaderRight = MaterialLayout.CreateText(whRow, "0 SONGS", 13f, MaterialTokens.TextMuted, FontWeight.Bold, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
+            _windowHeaderRight = MaterialLayout.CreateText(whRow, "0 Songs", 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
             MaterialLayout.SetLayout(_windowHeaderRight, height: 20f, flexW: 0f, flexH: 0f);
 
             var spineAndBar = MaterialLayout.CreateChild(leftWrap, "SpineAndScrollbar");
             MaterialLayout.SetLayout(spineAndBar, flexW: 1f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddHLayout(spineAndBar, spacing: 8f, align: TextAnchor.UpperLeft, expandWidth: false, expandHeight: true);
+            MaterialLayout.AddHLayout(spineAndBar, spacing: 10f, align: TextAnchor.UpperLeft, expandWidth: false, expandHeight: true);
 
             _spineSlot = MaterialLayout.CreateChild(spineAndBar, "SpineSlot");
             MaterialLayout.SetLayout(_spineSlot, flexW: 1f, flexH: 1f, minW: 0f, minH: 0f);
@@ -199,89 +223,112 @@ namespace YARG.Menu.MusicLibrary
                 FocusStyle = SpineFocusStyle.CyanLeftBarHalo,
                 Scrollable = false,
                 RowHeight = SPINE_ROW_HEIGHT,
+                FocusedRowHeight = 96f,
                 Spacing = SPINE_ROW_SPACING,
-                TitleFontSize = 20.5f,
-                SubtitleFontSize = 13f,
-                RowRadius = 12,
-                RowPadX = 16,
-                UnfocusedAlpha = 0.72f,
+                TitleFontSize = 24f,
+                FocusedTitleFontSize = 27f,
+                SubtitleFontSize = 15f,
+                RowRadius = 26,
+                FocusedRowRadius = 30,
+                RowPadX = 18,
+                UnfocusedAlpha = 0.94f,
+                UppercaseTitle = false,
+                AlbumThumbSize = 68f,
             });
             _songSpine.Mount(_spineSlot);
             _songSpine.SelectionChanged += OnWindowRowFocused;
             _songSpine.ItemConfirmed += _ => PlaySelectedOrSetlist();
 
-            // Sleek full-height vertical scrollbar beside the dynamic virtualized song window
-            var track = MaterialLayout.CreatePanel(spineAndBar, "SongScrollbarTrack", MaterialTokens.WithAlpha(MaterialTokens.BgWell, 0.9f), radius: 5, raycastTarget: true);
-            MaterialLayout.SetLayout(track, width: 10f, flexW: 0f, flexH: 1f, minH: 0f);
+            var track = MaterialLayout.CreateSdfPill(spineAndBar, "SongScrollbarTrack", MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerLow, 0.85f), raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(track, width: 8f, flexW: 0f, flexH: 1f, minH: 0f);
 
             var slidingArea = MaterialLayout.CreateChild(track, "SlidingArea");
-            MaterialLayout.Stretch(slidingArea, 1f, 2f, 1f, 2f);
+            MaterialLayout.Stretch(slidingArea, 1f, 3f, 1f, 3f);
 
-            var handle = MaterialLayout.CreatePanel(slidingArea, "Handle", MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.78f), radius: 4, raycastTarget: true);
+            var handle = MaterialLayout.CreateSdfPill(slidingArea, "Handle", MaterialTokens.WithAlpha(MaterialTokens.Primary, 0.82f), raycastTarget: true).rectTransform;
             MaterialLayout.Stretch(handle);
 
             _songScrollbar = track.gameObject.AddComponent<Scrollbar>();
             _songScrollbar.direction = Scrollbar.Direction.TopToBottom;
             _songScrollbar.handleRect = handle;
-            _songScrollbar.targetGraphic = handle.GetComponent<Image>();
+            _songScrollbar.targetGraphic = handle.GetComponent<Graphic>();
             _songScrollbar.transition = Selectable.Transition.None;
             _songScrollbar.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.None };
             _songScrollbar.onValueChanged.AddListener(OnScrollbarDragged);
 
-            MountRightSongStage(_split.StageCard!.Root);
+            // Right 620px Song Inspector Card
+            var inspectorCard = new StageSurfaceCard(
+                fillColor: MaterialTokens.SurfaceContainerLow,
+                radius: MaterialTokens.RadiusInspector,
+                padding: new RectOffset(32, 32, 28, 28),
+                spacing: 18f,
+                shadowAlpha: 0.45f);
+            inspectorCard.Mount(contentGrid);
+            MaterialLayout.SetLayout(inspectorCard.Root, width: 620f, flexW: 0f, flexH: 1f, minH: 0f);
+
+            MountRightSongInspector(inspectorCard.Root);
         }
 
-        private void MountTopBar(RectTransform parent)
+        private void MountTopRow(RectTransform parent)
         {
-            var bar = MaterialLayout.CreateChild(parent, "QuickplayTopBar");
+            var bar = MaterialLayout.CreateChild(parent, "QuickplayTopRow");
             MaterialLayout.SetLayout(bar, flexW: 1f, flexH: 1f);
-            MaterialLayout.AddHLayout(bar, spacing: 10f, padding: new RectOffset(32, 32, 0, 0), align: TextAnchor.MiddleLeft);
+            MaterialLayout.AddHLayout(bar, spacing: 18f, padding: new RectOffset(64, 64, 16, 0), align: TextAnchor.MiddleLeft);
 
-            _titleTxt = MaterialLayout.CreateText(bar, "QUICKPLAY LIBRARY", 32f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true, allowOverflow: true);
-            _titleTxt.characterSpacing = 1.6f;
-            MaterialLayout.SetLayout(_titleTxt, height: MaterialLayout.SafeLineHeight(32f), flexW: 0f, flexH: 0f);
+            // Circular Back Button
+            var backBtn = MaterialLayout.CreateSdfPill(bar, "BackBtn", MaterialTokens.SurfaceContainer, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(backBtn, width: 48f, height: 48f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(backBtn, align: TextAnchor.MiddleCenter);
+            if (MaterialLayout.CreateIcon(backBtn, "arrow_back", 22f, MaterialTokens.OnSurface) == null)
+            {
+                var arr = MaterialLayout.CreateDisplayText(backBtn, MaterialTokens.ArrowLeft(), 20f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+                MaterialLayout.SetLayout(arr, width: 24f, height: 24f);
+            }
+            MaterialLayout.MakeInteractive(backBtn, () => base.OnFretRed());
 
-            _playablePill = new BadgePill(12.5f, 11, 5, 14);
+            // Title + Subtitle Column
+            var titleCol = MaterialLayout.CreateChild(bar, "TitleCol");
+            MaterialLayout.SetLayout(titleCol, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddVLayout(titleCol, spacing: 3f, align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: false);
+
+            _titleTxt = MaterialLayout.CreateDisplayText(titleCol, "Quickplay Library", 36f, MaterialTokens.OnSurface, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(_titleTxt, height: 40f, flexW: 0f, flexH: 0f);
+
+            _pageSubTxt = MaterialLayout.CreateText(titleCol, "0 Songs", 14.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, allowOverflow: true);
+            MaterialLayout.SetLayout(_pageSubTxt, height: 20f, flexW: 0f, flexH: 0f);
+
+            // Optional Contextual Toggle Chips (Band Playable, Online Shared, Queued Setlist)
+            _playablePill = new BadgePill(13.5f, 14, 7, MaterialTokens.RadiusFullPill);
             _playablePill.Mount(bar);
             MaterialLayout.MakeInteractive(_playablePill.Root, ToggleBandPlayableFilter);
 
-            _sharedOnlinePill = new BadgePill(12.5f, 11, 5, 14);
+            _sharedOnlinePill = new BadgePill(13.5f, 14, 7, MaterialTokens.RadiusFullPill);
             _sharedOnlinePill.Mount(bar);
             MaterialLayout.MakeInteractive(_sharedOnlinePill.Root, ToggleSharedOnlineOnlyFilter);
 
-            _stockPill = new BadgePill(12.5f, 11, 5, 14);
-            _stockPill.Mount(bar);
-            MaterialLayout.MakeInteractive(_stockPill.Root, ToggleHideStockSongs);
-
-            _setlistPill = new BadgePill(12.5f, 11, 5, 14);
+            _setlistPill = new BadgePill(13.5f, 14, 7, MaterialTokens.RadiusFullPill);
             _setlistPill.Mount(bar);
             MaterialLayout.MakeInteractive(_setlistPill.Root, PlaySelectedOrSetlist);
 
             MaterialLayout.CreateSpacer(bar, flexW: true);
 
-            // Live Instant Stage Noir Search Bar ([ORANGE] / click to type — < 5 ms across 3,700+ songs!)
-            var searchPill = MaterialLayout.CreatePanel(bar, "QuickplaySearchPill", MaterialTokens.BgTonal, radius: 19, raycastTarget: true);
-            MaterialLayout.SetLayout(searchPill, width: 450f, height: 38f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(searchPill, spacing: 9f, padding: new RectOffset(13, 13, 0, 0), align: TextAnchor.MiddleLeft);
-            _searchPillBg = searchPill.GetComponent<Image>();
+            // Instant Search Stadium Pill (370px)
+            _searchPillBg = MaterialLayout.CreateSdfPill(bar, "SearchPill", MaterialTokens.SurfaceContainerLow, raycastTarget: true);
+            var searchRt = _searchPillBg.rectTransform;
+            MaterialLayout.SetLayout(searchRt, width: 370f, height: 46f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(searchRt, spacing: 10f, padding: new RectOffset(18, 16, 0, 0), align: TextAnchor.MiddleLeft);
 
-            var searchBorder = MaterialLayout.CreatePanel(searchPill, "SearchFocusRing", Color.clear, radius: 19, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.55f), borderThickness: 2);
-            MaterialLayout.SetLayout(searchBorder, ignoreLayout: true);
-            MaterialLayout.Stretch(searchBorder);
-            _searchPillBorder = searchBorder.GetComponent<Image>();
-            _searchPillBorder.gameObject.SetActive(false);
+            MaterialLayout.CreateIcon(searchRt, "search", 20f, MaterialTokens.OnSurfaceVariant);
 
-            MaterialLayout.CreateFretDot(searchPill, MaterialTokens.Amber, width: 14f, height: 10f);
-
-            var inputArea = MaterialLayout.CreateChild(searchPill, "SearchInputArea");
-            MaterialLayout.SetLayout(inputArea, width: 0f, height: 28f, flexW: 1f, flexH: 0f, minW: 0f);
+            var inputArea = MaterialLayout.CreateChild(searchRt, "SearchInputArea");
+            MaterialLayout.SetLayout(inputArea, width: 0f, height: 32f, flexW: 1f, flexH: 0f, minW: 0f);
             var textArea = MaterialLayout.CreateChild(inputArea, "TextArea");
             MaterialLayout.Stretch(textArea);
             textArea.gameObject.AddComponent<RectMask2D>();
 
-            var placeholder = MaterialLayout.CreateText(textArea, "Search Title, Artist, Album, Genre, Source...", 13f, MaterialTokens.TextMuted, FontWeight.Regular, allowOverflow: false);
+            var placeholder = MaterialLayout.CreateText(textArea, "Search title, artist, or tuning...", 15f, MaterialTokens.OnSurfaceMuted, FontWeight.Regular, allowOverflow: false);
             MaterialLayout.Stretch(placeholder.rectTransform);
-            var inputText = MaterialLayout.CreateText(textArea, string.Empty, 13.5f, MaterialTokens.TextBright, FontWeight.SemiBold, allowOverflow: false);
+            var inputText = MaterialLayout.CreateText(textArea, string.Empty, 15.5f, MaterialTokens.OnSurface, FontWeight.SemiBold, allowOverflow: false);
             MaterialLayout.Stretch(inputText.rectTransform);
 
             _searchInput = inputArea.gameObject.AddComponent<TMP_InputField>();
@@ -290,131 +337,170 @@ namespace YARG.Menu.MusicLibrary
             _searchInput.placeholder = placeholder;
             _searchInput.onValueChanged.AddListener(OnSearchInputChanged);
 
-            _searchClearBtn = MaterialLayout.CreatePanel(searchPill, "SearchClearBtn", MaterialTokens.BgElevated, radius: 10, raycastTarget: true);
-            MaterialLayout.SetLayout(_searchClearBtn, width: 21f, height: 21f, flexW: 0f, flexH: 0f);
+            _searchClearBtn = MaterialLayout.CreateSdfPill(searchRt, "SearchClearBtn", MaterialTokens.SurfaceContainerHigh, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(_searchClearBtn, width: 24f, height: 24f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(_searchClearBtn, align: TextAnchor.MiddleCenter);
-            var clrTxt = MaterialLayout.CreateText(_searchClearBtn, "x", 12f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(clrTxt, height: 15f, flexW: 0f, flexH: 0f);
+            var clrTxt = MaterialLayout.CreateText(_searchClearBtn, "x", 13.5f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(clrTxt, height: 18f, flexW: 0f, flexH: 0f);
             MaterialLayout.MakeInteractive(_searchClearBtn, ClearSearch);
             _searchClearBtn.gameObject.SetActive(false);
 
-            _searchCountTxt = MaterialLayout.CreateText(searchPill, "0", 12f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_searchCountTxt, height: 18f, flexW: 0f, flexH: 0f);
+            _searchCountTxt = MaterialLayout.CreateText(searchRt, "0", 13.5f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_searchCountTxt, height: 20f, flexW: 0f, flexH: 0f);
 
-            MaterialLayout.MakeInteractive(searchPill, FocusSearchInput);
+            MaterialLayout.MakeInteractive(searchRt, FocusSearchInput);
 
-            var sortWrap = MaterialLayout.CreatePanel(bar, "SortClick", MaterialTokens.BgTonal, radius: 14, raycastTarget: true);
-            MaterialLayout.SetLayout(sortWrap, height: 34f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(sortWrap, padding: new RectOffset(13, 13, 0, 0), align: TextAnchor.MiddleCenter);
-            _sortTxt = MaterialLayout.CreateText(sortWrap, "Sort: Artist", 13.5f, MaterialTokens.TextLight, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(_sortTxt, height: 20f, flexW: 0f, flexH: 0f);
+            // M3 Connected Button Group (All Songs | Real Guitar 22 | AI Charted | Vocals)
+            _filterGroupHost = MaterialLayout.CreateChild(bar, "FilterConnectedGroupHost");
+            MaterialLayout.SetLayout(_filterGroupHost, height: 46f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_filterGroupHost, align: TextAnchor.MiddleLeft);
+
+            // Sort Pill
+            var sortWrap = MaterialLayout.CreateSdfPill(bar, "SortPill", MaterialTokens.SurfaceContainer, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(sortWrap, height: 46f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(sortWrap, spacing: 8f, padding: new RectOffset(18, 20, 0, 0), align: TextAnchor.MiddleCenter);
+            MaterialLayout.CreateIcon(sortWrap, "sort", 20f, MaterialTokens.Primary);
+            _sortTxt = MaterialLayout.CreateText(sortWrap, "Artist A-Z", 15f, MaterialTokens.OnSurface, FontWeight.SemiBold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(_sortTxt, height: 22f, flexW: 0f, flexH: 0f);
             MaterialLayout.MakeInteractive(sortWrap, CycleSortMode);
         }
 
-        private void MountSubBar(RectTransform parent)
+        private void MountRightSongInspector(RectTransform stageRoot)
         {
-            var sub = MaterialLayout.CreateChild(parent, "QuickplayFilterSubBar");
-            MaterialLayout.SetLayout(sub, flexW: 1f, flexH: 1f);
-            MaterialLayout.AddHLayout(sub, spacing: 0f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
-
-            _quickFilterRail = new PivotPillRail(padX: 32);
-            _quickFilterRail.Mount(sub);
-            _quickFilterRail.TabSelected += OnQuickFilterTabSelected;
-        }
-
-        private void MountRightSongStage(RectTransform stageRoot)
-        {
-            _emptyStageTxt = MaterialLayout.CreateText(stageRoot, "NO SONGS MATCH CURRENT FILTERS — PRESS [ORANGE] TO TOGGLE FILTERS.", 18f, MaterialTokens.TextSecondary, FontWeight.Bold, TextAlignmentOptions.Center, wrap: true);
+            _emptyStageTxt = MaterialLayout.CreateText(
+                stageRoot,
+                "No songs match your current filter. Clear your search or switch the filter above.",
+                18f,
+                MaterialTokens.OnSurfaceVariant,
+                FontWeight.SemiBold,
+                TextAlignmentOptions.Center,
+                wrap: true);
             MaterialLayout.SetLayout(_emptyStageTxt, flexW: 1f, flexH: 1f);
             _emptyStageTxt.gameObject.SetActive(false);
 
-            _stageContent = MaterialLayout.CreateChild(stageRoot, "SongStageContent");
+            _stageContent = MaterialLayout.CreateChild(stageRoot, "SongInspectorContent");
             MaterialLayout.SetLayout(_stageContent, flexW: 1f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddVLayout(_stageContent, spacing: 14f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(_stageContent, spacing: 18f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
-            // 1. Source Tile + Song Title + Meta
-            var head = MaterialLayout.CreateChild(_stageContent, "SongHead");
-            MaterialLayout.SetLayout(head, height: 84f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(head, spacing: 16f, align: TextAnchor.MiddleLeft);
+            // 1. Hero Block: 184x184 SDF-Rounded Showcase Album Cover + Metadata
+            var heroRow = MaterialLayout.CreateChild(_stageContent, "InspectorHero");
+            MaterialLayout.SetLayout(heroRow, height: 184f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(heroRow, spacing: 24f, align: TextAnchor.MiddleLeft);
 
-            var srcTile = MaterialLayout.CreatePanel(head, "SourceTile", MaterialTokens.WithAlpha(MaterialTokens.Blue, 0.28f), radius: 14);
-            MaterialLayout.SetLayout(srcTile, width: 82f, height: 78f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddVLayout(srcTile, spacing: 2f, padding: new RectOffset(6, 6, 8, 8), align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: false);
+            _inspectorArt = MaterialLayout.CreateSdfArt(
+                heroRow,
+                "ShowcaseAlbumArt",
+                radius: MaterialTokens.RadiusAlbumLarge,
+                texture: V3AssetCache.GetFallbackAlbumTexture(),
+                shadowSoftness: 28f,
+                shadowOffsetY: -12f,
+                shadowAlpha: 0.54f);
+            MaterialLayout.SetLayout(_inspectorArt, width: 184f, height: 184f, flexW: 0f, flexH: 0f);
 
-            _sourceTileCode = MaterialLayout.CreateText(srcTile, "RB1", 21f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: false);
-            _sourceTileCode.enableAutoSizing = true;
-            _sourceTileCode.fontSizeMin = 12f;
-            _sourceTileCode.fontSizeMax = 21f;
-            MaterialLayout.SetLayout(_sourceTileCode, height: 28f, flexW: 1f, flexH: 0f);
+            var heroTextCol = MaterialLayout.CreateChild(heroRow, "HeroTextCol");
+            MaterialLayout.SetLayout(heroTextCol, flexW: 1f, flexH: 0f, minW: 0f);
+            MaterialLayout.AddVLayout(heroTextCol, spacing: 6f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
 
-            _sourceTileYear = MaterialLayout.CreateText(srcTile, "1993", 13f, MaterialTokens.TextLight, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(_sourceTileYear, height: 18f, flexW: 1f, flexH: 0f);
+            _inspectorEyebrowTxt = MaterialLayout.CreateText(heroTextCol, "ROCK BAND", 13.5f, MaterialTokens.Primary, FontWeight.Bold, uppercase: true);
+            _inspectorEyebrowTxt.characterSpacing = 1.2f;
+            MaterialLayout.SetLayout(_inspectorEyebrowTxt, height: 19f, flexW: 1f, flexH: 0f);
 
-            var headCol = MaterialLayout.CreateChild(head, "HeadText");
-            MaterialLayout.SetLayout(headCol, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(headCol, spacing: 3f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+            _songHeroTitle = MaterialLayout.CreateDisplayText(heroTextCol, string.Empty, 36f, MaterialTokens.OnSurface, FontWeight.Heavy, wrap: true);
+            MaterialLayout.SetLayout(_songHeroTitle, flexW: 1f, flexH: 0f, minH: 42f);
 
-            _songHeroTitle = MaterialLayout.CreateText(headCol, string.Empty, 30f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true);
-            MaterialLayout.SetLayout(_songHeroTitle, height: MaterialLayout.SafeLineHeight(30f), flexW: 1f, flexH: 0f);
+            _songHeroArtist = MaterialLayout.CreateText(heroTextCol, string.Empty, 18.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold);
+            MaterialLayout.SetLayout(_songHeroArtist, height: 25f, flexW: 1f, flexH: 0f);
 
-            _songHeroSub = MaterialLayout.CreateText(headCol, string.Empty, 14.5f, MaterialTokens.TextSecondary, FontWeight.Medium);
-            MaterialLayout.SetLayout(_songHeroSub, height: 20f, flexW: 1f, flexH: 0f);
+            _songFactsTxt = MaterialLayout.CreateText(heroTextCol, string.Empty, 14.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
+            MaterialLayout.SetLayout(_songFactsTxt, height: 21f, flexW: 1f, flexH: 0f);
 
-            _songChartCountTxt = MaterialLayout.CreateText(headCol, string.Empty, 13.5f, MaterialTokens.EmeraldMint, FontWeight.Bold);
-            MaterialLayout.SetLayout(_songChartCountTxt, height: 18f, flexW: 1f, flexH: 0f);
+            // 2. Runtime Key & Real Guitar Capo Card (Interactive -/+ 1 st Stepper!)
+            var trCard = MaterialLayout.CreateSdfSurface(_stageContent, "TransposeCard", MaterialTokens.SurfaceContainer, radius: 26f).rectTransform;
+            MaterialLayout.SetLayout(trCard, height: 118f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(trCard, spacing: 12f, padding: new RectOffset(22, 22, 18, 18), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
-            // 2. Saved Key & Smart Capo Well
-            var keyWell = MaterialLayout.CreatePanel(_stageContent, "SavedKeyWell", MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.10f), radius: 12, borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.30f), borderThickness: 1);
-            MaterialLayout.SetLayout(keyWell, height: 64f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(keyWell, spacing: 12f, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleLeft);
+            var trHead = MaterialLayout.CreateChild(trCard, "TrHead");
+            MaterialLayout.SetLayout(trHead, height: 28f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(trHead, spacing: 10f, align: TextAnchor.MiddleLeft);
 
-            var keyCol = MaterialLayout.CreateChild(keyWell, "KeyText");
-            MaterialLayout.SetLayout(keyCol, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(keyCol, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.CreateIcon(trHead, "tune", 20f, MaterialTokens.Primary);
+            var trTitle = MaterialLayout.CreateText(trHead, "Runtime Key & Real Guitar Capo", 16f, MaterialTokens.OnSurface, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(trTitle, height: 22f, flexW: 1f, flexH: 0f);
 
-            var kLbl = MaterialLayout.CreateText(keyCol, "SAVED KEY & SMART CAPO", 12f, MaterialTokens.EmeraldMint, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            kLbl.characterSpacing = 1.4f;
-            MaterialLayout.SetLayout(kLbl, height: 16f, flexW: 1f, flexH: 0f);
+            var trModePill = MaterialLayout.CreateSdfPill(trHead, "TrModePill", MaterialTokens.PrimaryContainer, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(trModePill, height: 28f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(trModePill, padding: new RectOffset(13, 13, 0, 0), align: TextAnchor.MiddleCenter);
+            _keyModePillTxt = MaterialLayout.CreateText(trModePill, "Keep Original Capo", 13f, MaterialTokens.OnPrimaryContainer, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(_keyModePillTxt, height: 18f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(trModePill, ToggleSmartCapoDefault);
 
-            _keyShiftValTxt = MaterialLayout.CreateText(keyCol, "Original Key (0 st) · No Capo", 16f, MaterialTokens.TextBright, FontWeight.Bold);
-            MaterialLayout.SetLayout(_keyShiftValTxt, height: 22f, flexW: 1f, flexH: 0f);
+            var trBody = MaterialLayout.CreateChild(trCard, "TrBody");
+            MaterialLayout.SetLayout(trBody, height: 44f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(trBody, spacing: 14f, align: TextAnchor.MiddleLeft);
 
-            _keyShiftBadgeTxt = MaterialLayout.CreateText(keyWell, "0 ST", 14f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_keyShiftBadgeTxt, height: 22f, flexW: 0f, flexH: 0f);
+            var trLeftCol = MaterialLayout.CreateChild(trBody, "TrLeftCol");
+            MaterialLayout.SetLayout(trLeftCol, flexW: 1f, flexH: 0f, minW: 0f);
+            MaterialLayout.AddVLayout(trLeftCol, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
 
-            // 3. Connected Band Seats (Highlighted)
-            var seatsEye = MaterialLayout.CreateText(_stageContent, "CONNECTED BAND SEATS", 12.5f, MaterialTokens.Cyan, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            seatsEye.characterSpacing = 1.4f;
-            MaterialLayout.SetLayout(seatsEye, height: 18f, flexW: 1f, flexH: 0f);
+            _keyPrimaryTxt = MaterialLayout.CreateText(trLeftCol, "Original Key (0 st)", 15.5f, MaterialTokens.OnSurface, FontWeight.Bold);
+            MaterialLayout.SetLayout(_keyPrimaryTxt, height: 21f, flexW: 1f, flexH: 0f);
 
-            _connectedSeatsGrid = MaterialLayout.CreateChild(_stageContent, "ConnectedSeatsGrid");
-            MaterialLayout.SetLayout(_connectedSeatsGrid, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(_connectedSeatsGrid, spacing: 8f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            _keySubTxt = MaterialLayout.CreateText(trLeftCol, "Pure digital shift · Saved per song", 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Regular);
+            MaterialLayout.SetLayout(_keySubTxt, height: 18f, flexW: 1f, flexH: 0f);
 
-            // 4. Also Charted on This Song (All Other Parts)
-            var otherEye = MaterialLayout.CreateText(_stageContent, "ALSO CHARTED ON THIS SONG", 12.5f, MaterialTokens.TextMuted, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            otherEye.characterSpacing = 1.4f;
-            MaterialLayout.SetLayout(otherEye, height: 18f, flexW: 1f, flexH: 0f);
+            var stepperPill = MaterialLayout.CreateSdfPill(trBody, "KeyStepperPill", MaterialTokens.SurfaceContainerHigh).rectTransform;
+            MaterialLayout.SetLayout(stepperPill, height: 40f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(stepperPill, spacing: 8f, padding: new RectOffset(8, 8, 0, 0), align: TextAnchor.MiddleCenter);
 
-            _otherPartsGrid = MaterialLayout.CreateChild(_stageContent, "OtherPartsGrid");
-            MaterialLayout.SetLayout(_otherPartsGrid, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(_otherPartsGrid, spacing: 7f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            var minusBtn = MaterialLayout.CreateSdfPill(stepperPill, "KeyMinus", Color.clear, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(minusBtn, width: 30f, height: 30f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(minusBtn, align: TextAnchor.MiddleCenter);
+            var minusTxt = MaterialLayout.CreateDisplayText(minusBtn, "-", 20f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(minusTxt, width: 22f, height: 24f);
+            MaterialLayout.MakeInteractive(minusBtn, () => StepSelectedSongKey(-1));
+
+            _keyStepperValTxt = MaterialLayout.CreateDisplayText(stepperPill, "0 st", 17f, MaterialTokens.Primary, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(_keyStepperValTxt, width: 58f, height: 24f, flexW: 0f, flexH: 0f);
+
+            var plusBtn = MaterialLayout.CreateSdfPill(stepperPill, "KeyPlus", Color.clear, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(plusBtn, width: 30f, height: 30f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(plusBtn, align: TextAnchor.MiddleCenter);
+            var plusTxt = MaterialLayout.CreateDisplayText(plusBtn, "+", 20f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(plusTxt, width: 22f, height: 24f);
+            MaterialLayout.MakeInteractive(plusBtn, () => StepSelectedSongKey(1));
+
+            // 3. Charted Instruments 2x3 Grid
+            var instHead = MaterialLayout.CreateChild(_stageContent, "InstHead");
+            MaterialLayout.SetLayout(instHead, height: 20f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(instHead, align: TextAnchor.MiddleLeft);
+
+            _instHeaderLeftTxt = MaterialLayout.CreateText(instHead, "Charted Instruments", 14f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold);
+            MaterialLayout.SetLayout(_instHeaderLeftTxt, height: 20f, flexW: 1f, flexH: 0f);
+
+            _instHeaderRightTxt = MaterialLayout.CreateText(instHead, string.Empty, 14f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_instHeaderRightTxt, height: 20f, flexW: 0f, flexH: 0f);
+
+            _instGridHost = MaterialLayout.CreateChild(_stageContent, "InstGridHost");
+            MaterialLayout.SetLayout(_instGridHost, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(_instGridHost, spacing: 10f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
             MaterialLayout.CreateSpacer(_stageContent, flexH: true);
 
-            // 5. High Score + Play CTA
-            var scoreRow = MaterialLayout.CreateChild(_stageContent, "HighScoreRow");
-            MaterialLayout.SetLayout(scoreRow, height: 24f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(scoreRow, align: TextAnchor.MiddleLeft);
+            // 4. Bottom CTA Row (Play Song Gold Pill + Practice Tonal Pill)
+            var ctaRow = MaterialLayout.CreateChild(_stageContent, "CtaRow");
+            MaterialLayout.SetLayout(ctaRow, height: 62f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(ctaRow, spacing: 14f, align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: true);
 
-            var hsLbl = MaterialLayout.CreateText(scoreRow, "Best Score", 15f, MaterialTokens.TextSecondary, FontWeight.Medium, allowOverflow: true);
-            MaterialLayout.SetLayout(hsLbl, height: 22f, flexW: 1f, flexH: 0f);
+            _playCta = new FretActionButton(height: 62f, fontSize: 22f, padX: 28, expandWidth: true);
+            _playCta.Mount(ctaRow);
 
-            _highScoreValTxt = MaterialLayout.CreateText(scoreRow, "Unplayed", 17f, MaterialTokens.Gold, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-            MaterialLayout.SetLayout(_highScoreValTxt, height: 24f, flexW: 0f, flexH: 0f);
-
-            _playCta = new FretActionButton(height: 54f, fontSize: 25f, padX: 24, expandWidth: true);
-            _playCta.Mount(_stageContent);
+            _practiceBtn = MaterialLayout.CreateSdfPill(ctaRow, "PracticePillBtn", MaterialTokens.SurfaceContainerHigh, raycastTarget: true);
+            MaterialLayout.SetLayout(_practiceBtn, height: 62f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_practiceBtn, spacing: 10f, padding: new RectOffset(24, 26, 0, 0), align: TextAnchor.MiddleCenter);
+            MaterialLayout.CreateIcon(_practiceBtn.rectTransform, "school", 20f, MaterialTokens.OnSurface);
+            _practiceBtnTxt = MaterialLayout.CreateText(_practiceBtn.rectTransform, "Practice", 16.5f, MaterialTokens.OnSurface, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(_practiceBtnTxt, height: 24f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(_practiceBtn.rectTransform, LaunchPracticeForSelectedSong);
         }
 
         protected override void Update()
@@ -433,13 +519,13 @@ namespace YARG.Menu.MusicLibrary
                     }
                     else
                     {
-                        _searchPillBorder.gameObject.SetActive(false);
+                        _searchPillBg.SetBorder(0f, Color.clear);
                     }
                 }
                 else if (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame))
                 {
                     _searchInput.DeactivateInputField();
-                    _searchPillBorder.gameObject.SetActive(!string.IsNullOrWhiteSpace(_searchQuery));
+                    _searchPillBg.SetBorder(!string.IsNullOrWhiteSpace(_searchQuery) ? 1.5f : 0f, MaterialTokens.PrimarySubtleRing);
                 }
             }
 
@@ -477,7 +563,7 @@ namespace YARG.Menu.MusicLibrary
         {
             UpdateDynamicWindowSizeIfChanged();
             RebuildFilteredSongList(preserveSelection: true);
-            BindTopPills();
+            BindTopControls();
             BindWindowRows();
             BindSongStage();
             BindFooter();
@@ -586,144 +672,184 @@ namespace YARG.Menu.MusicLibrary
             _windowStartIndex = Mathf.Clamp(_windowStartIndex, 0, maxStart);
         }
 
-        private void BindTopPills()
+        private void BindTopControls()
         {
+            string dot = MaterialTokens.MidDot();
             _titleTxt.text = MusicLibraryMenu.LibraryMode == MusicLibraryMode.Practice
-                ? "PRACTICE LIBRARY"
-                : "QUICKPLAY LIBRARY";
+                ? "Practice Library"
+                : "Quickplay Library";
+
+            var seatedNames = PlayerContainer.Players
+                .Where(p => !p.Profile.IsBot)
+                .Select(p => AccountContainer.GetActiveAccount(p.Profile.Id)?.DisplayName ?? p.Profile.Name)
+                .ToList();
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                foreach (var rs in YARG.Online.OnlineSessionManager.GetRemoteSeats())
+                {
+                    seatedNames.Add(rs.DisplayName);
+                }
+            }
+
+            string lineupSummary = seatedNames.Count > 0
+                ? $"{seatedNames.Count} Bandmate{(seatedNames.Count == 1 ? "" : "s")} ({string.Join(", ", seatedNames.Take(4))})"
+                : (FiltersMenu.HideYargStockSongs ? "Stock Hidden" : "Full Library");
+            _pageSubTxt.text = $"{_filteredSongs.Count:N0} Songs {dot} {lineupSummary}";
 
             _playablePill.Bind(new BadgePillProps(
-                _bandPlayableOnly ? "Band Playable" : "All Songs",
-                _bandPlayableOnly ? MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.16f) : MaterialTokens.BgTonal,
-                _bandPlayableOnly ? MaterialTokens.EmeraldBright : MaterialTokens.TextSecondary,
-                _bandPlayableOnly ? MaterialTokens.Emerald : null));
+                _bandPlayableOnly ? "Band Playable" : "All Parts",
+                _bandPlayableOnly ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainer,
+                _bandPlayableOnly ? MaterialTokens.OnPrimaryContainer : MaterialTokens.OnSurfaceVariant));
 
             bool showSharedPill = YARG.Online.OnlineSessionManager.IsOnline && YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1;
             _sharedOnlinePill.SetVisible(showSharedPill);
             if (showSharedPill)
             {
                 _sharedOnlinePill.Bind(new BadgePillProps(
-                    _sharedOnlineOnly ? "Shared Online Only" : "All Local Songs",
-                    _sharedOnlineOnly ? MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.18f) : MaterialTokens.WithAlpha(MaterialTokens.Amber, 0.16f),
-                    _sharedOnlineOnly ? MaterialTokens.Cyan : MaterialTokens.AmberSoft,
-                    _sharedOnlineOnly ? MaterialTokens.Cyan : MaterialTokens.Amber));
+                    _sharedOnlineOnly ? "Shared Online" : "All Local",
+                    _sharedOnlineOnly ? MaterialTokens.TertiaryContainer : MaterialTokens.SurfaceContainer,
+                    _sharedOnlineOnly ? MaterialTokens.StageSage : MaterialTokens.OnSurfaceVariant));
             }
-
-            bool hideStock = FiltersMenu.HideYargStockSongs;
-            _stockPill.Bind(new BadgePillProps(
-                hideStock ? "Stock Hidden" : "Stock Shown",
-                hideStock ? MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.16f) : MaterialTokens.BgTonal,
-                hideStock ? MaterialTokens.Cyan : MaterialTokens.TextSecondary));
 
             _setlistPill.SetVisible(_queuedSetlist.Count > 0);
             if (_queuedSetlist.Count > 0)
             {
                 _setlistPill.Bind(new BadgePillProps(
-                    $"Setlist: {_queuedSetlist.Count}",
-                    MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.18f),
-                    MaterialTokens.Gold));
+                    $"Setlist ({_queuedSetlist.Count})",
+                    MaterialTokens.PrimaryContainer,
+                    MaterialTokens.Primary));
             }
 
             bool hasSearch = !string.IsNullOrWhiteSpace(_searchQuery);
             _searchClearBtn.gameObject.SetActive(hasSearch);
-            _searchPillBorder.gameObject.SetActive(hasSearch || IsSearchFocused);
-            _searchPillBg.color = hasSearch ? MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.14f) : MaterialTokens.BgTonal;
+            _searchPillBg.SetBorder((hasSearch || IsSearchFocused) ? 1.5f : 0f, MaterialTokens.PrimarySubtleRing);
             _searchCountTxt.text = $"{_filteredSongs.Count:N0}";
 
-            _sortTxt.text = $"Sort: {_sortMode}";
-
-            // Sub-Bar Quick Filter Pills (All / Real Guitar / AI Charted / Vocals)
-            var filterItems = new List<PivotPillItem>(QuickFilterTabs.Length)
+            _sortTxt.text = _sortMode switch
             {
-                new("all", "All", _allBaseCount.ToString("N0"), null),
-                new("rg", "Real Guitar", _rgBaseCount.ToString("N0"), MaterialTokens.EmeraldMint),
-                new("ai", "AI Charted", _aiBaseCount.ToString("N0"), MaterialTokens.Gold),
-                new("vocals", "Vocals", _vocalsBaseCount.ToString("N0"), MaterialTokens.Sky),
+                SortMode.Artist => "Artist A-Z",
+                SortMode.Title => "Title A-Z",
+                SortMode.Year => "Newest Year",
+                _ => "Source",
             };
+
+            // Rebuild M3 Connected Button Group
+            _filterGroupHost.DestroyChildren();
             string activeFilterId = QuickFilterTabs.FirstOrDefault(t => t.Filter == _quickFilter).Id ?? "all";
-            _quickFilterRail.Bind(new PivotPillRailProps
+            var items = new List<ConnectedButtonItem>(QuickFilterTabs.Length);
+            foreach (var tab in QuickFilterTabs)
             {
-                Items = filterItems,
-                ActiveId = activeFilterId,
-                ShowBlueFretIndicator = false,
-                RightHintText = $"{_visibleWindowSize} ROWS VIEWPORT · {_filteredSongs.Count:N0} MATCHING TRACKS",
-            });
+                string capturedId = tab.Id;
+                items.Add(new ConnectedButtonItem(capturedId, tab.Label, () => OnQuickFilterTabSelected(capturedId)));
+            }
+            MaterialLayout.CreateConnectedButtonGroup(
+                _filterGroupHost,
+                "QuickFilterConnectedGroup",
+                items,
+                activeFilterId,
+                height: 46f,
+                fontSize: 15f,
+                padX: 20);
         }
 
         private void BindWindowRows()
         {
             string dot = MaterialTokens.MidDot();
+            string star = MaterialTokens.StarGlyph();
+            string emptyStar = MaterialTokens.EmptyStarGlyph();
             int count = Mathf.Min(_visibleWindowSize, _filteredSongs.Count - _windowStartIndex);
             var rows = new List<SpineRowProps>(Math.Max(0, count));
 
             if (_filteredSongs.Count == 0)
             {
                 _windowHeaderLeft.text = "NO SONGS FOUND";
-                _windowHeaderRight.text = "0 SONGS";
+                _windowHeaderRight.text = "0 Songs";
                 _songSpine.Bind(rows);
                 return;
             }
 
             var focusedSong = SelectedSong;
             _windowHeaderLeft.text = focusedSong != null
-                ? $"{_sortMode.ToString().ToUpperInvariant()} {dot} {(string.IsNullOrWhiteSpace(focusedSong.Artist.Original) ? "LIBRARY" : focusedSong.Artist.Original.ToUpperInvariant())}"
+                ? $"{(string.IsNullOrWhiteSpace(focusedSong.Artist.Original) ? "Library" : focusedSong.Artist.Original)} {dot} {FormatSourceBadge(focusedSong.Source.Original)}".ToUpperInvariant()
                 : "LIBRARY";
-            _windowHeaderRight.text = $"{_selectedGlobalIndex + 1:N0} / {_filteredSongs.Count:N0} SONGS";
+            int endNum = Math.Min(_filteredSongs.Count, _windowStartIndex + count);
+            _windowHeaderRight.text = $"Showing {_windowStartIndex + 1:N0} to {endNum:N0} of {_filteredSongs.Count:N0}";
 
             for (int i = 0; i < count; i++)
             {
-                var song = _filteredSongs[_windowStartIndex + i];
-                string src = FormatSourceBadge(song.Source.Original);
+                int globalIdx = _windowStartIndex + i;
+                var song = _filteredSongs[globalIdx];
 
                 int tr = SongTransposeContainer.GetTransposeSemitones(song);
                 var rgKind = LobbyInstrumentResolver.ClassifyRealGuitarBadge(song);
-                bool hasRg = rgKind != RealGuitarChartKind.None;
                 int yearNum = ValidYear(song);
-                string yearPart = yearNum > 0 ? $" ({yearNum})" : string.Empty;
+                string yearPart = yearNum > 0 ? $" {dot} {yearNum}" : string.Empty;
                 string durPart = FormatSongLength(song.SongLengthSeconds);
 
-                string cueText = tr != 0
-                    ? (rgKind == RealGuitarChartKind.TabRealGuitar
-                        ? $"TAB RG · {tr:+#;-#;0} st"
-                        : rgKind == RealGuitarChartKind.Rb3ProGuitar
-                            ? $"RB3 PRO · {tr:+#;-#;0} st"
-                            : $"KEY {tr:+#;-#;0} st")
-                    : hasRg
-                        ? LobbyInstrumentResolver.FormatRealGuitarBadgeLabel(rgKind)
-                        : song.HasInstrument(Instrument.Band) ? $"Band {Math.Max(0, (int) song[Instrument.Band].Intensity)}/6" : "Ready";
-                Color rgColor = rgKind == RealGuitarChartKind.TabRealGuitar ? MaterialTokens.EmeraldMint : MaterialTokens.Sky;
-                Color cueCol = tr != 0 ? MaterialTokens.Cyan : hasRg ? rgColor : MaterialTokens.TextSecondary;
-                Color? cueBg = tr != 0
-                    ? MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.14f)
-                    : rgKind == RealGuitarChartKind.TabRealGuitar
-                        ? MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.16f)
-                        : rgKind == RealGuitarChartKind.Rb3ProGuitar
-                            ? MaterialTokens.WithAlpha(MaterialTokens.Sky, 0.16f)
-                            : null;
+                string midPill;
+                bool midHighlighted = false;
+                if (tr != 0)
+                {
+                    midPill = rgKind == RealGuitarChartKind.TabRealGuitar
+                        ? $"Tab RG {dot} {tr:+#;-#;0} st"
+                        : $"Shift {tr:+#;-#;0} st";
+                    midHighlighted = true;
+                }
+                else if (rgKind == RealGuitarChartKind.TabRealGuitar)
+                {
+                    midPill = "Real Guitar 22";
+                    midHighlighted = true;
+                }
+                else if (rgKind == RealGuitarChartKind.Rb3ProGuitar)
+                {
+                    midPill = "RB3 Pro Guitar";
+                }
+                else
+                {
+                    midPill = "Original Key";
+                }
 
                 if (YARG.Online.OnlineSessionManager.IsOnline && YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1)
                 {
                     var own = YARG.Online.OnlineSessionManager.EvaluateSongOwnership(song.Hash);
-                    cueText = own.FormatShortBadge();
-                    cueCol = own.AllPeersHaveSong ? MaterialTokens.Cyan : MaterialTokens.Amber;
-                    cueBg = MaterialTokens.WithAlpha(cueCol, 0.16f);
+                    midPill = own.FormatShortBadge();
+                    midHighlighted = own.AllPeersHaveSong;
+                }
+
+                // Right High-Score Stars + Score / Intensity
+                var bandScore = ScoreContainer.GetBandHighScore(song.Hash);
+                string rightTop;
+                string? rightSub;
+                Color rightCol;
+                if (bandScore != null)
+                {
+                    int sc = Mathf.Clamp(bandScore.BandStars.GetStarCount(), 0, 5);
+                    rightTop = new string(star[0], sc) + new string(emptyStar[0], Math.Max(0, 5 - sc));
+                    rightSub = bandScore.BandStars == StarAmount.StarGold
+                        ? $"{bandScore.BandScore:N0} {dot} Gold"
+                        : $"{bandScore.BandScore:N0}";
+                    rightCol = MaterialTokens.Primary;
+                }
+                else
+                {
+                    int bandInt = song.HasInstrument(Instrument.Band) ? Mathf.Clamp((int) song[Instrument.Band].Intensity, 0, 5) : 3;
+                    rightTop = $"Intensity {bandInt}/5";
+                    rightSub = FormatSourceBadge(song.Source.Original);
+                    rightCol = MaterialTokens.OnSurfaceVariant;
                 }
 
                 rows.Add(new SpineRowProps
                 {
                     Id = song.Hash.ToString(),
+                    AlbumSong = song,
+                    FallbackAlbumSeed = globalIdx,
                     Title = song.Name.Original ?? "Unknown Song",
                     Subtitle = $"{song.Artist.Original}{yearPart} {dot} {durPart}",
-                    EmblemText = src,
-                    EmblemBg = rgKind == RealGuitarChartKind.TabRealGuitar
-                        ? MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.22f)
-                        : rgKind == RealGuitarChartKind.Rb3ProGuitar
-                            ? MaterialTokens.WithAlpha(MaterialTokens.Sky, 0.20f)
-                            : MaterialTokens.BgTonal,
-                    EmblemTextColor = hasRg ? rgColor : MaterialTokens.TextLight,
-                    RightCueText = cueText,
-                    RightCueColor = cueCol,
-                    RightCueBg = cueBg,
+                    MiddlePillText = midPill,
+                    MiddlePillHighlighted = midHighlighted,
+                    RightCueText = rightTop,
+                    RightSubCueText = rightSub,
+                    RightCueColor = rightCol,
                 });
             }
 
@@ -769,7 +895,6 @@ namespace YARG.Menu.MusicLibrary
             if (newGlobal >= 0 && newGlobal < _filteredSongs.Count && newGlobal != _selectedGlobalIndex)
             {
                 _selectedGlobalIndex = newGlobal;
-                _windowHeaderRight.text = $"{_selectedGlobalIndex + 1:N0} / {_filteredSongs.Count:N0} SONGS";
                 SyncScrollbarVisual();
                 BindSongStage();
             }
@@ -791,60 +916,81 @@ namespace YARG.Menu.MusicLibrary
             string dot = MaterialTokens.MidDot();
             string src = FormatSourceBadge(song.Source.Original);
 
-            _sourceTileCode.text = src;
-            int heroYear = ValidYear(song);
-            _sourceTileYear.text = heroYear > 0 ? heroYear.ToString() : "LIVE";
+            // Showcase Album Art + Dynamic Warm Ambient Wash
+            if (!_loadedStageAlbumHash.HasValue || !_loadedStageAlbumHash.Value.Equals(song.Hash))
+            {
+                _loadedStageAlbumHash = song.Hash;
+                var fallback = V3AssetCache.GetFallbackAlbumTexture(_selectedGlobalIndex);
+                if (fallback != null)
+                {
+                    _inspectorArt.texture = fallback;
+                    _inspectorArt.uvRect = new Rect(0f, 0f, 1f, 1f);
+                    _inspectorArt.color = Color.white;
+                }
+                if (_stageAlbumCts != null)
+                {
+                    _inspectorArt.LoadAlbumCover(song, _stageAlbumCts.Token, 1f, fallback);
+                }
+                _shell.SetAmbientWashColor(V3AssetCache.ResolveAmbientTint(null, _selectedGlobalIndex), 0.20f);
+            }
+
+            string albumName = string.IsNullOrWhiteSpace(song.Album.Original) ? "Single" : song.Album.Original;
+            _inspectorEyebrowTxt.text = $"{albumName} {dot} {src}";
             _songHeroTitle.text = song.Name.Original ?? "Unknown Song";
-            string genreStr = string.IsNullOrWhiteSpace(song.Genre.Original) ? "Rock" : song.Genre.Original;
-            _songHeroSub.text = $"{song.Artist.Original} {dot} {genreStr} {dot} {FormatSongLength(song.SongLengthSeconds)}";
+            _songHeroArtist.text = song.Artist.Original ?? "Unknown Artist";
 
-            var rgKind = LobbyInstrumentResolver.ClassifyRealGuitarBadge(song);
-            int chartedCount = 0;
-            if (song.HasInstrument(Instrument.FiveFretGuitar)) chartedCount++;
-            if (song.HasInstrument(Instrument.FiveFretBass)) chartedCount++;
-            if (song.HasInstrument(Instrument.ProGuitar_22Fret) || song.HasInstrument(Instrument.ProGuitar_17Fret)) chartedCount++;
-            if (song.HasInstrument(Instrument.ProBass_22Fret) || song.HasInstrument(Instrument.ProBass_17Fret)) chartedCount++;
-            if (song.HasInstrument(Instrument.FourLaneDrums)) chartedCount++;
-            if (song.HasInstrument(Instrument.ProDrums) || song.HasInstrument(Instrument.FiveLaneDrums)) chartedCount++;
-            if (song.HasInstrument(Instrument.Vocals)) chartedCount++;
-            if (song.HasInstrument(Instrument.Harmony)) chartedCount++;
-            if (song.HasInstrument(Instrument.Keys) || song.HasInstrument(Instrument.ProKeys)) chartedCount++;
+            var bandScore = ScoreContainer.GetBandHighScore(song.Hash);
+            string scorePart = bandScore != null
+                ? $"Best Band Score {bandScore.BandScore:N0}"
+                : "Unplayed";
+            int heroYear = ValidYear(song);
+            string yearStr = heroYear > 0 ? $"{heroYear} {dot} " : string.Empty;
+            _songFactsTxt.text = $"{yearStr}{FormatSongLength(song.SongLengthSeconds)} {dot} {scorePart}";
 
-            int bandDiff = Mathf.Clamp(song[Instrument.Band].Intensity, 0, 6);
-            string rgHeaderTag = rgKind != RealGuitarChartKind.None
-                ? $" {dot} {LobbyInstrumentResolver.FormatRealGuitarBadgeLabel(rgKind)}"
-                : string.Empty;
-            if (YARG.Online.OnlineSessionManager.IsOnline && YARG.Online.OnlineSessionManager.ConnectedPeerCount > 1)
-            {
-                var own = YARG.Online.OnlineSessionManager.EvaluateSongOwnership(song.Hash);
-                string ownDetail = YARG.Online.OnlineSessionManager.FormatSongOwnershipDetail(song.Hash);
-                _songChartCountTxt.text = $"{chartedCount} Parts {dot} Band {bandDiff}/6{rgHeaderTag} {dot} {own.FormatShortBadge()} {ownDetail}";
-                _songChartCountTxt.color = own.AllPeersHaveSong ? MaterialTokens.EmeraldMint : MaterialTokens.AmberSoft;
-            }
-            else
-            {
-                _songChartCountTxt.text = $"{chartedCount} Instruments Charted {dot} Band {bandDiff} / 6{rgHeaderTag}";
-                _songChartCountTxt.color = MaterialTokens.EmeraldMint;
-            }
-
-            // Saved Key & Capo / Digital Shift
+            // Runtime Key & Real Guitar Capo Card
             int tr = SongTransposeContainer.GetTransposeSemitones(song);
-            bool hasRgLink = song.HasRealGuitarLink;
+            var rgKind = LobbyInstrumentResolver.ClassifyRealGuitarBadge(song);
             bool smartCapoOptIn = YARG.Settings.SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? false;
-            string rgShiftMode = smartCapoOptIn ? "Smart Capo Auto-Drop" : "Digital Guitar Shift";
-            string rgTypeNote = rgKind == RealGuitarChartKind.TabRealGuitar
-                ? "TAB REAL GUITAR"
-                : rgKind == RealGuitarChartKind.Rb3ProGuitar
-                    ? "RB3 PRO GUITAR"
-                    : "Direct";
-            _keyShiftValTxt.text = tr == 0
-                ? $"Original Key (0 st) · {rgTypeNote}"
-                : $"Saved Shift {tr:+#;-#;0} st · {(hasRgLink ? $"{rgTypeNote} ({rgShiftMode})" : rgKind == RealGuitarChartKind.Rb3ProGuitar ? $"{rgTypeNote} (Runtime DSP)" : "Runtime DSP Ready")}";
-            _keyShiftBadgeTxt.text = tr == 0 ? "0 ST" : $"{tr:+#;-#;0} ST";
+            _keyModePillTxt.text = smartCapoOptIn ? "Smart Capo Auto-Drop" : "Keep Original Capo";
 
-            // Connected Band Seats (Local + Online Remote Bandmates, auto-resolving best charted part per seat!)
-            _connectedSeatsGrid.DestroyChildren();
-            var combinedSeats = new List<(string Label, bool Supported, int Diff, bool IsRemote)>();
+            string rgLabel = rgKind == RealGuitarChartKind.TabRealGuitar
+                ? "Tab Real Guitar 22"
+                : rgKind == RealGuitarChartKind.Rb3ProGuitar
+                    ? "RB3 Pro Guitar"
+                    : "All Pitched Stems & Vocals";
+            _keyPrimaryTxt.text = tr == 0
+                ? $"Original Key (0 st) {dot} {rgLabel}"
+                : $"Digital Shift {tr:+#;-#;0} st {dot} {rgLabel}";
+            _keySubTxt.text = smartCapoOptIn
+                ? "Smart Capo Auto-Drop active · Click pill to keep capo"
+                : "Pure digital shift · Smart Capo opt-in available";
+            _keyStepperValTxt.text = tr == 0 ? "0 st" : $"{tr:+#;-#;0} st";
+
+            // Charted Instruments 2x3 Grid (Connected bandmates highlighted first!)
+            BindInstrumentsGrid(song, rgKind);
+
+            bool isOnlineGuest = YARG.Online.OnlineSessionManager.IsClient;
+            string ctaLabel = isOnlineGuest
+                ? "Suggest Song to Host"
+                : _queuedSetlist.Count > 0
+                    ? $"Play Setlist ({_queuedSetlist.Count} Songs)"
+                    : MusicLibraryMenu.LibraryMode == MusicLibraryMode.Practice
+                        ? "Practice Song"
+                        : "Play Song";
+            _playCta.Bind(new FretActionButtonProps(ctaLabel, FretButtonVariant.PrimaryCyan, null, PlaySelectedOrSetlist, iconName: "play_arrow"));
+
+            bool showSeparatePractice = !isOnlineGuest && MusicLibraryMenu.LibraryMode != MusicLibraryMode.Practice;
+            _practiceBtn.gameObject.SetActive(showSeparatePractice);
+        }
+
+        private void BindInstrumentsGrid(SongEntry song, RealGuitarChartKind rgKind)
+        {
+            _instGridHost.DestroyChildren();
+
+            var cards = new List<(string PartName, string WhoSub, int Intensity, bool IsConnected)>(6);
+
+            // 1. Add Connected Local + Remote Bandmates first
+            int activeConnectedCount = 0;
             foreach (var p in PlayerContainer.Players.Where(p => !p.Profile.IsBot))
             {
                 var acc = AccountContainer.GetActiveAccount(p.Profile.Id);
@@ -853,151 +999,168 @@ namespace YARG.Menu.MusicLibrary
                     p.Profile.GameMode,
                     p.Profile.CurrentInstrument,
                     p.Profile.PreferredInstrument);
-                bool seatSupported = chartedForSeat.Count > 0;
-                Instrument effectiveInst = seatSupported ? chartedForSeat[0] : p.Profile.CurrentInstrument;
-                int seatDiff = seatSupported ? Mathf.Clamp(song[effectiveInst].Intensity, 0, 6) : -1;
-                string friendlyPart = seatSupported
-                    ? LobbyInstrumentResolver.FormatFriendlyInstrumentLabel(effectiveInst)
-                    : LobbyInstrumentResolver.FormatSeatPartLabel(song, p.Profile);
-                combinedSeats.Add(($"{friendlyPart} ({acc?.DisplayName ?? p.Profile.Name})", seatSupported, seatDiff, false));
+                bool sup = chartedForSeat.Count > 0;
+                Instrument eff = sup ? chartedForSeat[0] : p.Profile.CurrentInstrument;
+                int diff = sup ? Mathf.Clamp(song[eff].Intensity, 1, 5) : 0;
+                string part = sup ? LobbyInstrumentResolver.FormatFriendlyInstrumentLabel(eff) : LobbyInstrumentResolver.FormatSeatPartLabel(song, p.Profile);
+                string playerName = acc?.DisplayName ?? p.Profile.Name;
+                cards.Add((part, sup ? $"{playerName} · Connected" : $"{playerName} · Not Charted", diff, true));
+                activeConnectedCount++;
             }
+
             if (YARG.Online.OnlineSessionManager.IsOnline)
             {
                 foreach (var rs in YARG.Online.OnlineSessionManager.GetRemoteSeats())
                 {
-                    bool remoteSup = song.HasInstrument(rs.Instrument);
-                    int remoteDiff = remoteSup ? Mathf.Clamp(song[rs.Instrument].Intensity, 0, 6) : -1;
-                    string rPart = LobbyInstrumentResolver.FormatFriendlyInstrumentLabel(rs.Instrument);
-                    combinedSeats.Add(($"{rPart} ({rs.DisplayName} · Online)", remoteSup, remoteDiff, true));
+                    if (cards.Count >= 6) break;
+                    bool sup = song.HasInstrument(rs.Instrument);
+                    int diff = sup ? Mathf.Clamp(song[rs.Instrument].Intensity, 1, 5) : 0;
+                    string part = LobbyInstrumentResolver.FormatFriendlyInstrumentLabel(rs.Instrument);
+                    cards.Add((part, sup ? $"{rs.DisplayName} · Online" : $"{rs.DisplayName} · N/A", diff, true));
+                    activeConnectedCount++;
                 }
             }
 
-            if (combinedSeats.Count == 0)
-            {
-                var soloNote = MaterialLayout.CreatePanel(_connectedSeatsGrid, "SoloNote", MaterialTokens.BgWell, radius: 10);
-                MaterialLayout.SetLayout(soloNote, height: 42f, flexW: 1f, flexH: 0f);
-                MaterialLayout.AddHLayout(soloNote, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleLeft);
-                MaterialLayout.CreateText(soloNote, "No players seated — seat controllers at Main Menu to highlight parts.", 13.5f, MaterialTokens.TextSecondary, FontWeight.Medium);
-            }
-            else
-            {
-                RectTransform? sRow = null;
-                int displayCount = Math.Min(4, combinedSeats.Count);
-                for (int i = 0; i < displayCount; i++)
-                {
-                    if (i % 2 == 0)
-                    {
-                        sRow = MaterialLayout.CreateChild(_connectedSeatsGrid, $"SeatRow_{i / 2}");
-                        MaterialLayout.SetLayout(sRow, height: 44f, flexW: 1f, flexH: 0f);
-                        MaterialLayout.AddHLayout(sRow, spacing: 8f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
-                    }
-
-                    var (label, supported, diff, isRemote) = combinedSeats[i];
-                    Color borderCol = supported ? (isRemote ? MaterialTokens.EmeraldMint : MaterialTokens.Cyan) : MaterialTokens.Amber;
-
-                    var cell = MaterialLayout.CreatePanel(sRow!, $"SeatCell_{i}", MaterialTokens.BgWell, radius: 10, borderColor: MaterialTokens.WithAlpha(borderCol, 0.45f), borderThickness: 1);
-                    MaterialLayout.SetLayout(cell, width: 100f, flexW: 1f, flexH: 1f);
-                    MaterialLayout.AddHLayout(cell, spacing: 8f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
-
-                    var lTxt = MaterialLayout.CreateText(cell, label, 13f, supported ? MaterialTokens.TextBright : MaterialTokens.AmberSoft, FontWeight.Bold);
-                    MaterialLayout.SetLayout(lTxt, height: 20f, flexW: 1f, flexH: 0f);
-
-                    var dTxt = MaterialLayout.CreateText(cell, supported ? $"{diff}/6" : "N/A", 13.5f, supported ? borderCol : MaterialTokens.AmberSoft, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-                    MaterialLayout.SetLayout(dTxt, height: 20f, flexW: 0f, flexH: 0f);
-                }
-                if (displayCount % 2 == 1 && sRow != null)
-                {
-                    MaterialLayout.SetLayout(MaterialLayout.CreateChild(sRow, "SeatFiller"), width: 100f, flexW: 1f, flexH: 1f);
-                }
-            }
-
-            // Also Charted on This Song (3x2 grid — clearly distinguishes Tab Real Guitar vs RB3 Pro Guitar!)
-            _otherPartsGrid.DestroyChildren();
-            string rgGridName = rgKind == RealGuitarChartKind.TabRealGuitar
-                ? "Tab Real Guitar"
+            // 2. Fill remaining up to 6 slots with standard charted instrument overview
+            string rgTitle = rgKind == RealGuitarChartKind.TabRealGuitar
+                ? "Real Guitar 22"
                 : rgKind == RealGuitarChartKind.Rb3ProGuitar
                     ? "RB3 Pro Guitar"
                     : "Real Guitar";
-            int rgGridDiff = LobbyInstrumentResolver.GetBestRealGuitarIntensity(song);
-            var otherList = new (string Name, bool Charted, int Diff)[]
+            int rgDiff = rgKind != RealGuitarChartKind.None ? Mathf.Clamp(LobbyInstrumentResolver.GetBestRealGuitarIntensity(song), 1, 5) : 0;
+
+            var catalogParts = new (string Name, bool Has, int Diff)[]
             {
-                ("Guitar", song.HasInstrument(Instrument.FiveFretGuitar), song.HasInstrument(Instrument.FiveFretGuitar) ? Mathf.Clamp(song[Instrument.FiveFretGuitar].Intensity, 0, 6) : -1),
-                ("Bass", song.HasInstrument(Instrument.FiveFretBass), song.HasInstrument(Instrument.FiveFretBass) ? Mathf.Clamp(song[Instrument.FiveFretBass].Intensity, 0, 6) : -1),
-                (rgGridName, rgKind != RealGuitarChartKind.None, rgGridDiff),
-                ("Drums", song.HasInstrument(Instrument.FourLaneDrums) || song.HasInstrument(Instrument.ProDrums) || song.HasInstrument(Instrument.FiveLaneDrums),
-                    song.HasInstrument(Instrument.FourLaneDrums) ? Mathf.Clamp(song[Instrument.FourLaneDrums].Intensity, 0, 6)
-                    : song.HasInstrument(Instrument.ProDrums) ? Mathf.Clamp(song[Instrument.ProDrums].Intensity, 0, 6)
-                    : song.HasInstrument(Instrument.FiveLaneDrums) ? Mathf.Clamp(song[Instrument.FiveLaneDrums].Intensity, 0, 6) : -1),
+                (rgTitle, rgKind != RealGuitarChartKind.None, rgDiff),
+                ("5-Fret Lead", song.HasInstrument(Instrument.FiveFretGuitar), song.HasInstrument(Instrument.FiveFretGuitar) ? Mathf.Clamp(song[Instrument.FiveFretGuitar].Intensity, 1, 5) : 0),
                 ("Vocals", song.HasInstrument(Instrument.Vocals) || song.HasInstrument(Instrument.Harmony),
-                    song.HasInstrument(Instrument.Vocals) ? Mathf.Clamp(song[Instrument.Vocals].Intensity, 0, 6)
-                    : song.HasInstrument(Instrument.Harmony) ? Mathf.Clamp(song[Instrument.Harmony].Intensity, 0, 6) : -1),
-                ("Keys", song.HasInstrument(Instrument.Keys) || song.HasInstrument(Instrument.ProKeys),
-                    song.HasInstrument(Instrument.Keys) ? Mathf.Clamp(song[Instrument.Keys].Intensity, 0, 6)
-                    : song.HasInstrument(Instrument.ProKeys) ? Mathf.Clamp(song[Instrument.ProKeys].Intensity, 0, 6) : -1),
+                    song.HasInstrument(Instrument.Vocals) ? Mathf.Clamp(song[Instrument.Vocals].Intensity, 1, 5)
+                    : song.HasInstrument(Instrument.Harmony) ? Mathf.Clamp(song[Instrument.Harmony].Intensity, 1, 5) : 0),
+                ("Pro Drums", song.HasInstrument(Instrument.ProDrums) || song.HasInstrument(Instrument.FourLaneDrums) || song.HasInstrument(Instrument.FiveLaneDrums),
+                    song.HasInstrument(Instrument.ProDrums) ? Mathf.Clamp(song[Instrument.ProDrums].Intensity, 1, 5)
+                    : song.HasInstrument(Instrument.FourLaneDrums) ? Mathf.Clamp(song[Instrument.FourLaneDrums].Intensity, 1, 5)
+                    : song.HasInstrument(Instrument.FiveLaneDrums) ? Mathf.Clamp(song[Instrument.FiveLaneDrums].Intensity, 1, 5) : 0),
+                ("5-Fret Bass", song.HasInstrument(Instrument.FiveFretBass), song.HasInstrument(Instrument.FiveFretBass) ? Mathf.Clamp(song[Instrument.FiveFretBass].Intensity, 1, 5) : 0),
+                ("Keys / Harmony", song.HasInstrument(Instrument.Keys) || song.HasInstrument(Instrument.ProKeys) || song.HasInstrument(Instrument.Harmony),
+                    song.HasInstrument(Instrument.ProKeys) ? Mathf.Clamp(song[Instrument.ProKeys].Intensity, 1, 5)
+                    : song.HasInstrument(Instrument.Keys) ? Mathf.Clamp(song[Instrument.Keys].Intensity, 1, 5)
+                    : song.HasInstrument(Instrument.Harmony) ? Mathf.Clamp(song[Instrument.Harmony].Intensity, 1, 5) : 0),
             };
 
-            RectTransform? oRow = null;
-            for (int i = 0; i < otherList.Length; i++)
+            int totalCharted = catalogParts.Count(p => p.Has);
+            foreach (var cp in catalogParts)
             {
-                if (i % 3 == 0)
+                if (cards.Count >= 6) break;
+                if (cards.Any(existing => string.Equals(existing.PartName, cp.Name, StringComparison.OrdinalIgnoreCase)))
                 {
-                    oRow = MaterialLayout.CreateChild(_otherPartsGrid, $"OtherRow_{i / 3}");
-                    MaterialLayout.SetLayout(oRow, height: 34f, flexW: 1f, flexH: 0f);
-                    MaterialLayout.AddHLayout(oRow, spacing: 7f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
+                    continue;
+                }
+                cards.Add((cp.Name, cp.Has ? "Charted · Open Seat" : "Not Charted", cp.Has ? cp.Diff : 0, false));
+            }
+
+            _instHeaderLeftTxt.text = $"Charted Instruments ({totalCharted} Available)";
+            _instHeaderRightTxt.text = activeConnectedCount > 0
+                ? $"{activeConnectedCount} Bandmate{(activeConnectedCount == 1 ? "" : "s")} Active"
+                : "Open Seats";
+
+            RectTransform? rowRt = null;
+            for (int i = 0; i < cards.Count; i++)
+            {
+                if (i % 2 == 0)
+                {
+                    rowRt = MaterialLayout.CreateChild(_instGridHost, $"InstRow_{i / 2}");
+                    MaterialLayout.SetLayout(rowRt, height: 64f, flexW: 1f, flexH: 0f);
+                    MaterialLayout.AddHLayout(rowRt, spacing: 10f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
                 }
 
-                var (name, charted, diff) = otherList[i];
+                var (partName, whoSub, intensity, isConn) = cards[i];
+                var cell = MaterialLayout.CreateSdfSurface(
+                    rowRt!,
+                    $"Inst_{i}",
+                    isConn ? MaterialTokens.SurfaceContainerHigh : MaterialTokens.SurfaceContainer,
+                    radius: 20f).rectTransform;
+                MaterialLayout.SetLayout(cell, width: 100f, flexW: 1f, flexH: 1f);
+                MaterialLayout.AddHLayout(cell, spacing: 10f, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleLeft);
 
-                var cell = MaterialLayout.CreatePanel(oRow!, $"Other_{name}", MaterialTokens.BgWell, radius: 8);
-                MaterialLayout.SetLayout(cell, width: 80f, flexW: 1f, flexH: 1f);
-                MaterialLayout.AddHLayout(cell, spacing: 6f, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleLeft);
+                var col = MaterialLayout.CreateChild(cell, "Col");
+                MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f, minW: 0f);
+                MaterialLayout.AddVLayout(col, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
 
-                var nTxt = MaterialLayout.CreateText(cell, name, 12.5f, charted ? MaterialTokens.TextLight : MaterialTokens.TextMuted, FontWeight.SemiBold);
-                MaterialLayout.SetLayout(nTxt, height: 18f, flexW: 1f, flexH: 0f);
+                var nm = MaterialLayout.CreateText(col, partName, 15.5f, intensity > 0 ? MaterialTokens.OnSurface : MaterialTokens.OnSurfaceMuted, FontWeight.Bold);
+                MaterialLayout.SetLayout(nm, height: 20f, flexW: 1f, flexH: 0f);
 
-                var tTxt = MaterialLayout.CreateText(cell, charted ? $"{diff}/6" : "-", 13f, charted ? MaterialTokens.TextBright : MaterialTokens.TextMuted, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-                MaterialLayout.SetLayout(tTxt, height: 18f, flexW: 0f, flexH: 0f);
+                var wh = MaterialLayout.CreateText(col, whoSub, 13f, MaterialTokens.OnSurfaceVariant, FontWeight.Regular);
+                MaterialLayout.SetLayout(wh, height: 18f, flexW: 1f, flexH: 0f);
+
+                var dotsRow = MaterialLayout.CreateChild(cell, "Dots");
+                MaterialLayout.SetLayout(dotsRow, flexW: 0f, flexH: 0f);
+                MaterialLayout.AddHLayout(dotsRow, spacing: 5f, align: TextAnchor.MiddleRight);
+                for (int d = 1; d <= 5; d++)
+                {
+                    bool on = d <= intensity;
+                    Color dotCol = on
+                        ? (isConn ? MaterialTokens.Primary : MaterialTokens.OnSurfaceVariant)
+                        : MaterialTokens.WithAlpha(MaterialTokens.OnSurface, 0.14f);
+                    MaterialLayout.CreateStatusDot(dotsRow, dotCol, size: 9.5f);
+                }
             }
+        }
 
-            // High Score readout
-            var bandScore = ScoreContainer.GetBandHighScore(song.Hash);
-            if (bandScore != null)
-            {
-                string starStr = bandScore.BandStars == StarAmount.StarGold
-                    ? $"5{MaterialTokens.StarGlyph()} Gold"
-                    : $"{bandScore.BandStars.GetStarCount()}{MaterialTokens.StarGlyph()}";
-                _highScoreValTxt.text = $"{bandScore.BandScore:N0}  {dot}  {starStr}";
-            }
-            else
-            {
-                _highScoreValTxt.text = "Unplayed";
-            }
+        private void StepSelectedSongKey(int deltaSemitones)
+        {
+            var song = SelectedSong;
+            if (song == null) return;
 
-            bool isOnlineGuest = YARG.Online.OnlineSessionManager.IsClient;
-            string ctaLabel = isOnlineGuest
-                ? "SUGGEST SONG TO HOST"
-                : _queuedSetlist.Count > 0
-                    ? $"PLAY SETLIST ({_queuedSetlist.Count} SONGS)"
-                    : MusicLibraryMenu.LibraryMode == MusicLibraryMode.Practice
-                        ? "PRACTICE SONG"
-                        : "PLAY SONG";
-            _playCta.Bind(new FretActionButtonProps(ctaLabel, FretButtonVariant.PrimaryCyan, MaterialTokens.Emerald, PlaySelectedOrSetlist));
+            int cur = SongTransposeContainer.GetTransposeSemitones(song);
+            int next = Mathf.Clamp(cur + deltaSemitones, -6, 6);
+            if (next == cur) return;
+
+            SongTransposeContainer.SetTransposeSemitones(
+                song.Hash.ToString(),
+                next,
+                song.RealGuitarDefaultTranspose);
+            BindWindowRows();
+            BindSongStage();
+        }
+
+        private void ToggleSmartCapoDefault()
+        {
+            if (YARG.Settings.SettingsManager.Settings == null) return;
+            bool next = !YARG.Settings.SettingsManager.Settings.RealGuitarSmartCapoSubtraction.Value;
+            YARG.Settings.SettingsManager.Settings.RealGuitarSmartCapoSubtraction.Value = next;
+            YARG.Settings.SettingsManager.SaveSettings();
+            BindSongStage();
+        }
+
+        private void LaunchPracticeForSelectedSong()
+        {
+            var song = SelectedSong;
+            if (song == null || YARG.Online.OnlineSessionManager.IsClient) return;
+
+            GlobalVariables.State = PersistentState.Default;
+            GlobalVariables.State.IsPractice = true;
+            GlobalVariables.State.CurrentSong = song;
+            MenuManager.Instance.PushMenu(MenuManager.Menu.DifficultySelect);
         }
 
         private void BindFooter()
         {
             bool isOnlineGuest = YARG.Online.OnlineSessionManager.IsClient;
+            var band = CouchSessionService.GetActiveBand();
+            string dot = MaterialTokens.MidDot();
+            string bandCaption = band != null ? $"Active Band: {band.BandName}" : FretShiftBranding.FooterAttribution;
+
             _shell.Footer.Bind(new FretFooterProps
             {
                 Hints = new[]
                 {
-                    new FretHintItem(MaterialTokens.Emerald, isOnlineGuest ? "Suggest to Host" : (_queuedSetlist.Count > 0 ? "Play Setlist" : "Play Song"), OnFretGreen),
-                    new FretHintItem(MaterialTokens.Crimson, !string.IsNullOrWhiteSpace(_searchQuery) ? "Clear Search" : "Back", OnFretRed),
-                    new FretHintItem(MaterialTokens.Gold, isOnlineGuest ? "Online Lobby" : "Add to Setlist", OnFretYellow),
-                    new FretHintItem(MaterialTokens.Blue, "Cycle Sort", OnFretBlue),
-                    new FretHintItem(MaterialTokens.Amber, "Search Songs", OnFretOrange),
+                    new FretHintItem(MaterialTokens.FretGreenFill, isOnlineGuest ? "Suggest to Host" : (_queuedSetlist.Count > 0 ? "Play Setlist" : "Play Song"), OnFretGreen),
+                    new FretHintItem(MaterialTokens.FretRedFill, !string.IsNullOrWhiteSpace(_searchQuery) ? "Clear Search" : "Main Menu", OnFretRed),
+                    new FretHintItem(MaterialTokens.FretOrangeFill, "Search", OnFretOrange),
+                    new FretHintItem(MaterialTokens.FretYellowFill, isOnlineGuest ? "Online Lobby" : "Queue Setlist", OnFretYellow),
+                    new FretHintItem(MaterialTokens.FretBlueFill, "Sort", OnFretBlue),
                 },
-                RightCaption = FretShiftBranding.FooterAttribution,
+                RightCaption = $"{bandCaption} {dot} {FretShiftBranding.DISPLAY_NAME}",
             });
         }
 
@@ -1074,7 +1237,7 @@ namespace YARG.Menu.MusicLibrary
             if (song == null) return;
             _queuedSetlist.Add(song);
             ToastManager.ToastSuccess($"Queued '{song.Name}' ({_queuedSetlist.Count} in Setlist)");
-            BindTopPills();
+            BindTopControls();
             BindSongStage();
             BindFooter();
         }
@@ -1092,7 +1255,7 @@ namespace YARG.Menu.MusicLibrary
             if (_searchInput == null) return;
             _searchInput.ActivateInputField();
             _searchInput.Select();
-            _searchPillBorder.gameObject.SetActive(true);
+            _searchPillBg.SetBorder(1.5f, MaterialTokens.PrimarySubtleRing);
         }
 
         private void ClearSearch()
@@ -1103,7 +1266,7 @@ namespace YARG.Menu.MusicLibrary
                 _searchInput.SetTextWithoutNotify(string.Empty);
                 _searchInput.DeactivateInputField();
             }
-            _searchPillBorder.gameObject.SetActive(false);
+            _searchPillBg.SetBorder(0f, Color.clear);
             _selectedGlobalIndex = 0;
             RefreshScreen();
         }
@@ -1146,7 +1309,7 @@ namespace YARG.Menu.MusicLibrary
             _sharedOnlineOnly = !_sharedOnlineOnly;
             ToastManager.ToastInformation(_sharedOnlineOnly
                 ? "Online Filter: Showing only songs owned by all connected bandmates."
-                : "Online Filter: Showing full library with [X/Y HAVE SONG] badges.");
+                : "Online Filter: Showing full library with ownership badges.");
             RefreshScreen();
         }
 
@@ -1200,11 +1363,14 @@ namespace YARG.Menu.MusicLibrary
 
         private static string FormatSourceBadge(string? rawSource)
         {
-            if (string.IsNullOrWhiteSpace(rawSource)) return "CUST";
+            if (string.IsNullOrWhiteSpace(rawSource)) return "Custom";
             string s = rawSource!.Trim().ToUpperInvariant();
+            if (s == "RB1") return "Rock Band 1";
+            if (s == "RB2") return "Rock Band 2";
+            if (s == "RB3") return "Rock Band 3";
+            if (s.StartsWith("GH", StringComparison.Ordinal)) return s;
             if (s.EndsWith("DLC", StringComparison.Ordinal) && s.Length > 4) s = s[..^3];
-            else if (s.EndsWith("DL", StringComparison.Ordinal) && s.Length > 4) s = s[..^2];
-            return s.Length > 5 ? s[..5] : s;
+            return s.Length > 10 ? s[..10] : s;
         }
 
         private static int ValidYear(SongEntry song)

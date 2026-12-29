@@ -33,6 +33,7 @@ namespace YARG.Gameplay.HUD
 
         private readonly Stack<Menu> _openMenus = new();
         private PauseHud10FtOverlay _overlay10Ft;
+        private PracticeStudio10FtOverlay _practiceStudioOverlay10Ft;
 
         [Space]
         [SerializeField]
@@ -78,6 +79,12 @@ namespace YARG.Gameplay.HUD
             {
                 Destroy(_overlay10Ft.gameObject);
                 _overlay10Ft = null;
+            }
+
+            if (_practiceStudioOverlay10Ft != null)
+            {
+                Destroy(_practiceStudioOverlay10Ft.gameObject);
+                _practiceStudioOverlay10Ft = null;
             }
 
             if (_albumCover.texture != null)
@@ -306,16 +313,47 @@ namespace YARG.Gameplay.HUD
             {
                 _overlay10Ft.gameObject.SetActive(false);
             }
+
+            if (_practiceStudioOverlay10Ft != null && _practiceStudioOverlay10Ft.gameObject.activeSelf)
+            {
+                _practiceStudioOverlay10Ft.gameObject.SetActive(false);
+            }
         }
 
         private void Sync10FtOverlay()
         {
             var top = _openMenus.Count > 0 ? _openMenus.Peek() : Menu.None;
+            if (top == Menu.SelectSections)
+            {
+                if (_overlay10Ft != null && _overlay10Ft.gameObject.activeSelf)
+                {
+                    _overlay10Ft.gameObject.SetActive(false);
+                }
+
+                if (_practiceStudioOverlay10Ft == null)
+                {
+                    var pGo = new GameObject("PracticeStudio10FtOverlay", typeof(RectTransform));
+                    pGo.layer = 5;
+                    pGo.SetActive(false);
+                    _practiceStudioOverlay10Ft = pGo.AddComponent<PracticeStudio10FtOverlay>();
+                    _practiceStudioOverlay10Ft.Manager = this;
+                    _practiceStudioOverlay10Ft.GameplayManager = GameManager;
+                }
+
+                _practiceStudioOverlay10Ft.gameObject.SetActive(true);
+                return;
+            }
+
             bool show10Ft = top is Menu.QuickPlayPause or Menu.PracticePause or Menu.SetlistPause;
             if (!show10Ft)
             {
                 Deactivate10FtOverlay();
                 return;
+            }
+
+            if (_practiceStudioOverlay10Ft != null && _practiceStudioOverlay10Ft.gameObject.activeSelf)
+            {
+                _practiceStudioOverlay10Ft.gameObject.SetActive(false);
             }
 
             if (_overlay10Ft == null)

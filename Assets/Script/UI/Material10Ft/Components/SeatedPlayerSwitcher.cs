@@ -11,12 +11,11 @@ namespace YARG.UI.Material10Ft
     {
         public IReadOnlyList<SeatedAccountEntry> Accounts = Array.Empty<SeatedAccountEntry>();
         public Guid ActiveAccountId;
-        public string? RightHintText = "[YELLOW] CYCLES SEATS";
+        public string? RightHintText = "Yellow Fret switches account";
     }
 
     /// <summary>
-    /// Reusable top-bar couch co-op [YELLOW] Active Player / Shopper Switcher
-    /// shared across Account Hub (04), Gear Shop (05), and Main Menu (07).
+    /// Reusable M3 Expressive Connected Account Switcher shared across Account Hub (V3-04A) and Gear Shop (V3-05B).
     /// </summary>
     public sealed class SeatedPlayerSwitcher : UiComponent<SeatedPlayerSwitcherProps>
     {
@@ -26,7 +25,7 @@ namespace YARG.UI.Material10Ft
 
         public event Action<Guid>? AccountSelected;
 
-        public SeatedPlayerSwitcher(int padX = 36)
+        public SeatedPlayerSwitcher(int padX = 48)
         {
             _padX = padX;
         }
@@ -40,60 +39,61 @@ namespace YARG.UI.Material10Ft
                 padding: new RectOffset(_padX, _padX, 0, 0),
                 align: TextAnchor.MiddleLeft);
 
-            MaterialLayout.CreateFretDot(root, MaterialTokens.Gold, width: 18f, height: 11f);
+            MaterialLayout.CreateFretPromptBadge(root, FretPromptKind.Yellow, size: 24f);
 
-            var lbl = MaterialLayout.CreateText(root, "ACTIVE PLAYER:", 13f, MaterialTokens.TextMuted, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            lbl.characterSpacing = 1.6f;
-            MaterialLayout.SetLayout(lbl, height: 20f, flexW: 0f, flexH: 0f);
+            var lbl = MaterialLayout.CreateText(root, "Active Account", 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(lbl, height: 22f, flexW: 0f, flexH: 0f);
 
             _pillsHost = MaterialLayout.CreateChild(root, "SeatsHost");
             MaterialLayout.SetLayout(_pillsHost, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(_pillsHost, spacing: 8f, align: TextAnchor.MiddleLeft);
+            MaterialLayout.AddHLayout(_pillsHost, spacing: 4f, align: TextAnchor.MiddleLeft);
 
             MaterialLayout.CreateSpacer(root, flexW: true);
 
-            _rightHint = MaterialLayout.CreateText(root, string.Empty, 13f, MaterialTokens.TextMuted, FontWeight.SemiBold, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
-            _rightHint.characterSpacing = 1.4f;
-            MaterialLayout.SetLayout(_rightHint, height: 20f, flexW: 0f, flexH: 0f);
+            _rightHint = MaterialLayout.CreateText(root, string.Empty, 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_rightHint, height: 22f, flexW: 0f, flexH: 0f);
         }
 
         protected override void OnBind(SeatedPlayerSwitcherProps props)
         {
             _pillsHost.DestroyChildren();
             string dot = MaterialTokens.MidDot();
+            int total = props.Accounts.Count;
 
-            foreach (var entry in props.Accounts)
+            for (int i = 0; i < total; i++)
             {
+                var entry = props.Accounts[i];
                 bool active = entry.Account.Id == props.ActiveAccountId;
-                Color bg = active ? MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.20f) : MaterialTokens.BgChipIdle;
-                Color? border = active ? MaterialTokens.Cyan : null;
-                Color textCol = active ? Color.white : MaterialTokens.TextSecondary;
+                ConnectedSegment seg = total <= 1
+                    ? ConnectedSegment.Single
+                    : i == 0
+                        ? ConnectedSegment.Left
+                        : i == total - 1
+                            ? ConnectedSegment.Right
+                            : ConnectedSegment.Middle;
 
-                var chip = MaterialLayout.CreatePanel(
+                Color bg = active ? MaterialTokens.FocusSurface : MaterialTokens.SurfaceContainer;
+                Color textCol = active ? MaterialTokens.OnFocusSurface : MaterialTokens.OnSurfaceVariant;
+
+                var chip = MaterialLayout.CreateSdfSurface(
                     _pillsHost,
                     $"Seat_{entry.Account.DisplayName}",
                     bg,
-                    radius: 15,
-                    borderColor: border,
-                    borderThickness: active ? 2 : 0,
-                    raycastTarget: true);
-                MaterialLayout.SetLayout(chip, height: 30f, flexW: 0f, flexH: 0f);
-                MaterialLayout.AddHLayout(chip, spacing: 7f, padding: new RectOffset(13, 13, 0, 0), align: TextAnchor.MiddleCenter);
-
-                if (active)
-                {
-                    MaterialLayout.CreateStatusDot(chip, MaterialTokens.Cyan, size: 7f);
-                }
+                    radius: MaterialTokens.RadiusFullPill,
+                    segment: seg,
+                    raycastTarget: true).rectTransform;
+                MaterialLayout.SetLayout(chip, height: 36f, flexW: 0f, flexH: 0f);
+                MaterialLayout.AddHLayout(chip, spacing: 7f, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleCenter);
 
                 var txt = MaterialLayout.CreateText(
                     chip,
                     $"{entry.Account.DisplayName} {dot} ${entry.Account.CurrencyBalance:N0}",
-                    13.5f,
+                    14.5f,
                     textCol,
-                    active ? FontWeight.Bold : FontWeight.Medium,
+                    active ? FontWeight.Heavy : FontWeight.SemiBold,
                     TextAlignmentOptions.Center,
                     allowOverflow: true);
-                MaterialLayout.SetLayout(txt, height: 20f, flexW: 0f, flexH: 0f);
+                MaterialLayout.SetLayout(txt, height: 22f, flexW: 0f, flexH: 0f);
 
                 Guid capturedId = entry.Account.Id;
                 MaterialLayout.MakeInteractive(chip, () => AccountSelected?.Invoke(capturedId));

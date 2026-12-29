@@ -633,7 +633,7 @@ namespace YARG.UI.Material10Ft.Settings
                 nameof(SettingsManager.Settings.MenuMusicEnabled) =>
                     "Play random library songs in the background while browsing menus (Off by default).",
                 nameof(SettingsManager.Settings.RealGuitarSmartCapoSubtraction) =>
-                    "Off by default (Keep Original Capo / Pure Digital Transpose — keep your capo in place and shift guitar monitoring like a drop pedal). Turn on to automatically lower or remove the physical capo fret on negative key shifts.",
+                    "Off by default (Keep Original Capo / Pure Digital Transpose - keep your capo in place and shift guitar monitoring like a drop pedal). Turn on to automatically lower or remove the physical capo fret on negative key shifts.",
                 _ => $"Configure {fallbackTitle}.",
             };
         }
@@ -642,7 +642,7 @@ namespace YARG.UI.Material10Ft.Settings
         {
             if (index < 0 || index >= dropdown.Count)
             {
-                return "—";
+                return "-";
             }
 
             string raw = dropdown.IndexToString(index);

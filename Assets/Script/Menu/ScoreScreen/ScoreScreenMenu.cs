@@ -228,15 +228,15 @@ namespace YARG.Menu.ScoreScreen
             _progressionOverlayRoot = new GameObject("ScoreProgressionOverlay", typeof(RectTransform));
             _progressionOverlayRoot.layer = 5;
             _progressionOverlayRoot.transform.SetParent(transform, false);
-            YARG.UI.Material10Ft.MaterialLayout.ConfigureOverlayCanvas(_progressionOverlayRoot, sortingOrder: 90);
+            YARG.UI.Material10Ft.MaterialLayout.ConfigureOverlayCanvas(_progressionOverlayRoot, sortingOrder: 90, useV3Native1080p: true);
 
             var hostRt = (RectTransform) _progressionOverlayRoot.transform;
             var wrap = YARG.UI.Material10Ft.MaterialLayout.CreateChild(hostRt, "BannerDock");
             wrap.anchorMin = new Vector2(0f, 1f);
             wrap.anchorMax = new Vector2(1f, 1f);
             wrap.pivot = new Vector2(0.5f, 1f);
-            wrap.offsetMin = new Vector2(36f, -182f);
-            wrap.offsetMax = new Vector2(-36f, -94f);
+            wrap.offsetMin = new Vector2(56f, -224f);
+            wrap.offsetMax = new Vector2(-56f, -124f);
             YARG.UI.Material10Ft.MaterialLayout.AddHLayout(wrap, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: false);
 
             _progressionBanner = new ScoreProgressionBanner();
@@ -671,7 +671,7 @@ namespace YARG.Menu.ScoreScreen
 
             if (YARG.Online.OnlineSessionManager.IsClient)
             {
-                // Guests never independently advance Setlist — return to Lobby/Menu while staying connected
+                // Guests never independently advance Setlist - return to Lobby/Menu while staying connected
                 // so the Host's next LoadSongCommand launches everyone together.
                 Setlist.EndShow();
                 GlobalVariables.Instance.LoadScene(SceneIndex.Menu);

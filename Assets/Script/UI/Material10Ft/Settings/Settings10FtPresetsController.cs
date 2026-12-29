@@ -123,10 +123,10 @@ namespace YARG.UI.Material10Ft.Settings
 
             EnsureHitWindowFieldsCached();
 
-            // Build reusable Preset Toolbar (Stitch 11E)
-            _toolbarRoot = MaterialLayout.CreatePanel(parent, "PresetCrudToolbar", MaterialTokens.Hex("#090E1A", 0.86f), radius: 13);
-            MaterialLayout.SetLayout(_toolbarRoot, height: 52f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(_toolbarRoot, spacing: 8f, padding: new RectOffset(14, 14, 7, 7), align: TextAnchor.MiddleLeft);
+            // Build reusable Preset Toolbar (Stitch V3-11E)
+            _toolbarRoot = MaterialLayout.CreateSdfSurface(parent, "PresetCrudToolbar", MaterialTokens.SurfaceContainer, radius: 22f).rectTransform;
+            MaterialLayout.SetLayout(_toolbarRoot, height: 58f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(_toolbarRoot, spacing: 10f, padding: new RectOffset(16, 16, 8, 8), align: TextAnchor.MiddleLeft);
 
             var presetPick = MaterialLayout.CreatePanel(_toolbarRoot, "PresetPickerBtn", MaterialTokens.BgElevated, radius: 10, raycastTarget: true);
             MaterialLayout.SetLayout(presetPick, minW: 210f, height: 36f, flexW: 0f, flexH: 0f);

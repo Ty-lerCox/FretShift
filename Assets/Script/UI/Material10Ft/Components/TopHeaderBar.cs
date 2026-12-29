@@ -18,7 +18,7 @@ namespace YARG.UI.Material10Ft
         {
             Text = text;
             TextColor = textColor;
-            BackgroundColor = backgroundColor ?? MaterialTokens.BgTonal;
+            BackgroundColor = backgroundColor ?? MaterialTokens.SurfaceContainerLow;
             OnClick = onClick;
         }
     }
@@ -42,24 +42,27 @@ namespace YARG.UI.Material10Ft
     public sealed class TopHeaderProps
     {
         public string Title = string.Empty;
-        public float TitleFontSize = 38f;
+        public float TitleFontSize = 36f;
         public string? LeftSubtitle;
         public string? LeftChipText;
-        public Color LeftChipTextColor = MaterialTokens.Cyan;
-        public Color LeftChipBgColor = MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.14f);
+        public Color LeftChipTextColor = MaterialTokens.OnPrimaryContainer;
+        public Color LeftChipBgColor = MaterialTokens.PrimaryContainer;
         public string? LeftInlineRichText;
         public string? RightSubtitle;
         public IReadOnlyList<HeaderPillItem>? RightPills;
         public IReadOnlyList<HeaderStatItem>? RightStats;
+        public Action? OnBackClick;
     }
 
     /// <summary>
-    /// Reusable quiet 10-foot page header (64-74px) supporting page title, era pill, inline fans readout,
-    /// muted right caption, pill buttons (01b), and tabular stat readouts (03b, 04, 05).
+    /// Reusable M3 Expressive 10-foot page header supporting optional circular Back button,
+    /// sculptural <c>Outfit</c> Headline, warm tonal status pills, and tabular stat capsules.
     /// </summary>
     public sealed class TopHeaderBar : UiComponent<TopHeaderProps>
     {
         private readonly int _padX;
+        private RectTransform _backBtnRt = null!;
+        private Action? _backClick;
         private TextMeshProUGUI _titleTxt = null!;
         private TextMeshProUGUI _leftSubTxt = null!;
         private BadgePill _leftChip = null!;
@@ -67,7 +70,7 @@ namespace YARG.UI.Material10Ft
         private TextMeshProUGUI _rightSubTxt = null!;
         private RectTransform _rightItemsHost = null!;
 
-        public TopHeaderBar(int padX = 40)
+        public TopHeaderBar(int padX = 48)
         {
             _padX = padX;
         }
@@ -81,38 +84,53 @@ namespace YARG.UI.Material10Ft
                 padding: new RectOffset(_padX, _padX, 0, 0),
                 align: TextAnchor.MiddleLeft);
 
-            _titleTxt = MaterialLayout.CreateText(
+            var backSdf = MaterialLayout.CreateSdfPill(
+                root,
+                "BackCircleBtn",
+                MaterialTokens.SurfaceContainer,
+                raycastTarget: true);
+            _backBtnRt = backSdf.rectTransform;
+            MaterialLayout.SetLayout(_backBtnRt, width: 46f, height: 46f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_backBtnRt, align: TextAnchor.MiddleCenter);
+            if (MaterialLayout.CreateIcon(_backBtnRt, "arrow_back", 22f, MaterialTokens.OnSurface) == null)
+            {
+                var arrow = MaterialLayout.CreateDisplayText(_backBtnRt, MaterialTokens.ArrowLeft(), 20f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+                MaterialLayout.SetLayout(arrow, width: 24f, height: 24f);
+            }
+            MaterialLayout.MakeInteractive(_backBtnRt, () => _backClick?.Invoke());
+            _backBtnRt.gameObject.SetActive(false);
+
+            _titleTxt = MaterialLayout.CreateDisplayText(
                 root,
                 string.Empty,
-                38f,
-                MaterialTokens.TextPrimary,
-                FontWeight.Heavy,
+                36f,
+                MaterialTokens.OnSurface,
+                FontWeight.Bold,
                 TextAlignmentOptions.MidlineLeft,
-                uppercase: true,
+                uppercase: false,
                 allowOverflow: true);
-            _titleTxt.characterSpacing = 2.2f;
-            MaterialLayout.SetLayout(_titleTxt, height: MaterialLayout.SafeLineHeight(40f), flexW: 0f, flexH: 0f);
+            _titleTxt.characterSpacing = -0.3f;
+            MaterialLayout.SetLayout(_titleTxt, height: MaterialLayout.SafeLineHeight(38f), flexW: 0f, flexH: 0f);
 
             _leftSubTxt = MaterialLayout.CreateText(
                 root,
                 string.Empty,
-                14f,
-                MaterialTokens.TextMuted,
-                FontWeight.Bold,
+                14.5f,
+                MaterialTokens.OnSurfaceVariant,
+                FontWeight.SemiBold,
                 TextAlignmentOptions.MidlineLeft,
-                uppercase: true,
+                uppercase: false,
                 allowOverflow: true);
-            _leftSubTxt.characterSpacing = 1.6f;
             MaterialLayout.SetLayout(_leftSubTxt, height: 22f, flexW: 0f, flexH: 0f);
 
-            _leftChip = new BadgePill(fontSize: 13f, padX: 13, padY: 5, radius: 14);
+            _leftChip = new BadgePill(fontSize: 13.5f, padX: 15, padY: 6, radius: MaterialTokens.RadiusFullPill);
             _leftChip.Mount(root);
 
             _leftInlineTxt = MaterialLayout.CreateText(
                 root,
                 string.Empty,
                 15f,
-                MaterialTokens.TextSecondary,
+                MaterialTokens.OnSurfaceVariant,
                 FontWeight.Medium,
                 TextAlignmentOptions.MidlineLeft,
                 allowOverflow: true);
@@ -124,7 +142,7 @@ namespace YARG.UI.Material10Ft
                 root,
                 string.Empty,
                 15f,
-                MaterialTokens.TextSecondary,
+                MaterialTokens.OnSurfaceVariant,
                 FontWeight.Medium,
                 TextAlignmentOptions.MidlineRight,
                 allowOverflow: true);
@@ -132,11 +150,14 @@ namespace YARG.UI.Material10Ft
 
             _rightItemsHost = MaterialLayout.CreateChild(root, "RightItems");
             MaterialLayout.SetLayout(_rightItemsHost, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(_rightItemsHost, spacing: 18f, align: TextAnchor.MiddleRight);
+            MaterialLayout.AddHLayout(_rightItemsHost, spacing: 14f, align: TextAnchor.MiddleRight);
         }
 
         protected override void OnBind(TopHeaderProps props)
         {
+            _backClick = props.OnBackClick;
+            _backBtnRt.gameObject.SetActive(_backClick != null);
+
             _titleTxt.fontSize = props.TitleFontSize;
             _titleTxt.text = props.Title;
             MaterialLayout.SetLayout(_titleTxt, height: MaterialLayout.SafeLineHeight(props.TitleFontSize), flexW: 0f, flexH: 0f);
@@ -177,7 +198,7 @@ namespace YARG.UI.Material10Ft
                 hasRightItems = true;
                 foreach (var pill in props.RightPills)
                 {
-                    var badge = new BadgePill(fontSize: 14f, padX: 14, padY: 6, radius: 16);
+                    var badge = new BadgePill(fontSize: 14.5f, padX: 16, padY: 8, radius: MaterialTokens.RadiusFullPill);
                     badge.Mount(_rightItemsHost);
                     badge.Bind(new BadgePillProps(pill.Text, pill.BackgroundColor, pill.TextColor));
                     if (pill.OnClick != null)
@@ -193,21 +214,20 @@ namespace YARG.UI.Material10Ft
                 hasRightItems = true;
                 foreach (var stat in props.RightStats)
                 {
-                    var statRow = MaterialLayout.CreateChild(_rightItemsHost, $"Stat_{stat.Label}");
-                    MaterialLayout.SetLayout(statRow, flexW: 0f, flexH: 0f);
-                    MaterialLayout.AddHLayout(statRow, spacing: 8f, padding: new RectOffset(4, 4, 4, 4), align: TextAnchor.MiddleRight);
+                    var statPill = MaterialLayout.CreateSdfPill(_rightItemsHost, $"Stat_{stat.Label}", MaterialTokens.GlassChip, raycastTarget: stat.OnClick != null).rectTransform;
+                    MaterialLayout.SetLayout(statPill, height: 42f, flexW: 0f, flexH: 0f);
+                    MaterialLayout.AddHLayout(statPill, spacing: 8f, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleCenter);
 
-                    var k = MaterialLayout.CreateText(statRow, stat.Label, 13f, MaterialTokens.TextMuted, FontWeight.Bold, uppercase: true, allowOverflow: true);
-                    k.characterSpacing = 1.6f;
+                    var k = MaterialLayout.CreateText(statPill, stat.Label, 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold, allowOverflow: true);
                     MaterialLayout.SetLayout(k, height: 20f, flexW: 0f, flexH: 0f);
 
-                    var v = MaterialLayout.CreateText(statRow, stat.Value, 21f, stat.ValueColor, FontWeight.Heavy, allowOverflow: true);
-                    MaterialLayout.SetLayout(v, height: MaterialLayout.SafeLineHeight(21f), flexW: 0f, flexH: 0f);
+                    var v = MaterialLayout.CreateDisplayText(statPill, stat.Value, 17f, stat.ValueColor, FontWeight.Bold, allowOverflow: true);
+                    MaterialLayout.SetLayout(v, height: MaterialLayout.SafeLineHeight(17f), flexW: 0f, flexH: 0f);
 
                     if (stat.OnClick != null)
                     {
                         var click = stat.OnClick;
-                        MaterialLayout.MakeInteractive(statRow, click);
+                        MaterialLayout.MakeInteractive(statPill, click);
                     }
                 }
             }

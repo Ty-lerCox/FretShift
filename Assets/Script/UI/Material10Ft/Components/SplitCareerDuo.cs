@@ -18,8 +18,8 @@ namespace YARG.UI.Material10Ft
     }
 
     /// <summary>
-    /// Reusable 2-column Split Career readout (Arena Tour · Plastic &amp; Session Pro · Real Gtr)
-    /// rendered in quiet borderless tonal wells (#090E1A@74%) across Screens 01b, 02b, and 04.
+    /// Reusable 2-column Split Career readout (Arena Tour · Plastic &amp; Session Pro · Real Guitar)
+    /// rendered in warm tonal M3 containers.
     /// </summary>
     public sealed class SplitCareerDuo : UiComponent<SplitCareerProps>
     {
@@ -27,33 +27,32 @@ namespace YARG.UI.Material10Ft
         private TextMeshProUGUI _arenaVal = null!;
         private TextMeshProUGUI _sessionVal = null!;
 
-        public SplitCareerDuo(float valueFontSize = 24f)
+        public SplitCareerDuo(float valueFontSize = 23f)
         {
             _valueFontSize = valueFontSize;
         }
 
         protected override void OnMount(RectTransform root)
         {
-            MaterialLayout.SetLayout(root, height: 82f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(root, height: 84f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(root, spacing: 14f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
 
             string dot = MaterialTokens.MidDot();
-            _arenaVal = MountWell(root, $"ARENA TOUR {dot} PLASTIC", MaterialTokens.Cyan);
-            _sessionVal = MountWell(root, $"SESSION PRO {dot} REAL GTR", MaterialTokens.EmeraldMint);
+            _arenaVal = MountWell(root, $"Arena Tour {dot} Plastic", MaterialTokens.Primary);
+            _sessionVal = MountWell(root, $"Session Pro {dot} Real Guitar", MaterialTokens.StageSage);
         }
 
         private TextMeshProUGUI MountWell(RectTransform parent, string kicker, Color accent)
         {
-            var well = MaterialLayout.CreatePanel(parent, $"SplitWell_{kicker}", MaterialTokens.BgWell, radius: 14);
+            var well = MaterialLayout.CreateSdfSurface(parent, $"SplitWell_{kicker}", MaterialTokens.SurfaceContainer, radius: 22f).rectTransform;
             MaterialLayout.SetLayout(well, flexW: 1f, flexH: 1f);
-            MaterialLayout.AddVLayout(well, spacing: 4f, padding: new RectOffset(18, 18, 14, 14), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(well, spacing: 4f, padding: new RectOffset(20, 20, 14, 14), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
 
-            var k = MaterialLayout.CreateText(well, kicker, MaterialTokens.TypeFloor, accent, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            k.characterSpacing = 1.6f;
+            var k = MaterialLayout.CreateText(well, kicker, 13.5f, accent, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            k.characterSpacing = 1.0f;
             MaterialLayout.SetLayout(k, height: 18f, flexW: 1f, flexH: 0f);
 
-            var v = MaterialLayout.CreateText(well, string.Empty, _valueFontSize, MaterialTokens.TextPrimary, FontWeight.Heavy, uppercase: true);
-            v.characterSpacing = 1.0f;
+            var v = MaterialLayout.CreateDisplayText(well, string.Empty, _valueFontSize, MaterialTokens.OnSurface, FontWeight.Heavy);
             MaterialLayout.SetLayout(v, height: MaterialLayout.SafeLineHeight(_valueFontSize), flexW: 1f, flexH: 0f);
             return v;
         }
@@ -61,8 +60,8 @@ namespace YARG.UI.Material10Ft
         protected override void OnBind(SplitCareerProps props)
         {
             string dot = MaterialTokens.MidDot();
-            _arenaVal.text = $"RANK {props.ArenaRank.Rank} {dot} {props.ArenaRank.Title}";
-            _sessionVal.text = $"RANK {props.SessionProRank.Rank} {dot} {props.SessionProRank.Title}";
+            _arenaVal.text = $"Rank {props.ArenaRank.Rank} {dot} {props.ArenaRank.Title}";
+            _sessionVal.text = $"Rank {props.SessionProRank.Rank} {dot} {props.SessionProRank.Title}";
         }
     }
 }

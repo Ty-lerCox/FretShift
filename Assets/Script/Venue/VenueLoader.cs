@@ -43,7 +43,10 @@ namespace YARG.Venue
         private static readonly string[] _imageExtensions = { "*.png", "*.jpg", "*.jpeg" };
 
         private static readonly string _venueFolder = Path.Combine(PathHelper.PersistentDataPath, "venue");
+        private static readonly string _bundledVenuesFolder = Path.Combine(Application.streamingAssetsPath, "venues");
         private static readonly string _defaultVenue = Path.Combine(Application.streamingAssetsPath, "venue", "default.yarground");
+
+        public static string BundledVenuesFolder => _bundledVenuesFolder;
 
         public static string VenueFolder
         {
@@ -77,13 +80,36 @@ namespace YARG.Venue
             }
         }
 
+        public static List<string> EnumerateVenueBundleFiles(string directory)
+        {
+            var results = new List<string>();
+            if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
+            {
+                return results;
+            }
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pattern in new[] { "*.yarground", "*.yargvenue" })
+            {
+                foreach (var file in Directory.EnumerateFiles(directory, pattern, PathHelper.SafeSearchOptions))
+                {
+                    string full = Path.GetFullPath(file);
+                    if (seen.Add(full))
+                    {
+                        results.Add(file);
+                    }
+                }
+            }
+
+            return results;
+        }
+
         public static List<LocalGlobalVenueCandidate> GetGlobalLocalCandidates()
         {
             var candidates = new List<LocalGlobalVenueCandidate>();
             var venueFolder = VenueFolder;
 
-            var yargrounds = new List<string>(
-                Directory.EnumerateFiles(venueFolder, "*.yarground", PathHelper.SafeSearchOptions));
+            var yargrounds = EnumerateVenueBundleFiles(venueFolder);
 
             var previewSiblings = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var yarground in yargrounds)
@@ -107,9 +133,7 @@ namespace YARG.Venue
             var launcherVenueFolder = PathHelper.VenuePath;
             if (!string.IsNullOrEmpty(launcherVenueFolder) && Directory.Exists(launcherVenueFolder))
             {
-                // The launcher only downloads yarground files
-                foreach (var yarground in Directory.EnumerateFiles(launcherVenueFolder, "*.yarground",
-                    PathHelper.SafeSearchOptions))
+                foreach (var yarground in EnumerateVenueBundleFiles(launcherVenueFolder))
                 {
                     var info = VenueRegistry.GetLocalVenueInfo(VenueEntrySource.LauncherFile, launcherVenueFolder,
                         yarground);
@@ -119,6 +143,21 @@ namespace YARG.Venue
                     }
 
                     candidates.Add(new LocalGlobalVenueCandidate(yarground, BackgroundType.Yarground));
+                }
+            }
+
+            if (Directory.Exists(_bundledVenuesFolder))
+            {
+                foreach (var bundledVenue in EnumerateVenueBundleFiles(_bundledVenuesFolder))
+                {
+                    var info = VenueRegistry.GetLocalVenueInfo(VenueEntrySource.BundledFile, _bundledVenuesFolder,
+                        bundledVenue);
+                    if (VenueRegistry.IsHidden(info))
+                    {
+                        continue;
+                    }
+
+                    candidates.Add(new LocalGlobalVenueCandidate(bundledVenue, BackgroundType.Yarground));
                 }
             }
 

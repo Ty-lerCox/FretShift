@@ -11,9 +11,10 @@ using YARG.Menu.Persistent;
 namespace YARG.UI.Material10Ft
 {
     /// <summary>
-    /// Shared base MonoBehaviour for all 12 "10-Foot Guitar Material" full-screen menus.
-    /// Owns overlay Canvas configuration, legacy prefab hiding (zero .prefab YAML edits for clean upstream merges),
-    /// the Locked 5-Fret NavigationScheme contract, shared mouse scroll wheel dispatch, reactive CouchSession subscriptions, and modal close refresh.
+    /// Shared base MonoBehaviour for all FretShift Material10Ft / AAA UI v3 full-screen menus.
+    /// Owns overlay Canvas configuration (supporting native 1920x1080 V3 scaling + 1440x810 Wave-2 bridge),
+    /// legacy prefab hiding, the Locked 5-Fret NavigationScheme contract, shared mouse scroll wheel dispatch,
+    /// reactive CouchSession subscriptions, and modal close refresh.
     /// </summary>
     public abstract class MaterialScreenBase : MonoBehaviour, IScrollHandler
     {
@@ -32,6 +33,12 @@ namespace YARG.UI.Material10Ft
         protected virtual bool SuppressHelpBar => true;
         protected virtual MenuManager.Menu? AutoConfigureMenuType => null;
 
+        /// <summary>
+        /// Set <c>true</c> on screens migrated to native 1920x1080 AAA UI v3 reference dimensions
+        /// (exact 2.0x integer scale on 4K 3840x2160 displays).
+        /// </summary>
+        protected virtual bool UseV3Native1080pCanvas => true;
+
         protected virtual void Awake()
         {
             if (AutoConfigureMenuType.HasValue && TryGetComponent<MenuObject>(out var menuObj))
@@ -39,12 +46,13 @@ namespace YARG.UI.Material10Ft
                 menuObj.Configure(AutoConfigureMenuType.Value, hideBelow: true, supportsOvershell: false);
             }
 
-            MaterialLayout.ConfigureOverlayCanvas(gameObject, SortingOrder);
+            MaterialLayout.ConfigureOverlayCanvas(gameObject, SortingOrder, UseV3Native1080pCanvas);
             HideLegacyPrefabChildren();
         }
 
         protected virtual void OnEnable()
         {
+            MaterialLayout.ConfigureOverlayCanvas(gameObject, SortingOrder, UseV3Native1080pCanvas);
             CouchSessionService.EnsureInitialized();
             HideLegacyPrefabChildren();
             MaterialLayout.ResetHoverGuardForNewScreen();

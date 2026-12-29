@@ -187,6 +187,7 @@ namespace YARG.Menu.MusicLibrary
         private NavigationScheme _navigationScheme;
         private QuickplayLibrary10FtOverlay _overlay10Ft;
         private readonly List<GameObject> _hiddenLegacySiblings = new();
+        private bool _active10FtFastPath;
 
         protected virtual bool SearchAllowed => true;
 
@@ -212,6 +213,30 @@ namespace YARG.Menu.MusicLibrary
 
         protected override void OnEnable()
         {
+            if (GetType() == typeof(MusicLibraryMenu) &&
+                (LibraryMode == MusicLibraryMode.QuickPlay || LibraryMode == MusicLibraryMode.Practice))
+            {
+                _active10FtFastPath = true;
+                base.OnEnable();
+                Setlist.EndShow();
+                GlobalAudioHandler.StopAllSfxChannels();
+                GlobalVariables.State.IsPractice = LibraryMode == MusicLibraryMode.Practice;
+                GlobalVariables.State.CurrentReplay = null;
+                GlobalVariables.State.PlayingWithReplay = false;
+                StopPreview();
+
+                if (TryGetComponent<MenuObject>(out var menuObj))
+                {
+                    menuObj.Configure(MenuManager.Menu.MusicLibrary, hideBelow: true, supportsOvershell: false);
+                }
+                MenuManager.Instance?.Overshell?.CloseStrip();
+                EnsureQuickplay10FtOverlay();
+                HideLegacySiblingsFor10Ft();
+                _overlay10Ft.gameObject.SetActive(true);
+                return;
+            }
+
+            _active10FtFastPath = false;
             base.OnEnable();
 
             // Start Set marks the show as playing before opening Difficulty Select, and every way out of that menu
@@ -1219,6 +1244,14 @@ namespace YARG.Menu.MusicLibrary
                 _overlay10Ft.gameObject.SetActive(false);
             }
             RestoreLegacySiblingsFor10Ft();
+
+            if (_active10FtFastPath)
+            {
+                _active10FtFastPath = false;
+                base.OnDisable();
+                StopPreview();
+                return;
+            }
 
             base.OnDisable();
             SetSidebarDifficultiesVisible(false);

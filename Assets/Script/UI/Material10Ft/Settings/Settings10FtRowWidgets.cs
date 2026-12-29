@@ -37,15 +37,13 @@ namespace YARG.UI.Material10Ft.Settings
     }
 
     /// <summary>
-    /// Base 10-Foot settings row card shared across all 6 pooled widget archetypes.
-    /// Zero ContentSizeFitter; fixed preferred heights for O(1) layout cost.
+    /// Base 10-Foot M3 Expressive settings row card shared across all 6 pooled widget archetypes.
+    /// Zero ContentSizeFitter; fixed preferred heights at 1920x1080 for O(1) layout cost and razor-sharp GPU-SDF edges.
     /// </summary>
     public abstract class SettingsRowWidgetBase : ISettingsRowWidget
     {
         protected readonly RectTransform _root;
-        protected readonly Image _bgImg;
-        protected readonly Image _leftBar;
-        protected readonly Image _focusBorder;
+        protected readonly SdfRoundedImage _bgSdf;
         protected readonly TextMeshProUGUI _titleTxt;
         protected readonly TextMeshProUGUI _subTxt;
         protected readonly RectTransform _controlsHost;
@@ -66,45 +64,39 @@ namespace YARG.UI.Material10Ft.Settings
         public ISettingType? BoundSetting { get; protected set; }
         public virtual bool IsEditable => BoundSetting == null || BoundSetting.IsEditable;
 
-        protected SettingsRowWidgetBase(Transform parent, string name, float height = 66f)
+        protected SettingsRowWidgetBase(Transform parent, string name, float height = 74f)
         {
-            _root = MaterialLayout.CreatePanel(
+            _bgSdf = MaterialLayout.CreateSdfSurface(
                 parent,
                 name,
-                MaterialTokens.Hex("#090E1A", 0.78f),
-                radius: 13,
+                MaterialTokens.SurfaceContainer,
+                radius: 22f,
                 raycastTarget: true);
+            _root = _bgSdf.rectTransform;
             _layout = MaterialLayout.SetLayout(_root, height: height, flexW: 1f, flexH: 0f);
-            _bgImg = _root.GetComponent<Image>();
             _group = _root.gameObject.AddComponent<CanvasGroup>();
-
-            _leftBar = MaterialLayout.AddLeftEdgeBar(_root, 5f, MaterialTokens.Cyan, "FocusLeftBar", verticalInset: 6f);
-            _leftBar.gameObject.SetActive(false);
-
-            _focusBorder = MaterialLayout.AddBorderOverlay(_root, 13, 2, MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.58f), "FocusBorder");
-            _focusBorder.gameObject.SetActive(false);
 
             MaterialLayout.AddHLayout(
                 _root,
-                spacing: 14f,
-                padding: new RectOffset(20, 18, 8, 8),
+                spacing: 18f,
+                padding: new RectOffset(24, 22, 10, 10),
                 align: TextAnchor.MiddleLeft,
                 expandWidth: false,
                 expandHeight: false);
 
             var textCol = MaterialLayout.CreateChild(_root, "TextCol");
-            MaterialLayout.SetLayout(textCol, flexW: 1f, flexH: 0f, minW: 180f);
-            MaterialLayout.AddVLayout(textCol, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.SetLayout(textCol, flexW: 1f, flexH: 0f, minW: 220f);
+            MaterialLayout.AddVLayout(textCol, spacing: 3f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
 
-            _titleTxt = MaterialLayout.CreateText(textCol, string.Empty, 17f, MaterialTokens.TextBright, FontWeight.Bold, allowOverflow: false);
-            MaterialLayout.SetLayout(_titleTxt, height: MaterialLayout.SafeLineHeight(17f), flexW: 1f, flexH: 0f);
+            _titleTxt = MaterialLayout.CreateText(textCol, string.Empty, 18f, MaterialTokens.OnSurface, FontWeight.Bold, allowOverflow: false);
+            MaterialLayout.SetLayout(_titleTxt, height: MaterialLayout.SafeLineHeight(18f), flexW: 1f, flexH: 0f);
 
-            _subTxt = MaterialLayout.CreateText(textCol, string.Empty, 13f, MaterialTokens.TextSecondary, FontWeight.Regular, allowOverflow: false);
-            MaterialLayout.SetLayout(_subTxt, height: MaterialLayout.SafeLineHeight(13f), flexW: 1f, flexH: 0f);
+            _subTxt = MaterialLayout.CreateText(textCol, string.Empty, 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, allowOverflow: false);
+            MaterialLayout.SetLayout(_subTxt, height: MaterialLayout.SafeLineHeight(13.5f), flexW: 1f, flexH: 0f);
 
             _controlsHost = MaterialLayout.CreateChild(_root, "Controls");
             MaterialLayout.SetLayout(_controlsHost, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(_controlsHost, spacing: 8f, align: TextAnchor.MiddleRight, expandWidth: false, expandHeight: false);
+            MaterialLayout.AddHLayout(_controlsHost, spacing: 10f, align: TextAnchor.MiddleRight, expandWidth: false, expandHeight: false);
 
             MaterialLayout.MakeInteractive(
                 _root,
@@ -126,7 +118,7 @@ namespace YARG.UI.Material10Ft.Settings
             Action<ISettingsRowWidget>? onFocusRequested,
             Action<ISettingsRowWidget>? onValueMutated,
             bool heroStyle = false,
-            float height = 66f)
+            float height = 74f)
         {
             BoundKey = key;
             Title = title;
@@ -180,26 +172,21 @@ namespace YARG.UI.Material10Ft.Settings
 
             if (_focused)
             {
-                _bgImg.color = _heroStyle
-                    ? MaterialTokens.Hex("#2A221A", 0.96f)
-                    : MaterialTokens.Hex("#1A2A46", 0.96f);
-                _leftBar.color = _heroStyle ? MaterialTokens.Amber : MaterialTokens.Cyan;
-                _leftBar.gameObject.SetActive(true);
-                _focusBorder.color = MaterialTokens.WithAlpha(_heroStyle ? MaterialTokens.Amber : MaterialTokens.Cyan, 0.65f);
-                _focusBorder.gameObject.SetActive(true);
+                _bgSdf.color = _heroStyle ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainerHigh;
+                _bgSdf.SetBorder(2f, MaterialTokens.Primary);
+                _bgSdf.SetElevationShadow(18f, -6f, 0.34f);
             }
             else if (_heroStyle)
             {
-                _bgImg.color = MaterialTokens.Hex("#1A171C", 0.88f);
-                _leftBar.color = MaterialTokens.Amber;
-                _leftBar.gameObject.SetActive(true);
-                _focusBorder.gameObject.SetActive(false);
+                _bgSdf.color = MaterialTokens.WithAlpha(MaterialTokens.PrimaryContainer, 0.72f);
+                _bgSdf.SetBorder(1.5f, MaterialTokens.PrimarySubtleRing);
+                _bgSdf.ClearShadow();
             }
             else
             {
-                _bgImg.color = MaterialTokens.Hex("#090E1A", 0.78f);
-                _leftBar.gameObject.SetActive(false);
-                _focusBorder.gameObject.SetActive(false);
+                _bgSdf.color = MaterialTokens.SurfaceContainer;
+                _bgSdf.SetBorder(0f, Color.clear);
+                _bgSdf.ClearShadow();
             }
         }
 
@@ -211,18 +198,21 @@ namespace YARG.UI.Material10Ft.Settings
     }
 
     // --------------------------------------------------------------------------------------------
-    // 1. TOGGLE ROW WIDGET (ToggleSetting, EffectsModeSetting, HideYargStockSongs, IgnoredDevices)
+    // 1. TOGGLE ROW WIDGET (M3 Expressive 56x32px Switch + State Label)
     // --------------------------------------------------------------------------------------------
     public sealed class ToggleRowWidget : SettingsRowWidgetBase
     {
-        private readonly Image _pillBg;
-        private readonly TextMeshProUGUI _pillTxt;
+        private readonly TextMeshProUGUI _stateTxt;
+        private readonly SdfRoundedImage _trackBg;
+        private readonly HorizontalLayoutGroup _trackLayout;
+        private readonly SdfRoundedImage _thumbBg;
+        private readonly GameObject _checkIconObj;
 
         private Func<bool>? _getter;
         private Action<bool>? _setter;
         private bool _defaultValue;
-        private string _onLabel = "ON";
-        private string _offLabel = "OFF";
+        private string _onLabel = "On";
+        private string _offLabel = "Off";
         private Func<bool>? _editableCheck;
 
         public override string WidgetKind => "Toggle";
@@ -230,15 +220,27 @@ namespace YARG.UI.Material10Ft.Settings
 
         public ToggleRowWidget(Transform parent, int index) : base(parent, $"PoolToggleRow_{index}")
         {
-            var pill = MaterialLayout.CreatePanel(_controlsHost, "TogglePill", MaterialTokens.Emerald, radius: 17, raycastTarget: true);
-            MaterialLayout.SetLayout(pill, width: 84f, height: 34f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(pill, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
-            _pillBg = pill.GetComponent<Image>();
+            _stateTxt = MaterialLayout.CreateText(_controlsHost, "Off", 14f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_stateTxt, width: 68f, height: 24f, flexW: 0f, flexH: 0f);
 
-            _pillTxt = MaterialLayout.CreateText(pill, "ON", 13.5f, MaterialTokens.Hex("#04130A"), FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_pillTxt, flexW: 1f, flexH: 1f);
+            _trackBg = MaterialLayout.CreateSdfPill(_controlsHost, "M3SwitchTrack", MaterialTokens.SurfaceContainerHighest, raycastTarget: true);
+            MaterialLayout.SetLayout(_trackBg, width: 56f, height: 32f, flexW: 0f, flexH: 0f);
+            _trackLayout = MaterialLayout.AddHLayout(_trackBg, padding: new RectOffset(4, 4, 4, 4), align: TextAnchor.MiddleLeft);
 
-            MaterialLayout.MakeInteractive(pill, () =>
+            _thumbBg = MaterialLayout.CreateSdfPill(_trackBg.rectTransform, "Thumb", MaterialTokens.OnSurfaceVariant);
+            MaterialLayout.SetLayout(_thumbBg, width: 24f, height: 24f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_thumbBg, align: TextAnchor.MiddleCenter);
+
+            var chkRt = MaterialLayout.CreateChild(_thumbBg.rectTransform, "Check");
+            MaterialLayout.SetLayout(chkRt, width: 14f, height: 14f, flexW: 0f, flexH: 0f);
+            var chkImg = chkRt.gameObject.AddComponent<Image>();
+            chkImg.sprite = MaterialTokens.GetCheckmarkSprite();
+            chkImg.preserveAspect = true;
+            chkImg.color = MaterialTokens.Primary;
+            chkImg.raycastTarget = false;
+            _checkIconObj = chkRt.gameObject;
+
+            MaterialLayout.MakeInteractive(_trackBg.rectTransform, () =>
             {
                 RequestFocus();
                 TriggerPrimary();
@@ -256,8 +258,8 @@ namespace YARG.UI.Material10Ft.Settings
             ISettingType? setting,
             Action<ISettingsRowWidget>? onFocus,
             Action<ISettingsRowWidget>? onMutated,
-            string onLabel = "ON",
-            string offLabel = "OFF",
+            string onLabel = "On",
+            string offLabel = "Off",
             Func<bool>? editableCheck = null)
         {
             _getter = getter;
@@ -268,7 +270,7 @@ namespace YARG.UI.Material10Ft.Settings
             _editableCheck = editableCheck;
 
             string defStr = defaultValue ? onLabel : offLabel;
-            BindBase(key, title, subtitle, description, $"DEFAULT: {defStr} · [YELLOW] RESET", setting, onFocus, onMutated);
+            BindBase(key, title, subtitle, description, $"Default: {defStr} · Yellow Fret Reset", setting, onFocus, onMutated);
             RefreshValueVisual();
         }
 
@@ -335,22 +337,28 @@ namespace YARG.UI.Material10Ft.Settings
         public override void RefreshValueVisual()
         {
             bool on = _getter != null && _getter();
-            _pillBg.color = on ? MaterialTokens.Emerald : MaterialTokens.BgChipIdle;
-            _pillTxt.text = on ? _onLabel : _offLabel;
-            _pillTxt.color = on ? MaterialTokens.Hex("#04130A") : MaterialTokens.TextMuted;
+            _stateTxt.text = on ? _onLabel : _offLabel;
+            _stateTxt.color = on ? MaterialTokens.Primary : MaterialTokens.OnSurfaceMuted;
+
+            _trackBg.color = on ? MaterialTokens.Primary : MaterialTokens.SurfaceContainerHighest;
+            _trackBg.SetBorder(on ? 0f : 1.5f, on ? Color.clear : MaterialTokens.EmptySeatDashedBorder);
+            _trackLayout.childAlignment = on ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
+            _thumbBg.color = on ? MaterialTokens.OnPrimary : MaterialTokens.OnSurfaceVariant;
+            _checkIconObj.SetActive(on);
+
             ApplyVisualState();
         }
     }
 
     // --------------------------------------------------------------------------------------------
-    // 2. SLIDER / STEPPER ROW WIDGET (SliderSetting, VolumeSetting, IntSetting, DurationSetting)
+    // 2. SLIDER / STEPPER ROW WIDGET (Tactile M3 16px Track + Warm Alabaster Vertical Bar Thumb)
     // --------------------------------------------------------------------------------------------
     public sealed class SliderStepperRowWidget : SettingsRowWidgetBase
     {
-        private readonly Image _minusBg;
-        private readonly Image _plusBg;
-        private readonly RectTransform _trackRt;
-        private readonly Image _fillImg;
+        private readonly SdfRoundedImage _minusBg;
+        private readonly SdfRoundedImage _plusBg;
+        private readonly SdfRoundedImage _fillImg;
+        private readonly RectTransform _thumbRt;
         private readonly TextMeshProUGUI _valueTxt;
         private readonly TrackPointerRelay _trackRelay;
 
@@ -364,50 +372,66 @@ namespace YARG.UI.Material10Ft.Settings
         private double _defaultVal;
         private bool _unboundedVisual;
         private Func<bool>? _editableCheck;
-        private Color _fillAccent = MaterialTokens.Cyan;
+        private Color _fillAccent = MaterialTokens.Primary;
 
         public override string WidgetKind => "SliderStepper";
         public override bool IsEditable => (_editableCheck?.Invoke() ?? true) && base.IsEditable;
 
         public SliderStepperRowWidget(Transform parent, int index) : base(parent, $"PoolSliderRow_{index}")
         {
-            var minusBtn = MaterialLayout.CreatePanel(_controlsHost, "MinusBtn", MaterialTokens.BgElevated, radius: 9, raycastTarget: true);
-            MaterialLayout.SetLayout(minusBtn, width: 34f, height: 34f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(minusBtn, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
-            _minusBg = minusBtn.GetComponent<Image>();
-            var minusTxt = MaterialLayout.CreateText(minusBtn, "−", 18f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            _minusBg = MaterialLayout.CreateSdfPill(_controlsHost, "MinusBtn", MaterialTokens.SurfaceContainerHigh, raycastTarget: true);
+            MaterialLayout.SetLayout(_minusBg, width: 36f, height: 36f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_minusBg, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
+            var minusTxt = MaterialLayout.CreateDisplayText(_minusBg.rectTransform, "-", 18f, MaterialTokens.OnSurface, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(minusTxt, flexW: 1f, flexH: 1f);
-            MaterialLayout.MakeInteractive(minusBtn, () => { RequestFocus(); StepHorizontal(-1, false); });
+            MaterialLayout.MakeInteractive(_minusBg.rectTransform, () => { RequestFocus(); StepHorizontal(-1, false); });
 
             var trackHit = MaterialLayout.CreatePanel(_controlsHost, "TrackHit", Color.clear, radius: 0, raycastTarget: true);
-            MaterialLayout.SetLayout(trackHit, width: 184f, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.SetLayout(trackHit, width: 220f, height: 36f, flexW: 0f, flexH: 0f);
             _trackRelay = trackHit.gameObject.AddComponent<TrackPointerRelay>();
             _trackRelay.OnNormalizedDragged = HandleTrackDrag;
 
-            _trackRt = MaterialLayout.CreatePanel(trackHit, "TrackBg", new Color(1f, 1f, 1f, 0.11f), radius: 5);
-            _trackRt.anchorMin = new Vector2(0f, 0.5f);
-            _trackRt.anchorMax = new Vector2(1f, 0.5f);
-            _trackRt.pivot = new Vector2(0.5f, 0.5f);
-            _trackRt.sizeDelta = new Vector2(0f, 8f);
-            _trackRt.anchoredPosition = Vector2.zero;
+            var trackRt = MaterialLayout.CreateSdfPill(trackHit, "TrackBg", MaterialTokens.SurfaceContainerHighest).rectTransform;
+            trackRt.anchorMin = new Vector2(0f, 0.5f);
+            trackRt.anchorMax = new Vector2(1f, 0.5f);
+            trackRt.pivot = new Vector2(0.5f, 0.5f);
+            trackRt.sizeDelta = new Vector2(0f, 16f);
+            trackRt.anchoredPosition = Vector2.zero;
 
-            var fillRt = MaterialLayout.CreatePanel(_trackRt, "Fill", MaterialTokens.Cyan, radius: 5);
-            fillRt.anchorMin = new Vector2(0f, 0f);
-            fillRt.anchorMax = new Vector2(0.5f, 1f);
-            fillRt.offsetMin = Vector2.zero;
-            fillRt.offsetMax = Vector2.zero;
-            _fillImg = fillRt.GetComponent<Image>();
+            _fillImg = MaterialLayout.CreateSdfSurface(
+                trackRt,
+                "Fill",
+                MaterialTokens.PrimaryGradientEnd,
+                radius: MaterialTokens.RadiusFullPill,
+                gradientEndColor: MaterialTokens.Primary,
+                horizontalGradient: true);
+            _fillImg.rectTransform.anchorMin = new Vector2(0f, 0f);
+            _fillImg.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+            _fillImg.rectTransform.offsetMin = Vector2.zero;
+            _fillImg.rectTransform.offsetMax = Vector2.zero;
 
-            var plusBtn = MaterialLayout.CreatePanel(_controlsHost, "PlusBtn", MaterialTokens.BgElevated, radius: 9, raycastTarget: true);
-            MaterialLayout.SetLayout(plusBtn, width: 34f, height: 34f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(plusBtn, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
-            _plusBg = plusBtn.GetComponent<Image>();
-            var plusTxt = MaterialLayout.CreateText(plusBtn, "+", 18f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            var thumbSdf = MaterialLayout.CreateSdfPill(
+                trackHit,
+                "M3VerticalThumb",
+                MaterialTokens.FocusSurface,
+                shadowSoftness: 8f,
+                shadowOffsetY: -2f,
+                shadowAlpha: 0.45f);
+            _thumbRt = thumbSdf.rectTransform;
+            _thumbRt.anchorMin = new Vector2(0.5f, 0.5f);
+            _thumbRt.anchorMax = new Vector2(0.5f, 0.5f);
+            _thumbRt.pivot = new Vector2(0.5f, 0.5f);
+            _thumbRt.sizeDelta = new Vector2(6f, 28f);
+
+            _plusBg = MaterialLayout.CreateSdfPill(_controlsHost, "PlusBtn", MaterialTokens.SurfaceContainerHigh, raycastTarget: true);
+            MaterialLayout.SetLayout(_plusBg, width: 36f, height: 36f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_plusBg, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
+            var plusTxt = MaterialLayout.CreateDisplayText(_plusBg.rectTransform, "+", 18f, MaterialTokens.OnSurface, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(plusTxt, flexW: 1f, flexH: 1f);
-            MaterialLayout.MakeInteractive(plusBtn, () => { RequestFocus(); StepHorizontal(+1, false); });
+            MaterialLayout.MakeInteractive(_plusBg.rectTransform, () => { RequestFocus(); StepHorizontal(+1, false); });
 
-            _valueTxt = MaterialLayout.CreateText(_controlsHost, "0", 16.5f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-            MaterialLayout.SetLayout(_valueTxt, width: 88f, height: 26f, flexW: 0f, flexH: 0f);
+            _valueTxt = MaterialLayout.CreateDisplayText(_controlsHost, "0", 18f, MaterialTokens.Primary, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+            MaterialLayout.SetLayout(_valueTxt, width: 100f, height: 28f, flexW: 0f, flexH: 0f);
         }
 
         public void Bind(
@@ -439,11 +463,11 @@ namespace YARG.UI.Material10Ft.Settings
             _defaultVal = defaultVal;
             _formatter = formatter;
             _unboundedVisual = unboundedVisual;
-            _fillAccent = fillAccent ?? MaterialTokens.Cyan;
+            _fillAccent = fillAccent ?? MaterialTokens.Primary;
             _editableCheck = editableCheck;
 
             string defStr = formatter(defaultVal);
-            BindBase(key, title, subtitle, description, $"DEFAULT: {defStr} · [YELLOW] RESET", setting, onFocus, onMutated);
+            BindBase(key, title, subtitle, description, $"Default: {defStr} · Yellow Fret Reset", setting, onFocus, onMutated);
             RefreshValueVisual();
         }
 
@@ -489,7 +513,6 @@ namespace YARG.UI.Material10Ft.Settings
             next = Math.Max(_min, Math.Min(_max, next));
             if (Math.Abs(next - cur) < 1e-7)
             {
-                // If already pinned at max/min, step the opposite way only when caller wasn't explicit
                 return false;
             }
 
@@ -537,16 +560,19 @@ namespace YARG.UI.Material10Ft.Settings
             double val = _getter != null ? _getter() : 0.0;
             _valueTxt.text = _formatter != null ? _formatter(val) : val.ToString("0.##");
             _valueTxt.color = _fillAccent;
-            _fillImg.color = _fillAccent;
+            _fillImg.SetGradient(MaterialTokens.PrimaryGradientEnd, _fillAccent, horizontal: true);
 
             double lo = _unboundedVisual ? -250.0 : _min;
             double hi = _unboundedVisual ? 250.0 : _max;
             float norm = hi > lo ? Mathf.Clamp01((float) ((val - lo) / (hi - lo))) : 0.5f;
-            var fillRt = _fillImg.rectTransform;
-            fillRt.anchorMax = new Vector2(Mathf.Max(0.02f, norm), 1f);
 
-            _minusBg.color = MaterialTokens.BgElevated;
-            _plusBg.color = MaterialTokens.BgElevated;
+            _fillImg.rectTransform.anchorMax = new Vector2(Mathf.Max(0.03f, norm), 1f);
+            _thumbRt.anchorMin = new Vector2(norm, 0.5f);
+            _thumbRt.anchorMax = new Vector2(norm, 0.5f);
+            _thumbRt.anchoredPosition = Vector2.zero;
+
+            _minusBg.color = MaterialTokens.SurfaceContainerHigh;
+            _plusBg.color = MaterialTokens.SurfaceContainerHigh;
             ApplyVisualState();
         }
 
@@ -574,12 +600,12 @@ namespace YARG.UI.Material10Ft.Settings
     }
 
     // --------------------------------------------------------------------------------------------
-    // 3. DROPDOWN ROW WIDGET (All IDropdownSetting types + compact popover picker)
+    // 3. DROPDOWN ROW WIDGET
     // --------------------------------------------------------------------------------------------
     public sealed class DropdownRowWidget : SettingsRowWidgetBase
     {
         private readonly TextMeshProUGUI _valueTxt;
-        private readonly Image _pillBg;
+        private readonly SdfRoundedImage _pillBg;
 
         private IDropdownSetting? _dropdown;
         private string _fieldName = string.Empty;
@@ -598,25 +624,24 @@ namespace YARG.UI.Material10Ft.Settings
 
         public DropdownRowWidget(Transform parent, int index) : base(parent, $"PoolDropdownRow_{index}")
         {
-            var prevBtn = MaterialLayout.CreatePanel(_controlsHost, "PrevBtn", MaterialTokens.BgElevated, radius: 9, raycastTarget: true);
-            MaterialLayout.SetLayout(prevBtn, width: 32f, height: 34f, flexW: 0f, flexH: 0f);
+            var prevBtn = MaterialLayout.CreateSdfPill(_controlsHost, "PrevBtn", MaterialTokens.SurfaceContainerHigh, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(prevBtn, width: 34f, height: 36f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(prevBtn, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
-            var prevTxt = MaterialLayout.CreateText(prevBtn, "‹", 18f, MaterialTokens.TextSecondary, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            var prevTxt = MaterialLayout.CreateText(prevBtn, "<", 16f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(prevTxt, flexW: 1f, flexH: 1f);
             MaterialLayout.MakeInteractive(prevBtn, () => { RequestFocus(); StepHorizontal(-1, false); });
 
-            var pill = MaterialLayout.CreatePanel(_controlsHost, "SelectPill", MaterialTokens.BgElevated, radius: 10, raycastTarget: true);
-            MaterialLayout.SetLayout(pill, minW: 168f, height: 36f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(pill, spacing: 8f, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
-            _pillBg = pill.GetComponent<Image>();
+            _pillBg = MaterialLayout.CreateSdfPill(_controlsHost, "SelectPill", MaterialTokens.SurfaceContainerHigh, raycastTarget: true);
+            MaterialLayout.SetLayout(_pillBg, minW: 196f, height: 38f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_pillBg, spacing: 8f, padding: new RectOffset(18, 16, 0, 0), align: TextAnchor.MiddleCenter);
 
-            _valueTxt = MaterialLayout.CreateText(pill, "—", 14f, MaterialTokens.TextBright, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: false);
-            MaterialLayout.SetLayout(_valueTxt, minW: 120f, height: 22f, flexW: 0f, flexH: 0f);
+            _valueTxt = MaterialLayout.CreateText(_pillBg.rectTransform, "-", 14.5f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: false);
+            MaterialLayout.SetLayout(_valueTxt, minW: 140f, height: 22f, flexW: 0f, flexH: 0f);
 
-            var chev = MaterialLayout.CreateText(pill, "v", 12.5f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            var chev = MaterialLayout.CreateText(_pillBg.rectTransform, "v", 13f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(chev, width: 14f, height: 20f, flexW: 0f, flexH: 0f);
 
-            MaterialLayout.MakeInteractive(pill, () =>
+            MaterialLayout.MakeInteractive(_pillBg.rectTransform, () =>
             {
                 RequestFocus();
                 if (_dropdown != null && _dropdown.Count > 3 && _onOpenPopover != null)
@@ -629,10 +654,10 @@ namespace YARG.UI.Material10Ft.Settings
                 }
             });
 
-            var nextBtn = MaterialLayout.CreatePanel(_controlsHost, "NextBtn", MaterialTokens.BgElevated, radius: 9, raycastTarget: true);
-            MaterialLayout.SetLayout(nextBtn, width: 32f, height: 34f, flexW: 0f, flexH: 0f);
+            var nextBtn = MaterialLayout.CreateSdfPill(_controlsHost, "NextBtn", MaterialTokens.SurfaceContainerHigh, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(nextBtn, width: 34f, height: 36f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(nextBtn, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
-            var nextTxt = MaterialLayout.CreateText(nextBtn, "›", 18f, MaterialTokens.TextSecondary, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            var nextTxt = MaterialLayout.CreateText(nextBtn, ">", 16f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(nextTxt, flexW: 1f, flexH: 1f);
             MaterialLayout.MakeInteractive(nextBtn, () => { RequestFocus(); StepHorizontal(+1, false); });
         }
@@ -661,7 +686,7 @@ namespace YARG.UI.Material10Ft.Settings
             _editableCheck = editableCheck;
 
             string defStr = defaultValue != null ? Settings10FtCatalog.SplitPascalCase(defaultValue.ToString() ?? string.Empty) : "Default";
-            BindBase(key, title, subtitle, description, $"DEFAULT: {defStr} · [YELLOW] RESET", dropdown, onFocus, onMutated);
+            BindBase(key, title, subtitle, description, $"Default: {defStr} · Yellow Fret Reset", dropdown, onFocus, onMutated);
             RefreshValueVisual();
         }
 
@@ -721,7 +746,7 @@ namespace YARG.UI.Material10Ft.Settings
             if (_dropdown.Count <= 1)
             {
                 detail = $"single-option ({_dropdown.Count})";
-                return true; // Single available hardware option (e.g. 1 audio device) is valid
+                return true;
             }
 
             int before = _dropdown.CurrentIndex;
@@ -745,13 +770,13 @@ namespace YARG.UI.Material10Ft.Settings
             }
 
             string label = Settings10FtCatalog.FormatDropdownValue(_fieldName, _dropdown, idx, _isPreset, _presetTypeName);
-            return label.Length > 34 ? label.Substring(0, 32) + "…" : label;
+            return label.Length > 36 ? label.Substring(0, 34) + "..." : label;
         }
 
         public override void RefreshValueVisual()
         {
             _valueTxt.text = GetCurrentDisplayLabel();
-            _pillBg.color = MaterialTokens.BgElevated;
+            _pillBg.color = MaterialTokens.SurfaceContainerHigh;
             ApplyVisualState();
         }
     }
@@ -790,7 +815,7 @@ namespace YARG.UI.Material10Ft.Settings
         private sealed class ChipSlot
         {
             public RectTransform Root = null!;
-            public Image Bg = null!;
+            public SdfRoundedImage Bg = null!;
             public TextMeshProUGUI Label = null!;
             public Action? Callback;
         }
@@ -805,48 +830,45 @@ namespace YARG.UI.Material10Ft.Settings
 
         public ActionButtonRowWidget(Transform parent, int index) : base(parent, $"PoolActionRow_{index}")
         {
-            // Optional mini histogram (shown ONLY on Hero Calibrator row!)
             _histWrap = MaterialLayout.CreateChild(_controlsHost, "MiniHist");
-            MaterialLayout.SetLayout(_histWrap, width: 64f, height: 28f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(_histWrap, spacing: 4f, align: TextAnchor.LowerCenter, expandWidth: false, expandHeight: false);
-            float[] heights = { 8f, 15f, 25f, 28f, 21f, 12f };
+            MaterialLayout.SetLayout(_histWrap, width: 76f, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_histWrap, spacing: 5f, align: TextAnchor.LowerCenter, expandWidth: false, expandHeight: false);
+            float[] heights = { 10f, 18f, 26f, 32f, 24f, 14f };
             for (int h = 0; h < heights.Length; h++)
             {
-                bool peak = h >= 2 && h <= 4;
-                var bar = MaterialLayout.CreatePanel(
-                    _histWrap,
-                    $"HBar_{h}",
-                    peak ? MaterialTokens.Emerald : MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.38f),
-                    radius: 2);
-                MaterialLayout.SetLayout(bar, width: 6f, height: heights[h], flexW: 0f, flexH: 0f);
+                bool hit = h == 3;
+                bool lit = h >= 1 && h <= 4;
+                Color barCol = hit ? MaterialTokens.StageSage : lit ? MaterialTokens.Primary : MaterialTokens.SurfaceContainerHighest;
+                var bar = MaterialLayout.CreateSdfPill(_histWrap, $"HBar_{h}", barCol).rectTransform;
+                MaterialLayout.SetLayout(bar, width: 7f, height: heights[h], flexW: 0f, flexH: 0f);
             }
             _histWrap.gameObject.SetActive(false);
 
             for (int i = 0; i < MAX_CHIPS; i++)
             {
-                var chip = MaterialLayout.CreatePanel(_controlsHost, $"Chip_{i}", MaterialTokens.BgElevated, radius: 9, raycastTarget: true);
-                MaterialLayout.SetLayout(chip, height: 36f, flexW: 0f, flexH: 0f);
-                MaterialLayout.AddHLayout(chip, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+                var chipSdf = MaterialLayout.CreateSdfPill(_controlsHost, $"Chip_{i}", MaterialTokens.SurfaceContainerHigh, raycastTarget: true);
+                MaterialLayout.SetLayout(chipSdf, height: 40f, flexW: 0f, flexH: 0f);
+                MaterialLayout.AddHLayout(chipSdf, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleCenter);
 
-                var lbl = MaterialLayout.CreateText(chip, string.Empty, 13.5f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+                var lbl = MaterialLayout.CreateText(chipSdf.rectTransform, string.Empty, 14f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
                 MaterialLayout.SetLayout(lbl, height: 22f, flexW: 0f, flexH: 0f);
 
                 int captured = i;
                 var slot = new ChipSlot
                 {
-                    Root = chip,
-                    Bg = chip.GetComponent<Image>(),
+                    Root = chipSdf.rectTransform,
+                    Bg = chipSdf,
                     Label = lbl,
                 };
                 _chips[i] = slot;
 
-                MaterialLayout.MakeInteractive(chip, () =>
+                MaterialLayout.MakeInteractive(chipSdf.rectTransform, () =>
                 {
                     RequestFocus();
                     _chips[captured].Callback?.Invoke();
                 });
 
-                chip.gameObject.SetActive(false);
+                chipSdf.gameObject.SetActive(false);
             }
         }
 
@@ -887,7 +909,7 @@ namespace YARG.UI.Material10Ft.Settings
             }
 
             _histWrap.gameObject.SetActive(heroCalibrator);
-            BindBase(key, title, subtitle, description, defaultHint, null, onFocus, onMutated, heroStyle: heroCalibrator, height: heroCalibrator ? 72f : 66f);
+            BindBase(key, title, subtitle, description, defaultHint, null, onFocus, onMutated, heroStyle: heroCalibrator, height: heroCalibrator ? 82f : 74f);
         }
 
         public override bool TriggerPrimary()
@@ -930,20 +952,20 @@ namespace YARG.UI.Material10Ft.Settings
     }
 
     // --------------------------------------------------------------------------------------------
-    // 5. COLOR SWATCH ROW WIDGET (ColorSetting: Real Guitar 6-string, Progress Tint, ColorProfile, Highway)
+    // 5. COLOR SWATCH ROW WIDGET
     // --------------------------------------------------------------------------------------------
     public sealed class ColorSwatchRowWidget : SettingsRowWidgetBase
     {
         private static readonly Color[] QuickPalette =
         {
             MaterialTokens.Hex("#E8414B"),
-            MaterialTokens.Hex("#F2C230"),
-            MaterialTokens.Hex("#3D8FF2"),
-            MaterialTokens.Hex("#F28A2E"),
-            MaterialTokens.Hex("#3FBF5F"),
-            MaterialTokens.Hex("#A865F0"),
-            MaterialTokens.Hex("#00D3FF"),
-            MaterialTokens.Hex("#F8FAFC"),
+            MaterialTokens.Hex("#F5C542"),
+            MaterialTokens.Hex("#60A5FA"),
+            MaterialTokens.Hex("#FB923C"),
+            MaterialTokens.Hex("#4ADE80"),
+            MaterialTokens.Hex("#C4B5FD"),
+            MaterialTokens.Hex("#F5BC4E"),
+            MaterialTokens.Hex("#F6F3EC"),
         };
 
         private readonly Image _previewBox;
@@ -962,8 +984,8 @@ namespace YARG.UI.Material10Ft.Settings
             for (int i = 0; i < QuickPalette.Length; i++)
             {
                 int captured = i;
-                var dot = MaterialLayout.CreatePanel(_controlsHost, $"SwDot_{i}", QuickPalette[i], radius: 10, borderColor: MaterialTokens.HairlineStrong, borderThickness: 1, raycastTarget: true);
-                MaterialLayout.SetLayout(dot, width: 22f, height: 22f, flexW: 0f, flexH: 0f);
+                var dot = MaterialLayout.CreateSdfPill(_controlsHost, $"SwDot_{i}", QuickPalette[i], borderColor: MaterialTokens.EmptySeatDashedBorder, borderThickness: 1.5f, raycastTarget: true).rectTransform;
+                MaterialLayout.SetLayout(dot, width: 24f, height: 24f, flexW: 0f, flexH: 0f);
                 MaterialLayout.MakeInteractive(dot, () =>
                 {
                     RequestFocus();
@@ -971,16 +993,16 @@ namespace YARG.UI.Material10Ft.Settings
                 });
             }
 
-            var chip = MaterialLayout.CreatePanel(_controlsHost, "CurrentColorChip", MaterialTokens.BgElevated, radius: 9, raycastTarget: true);
-            MaterialLayout.SetLayout(chip, height: 34f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(chip, spacing: 8f, padding: new RectOffset(8, 12, 0, 0), align: TextAnchor.MiddleCenter);
+            var chip = MaterialLayout.CreateSdfPill(_controlsHost, "CurrentColorChip", MaterialTokens.SurfaceContainerHigh, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(chip, height: 38f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(chip, spacing: 8f, padding: new RectOffset(10, 14, 0, 0), align: TextAnchor.MiddleCenter);
 
-            var box = MaterialLayout.CreatePanel(chip, "ColorBox", Color.white, radius: 6, borderColor: MaterialTokens.HairlineStrong, borderThickness: 1);
-            MaterialLayout.SetLayout(box, width: 22f, height: 20f, flexW: 0f, flexH: 0f);
+            var box = MaterialLayout.CreateSdfPill(chip, "ColorBox", Color.white, borderColor: MaterialTokens.EmptySeatDashedBorder, borderThickness: 1f).rectTransform;
+            MaterialLayout.SetLayout(box, width: 22f, height: 22f, flexW: 0f, flexH: 0f);
             _previewBox = box.GetComponent<Image>();
 
-            _hexTxt = MaterialLayout.CreateText(chip, "#FFFFFF", 13.5f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.MidlineLeft, allowOverflow: true);
-            MaterialLayout.SetLayout(_hexTxt, width: 70f, height: 20f, flexW: 0f, flexH: 0f);
+            _hexTxt = MaterialLayout.CreateText(chip, "#FFFFFF", 13.5f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.MidlineLeft, allowOverflow: true);
+            MaterialLayout.SetLayout(_hexTxt, width: 74f, height: 20f, flexW: 0f, flexH: 0f);
 
             MaterialLayout.MakeInteractive(chip, () =>
             {
@@ -1005,7 +1027,7 @@ namespace YARG.UI.Material10Ft.Settings
             _editableCheck = editableCheck;
 
             string defHex = "#" + ColorUtility.ToHtmlStringRGB(defaultColor);
-            BindBase(key, title, subtitle, description, $"DEFAULT: {defHex} · [YELLOW] RESET", setting, onFocus, onMutated);
+            BindBase(key, title, subtitle, description, $"Default: {defHex} · Yellow Fret Reset", setting, onFocus, onMutated);
             RefreshValueVisual();
         }
 
@@ -1085,7 +1107,6 @@ namespace YARG.UI.Material10Ft.Settings
             }
 
             Color before = _colorSetting.Value;
-            // Pick a palette color guaranteed distinct from current
             int pick = 0;
             for (int i = 0; i < QuickPalette.Length; i++)
             {
@@ -1111,7 +1132,7 @@ namespace YARG.UI.Material10Ft.Settings
     }
 
     // --------------------------------------------------------------------------------------------
-    // 6. SPECIALIZED CHIP ROW WIDGET (String/IPv4 Input, DMX 8-Channel Grid, FileInfo, HitWindow, Toast/Info)
+    // 6. SPECIALIZED CHIP ROW WIDGET
     // --------------------------------------------------------------------------------------------
     public sealed class TextChipRowWidget : SettingsRowWidgetBase
     {
@@ -1126,35 +1147,29 @@ namespace YARG.UI.Material10Ft.Settings
 
         private SubMode _mode;
 
-        // TextOrIp controls
         private readonly RectTransform _textWrap;
         private readonly TMP_InputField _inputField;
 
-        // DMX 8-Channel controls
         private readonly RectTransform _dmxWrap;
-        private readonly Image[] _dmxBgs = new Image[8];
+        private readonly SdfRoundedImage[] _dmxBgs = new SdfRoundedImage[8];
         private readonly TextMeshProUGUI[] _dmxTxts = new TextMeshProUGUI[8];
         private int _dmxSelectedSlot;
         private DMXChannelsSetting? _dmxSetting;
         private int[]? _dmxDefault;
 
-        // FileInfo controls
         private readonly RectTransform _fileWrap;
         private readonly TextMeshProUGUI _fileNameTxt;
         private FileInfoSetting? _fileSetting;
 
-        // HitWindow controls
         private readonly RectTransform _hwWrap;
         private readonly TextMeshProUGUI _hwMinTxt;
         private readonly TextMeshProUGUI _hwMaxTxt;
         private HitWindowSetting? _hwSetting;
 
-        // InfoBadge controls
         private readonly RectTransform _badgeWrap;
-        private readonly Image _badgeBg;
+        private readonly SdfRoundedImage _badgeBg;
         private readonly TextMeshProUGUI _badgeTxt;
 
-        // String/IPv4 backing
         private Func<string>? _strGetter;
         private Action<string>? _strSetter;
         private string _strDefault = string.Empty;
@@ -1166,34 +1181,32 @@ namespace YARG.UI.Material10Ft.Settings
 
         public TextChipRowWidget(Transform parent, int index) : base(parent, $"PoolChipRow_{index}")
         {
-            // 1. Text / IPv4 inline input
-            _textWrap = MaterialLayout.CreatePanel(_controlsHost, "TextWrap", MaterialTokens.BgElevated, radius: 10, borderColor: MaterialTokens.Hairline, borderThickness: 1, raycastTarget: true);
-            MaterialLayout.SetLayout(_textWrap, width: 224f, height: 36f, flexW: 0f, flexH: 0f);
+            _textWrap = MaterialLayout.CreateSdfSurface(_controlsHost, "TextWrap", MaterialTokens.SurfaceContainerHigh, radius: 14f, borderColor: MaterialTokens.OutlineVariant, borderThickness: 1f, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(_textWrap, width: 248f, height: 38f, flexW: 0f, flexH: 0f);
             _inputField = CreateInlineInputField(_textWrap, "Auto (Default)");
             _inputField.onEndEdit.AddListener(HandleTextCommitted);
 
-            // 2. DMX 8-Channel compact stepper strip
             _dmxWrap = MaterialLayout.CreateChild(_controlsHost, "DmxWrap");
             MaterialLayout.SetLayout(_dmxWrap, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(_dmxWrap, spacing: 5f, align: TextAnchor.MiddleRight);
 
-            var dmxMinus = MaterialLayout.CreatePanel(_dmxWrap, "DmxMinus", MaterialTokens.BgElevated, radius: 7, raycastTarget: true);
-            MaterialLayout.SetLayout(dmxMinus, width: 28f, height: 32f, flexW: 0f, flexH: 0f);
+            var dmxMinus = MaterialLayout.CreateSdfPill(_dmxWrap, "DmxMinus", MaterialTokens.SurfaceContainerHigh, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(dmxMinus, width: 30f, height: 32f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(dmxMinus, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
-            var dmTxt = MaterialLayout.CreateText(dmxMinus, "−", 16f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            var dmTxt = MaterialLayout.CreateDisplayText(dmxMinus, "-", 16f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(dmTxt, flexW: 1f, flexH: 1f);
             MaterialLayout.MakeInteractive(dmxMinus, () => { RequestFocus(); StepDmxActiveSlot(-1); });
 
             for (int i = 0; i < 8; i++)
             {
                 int slot = i;
-                var cell = MaterialLayout.CreatePanel(_dmxWrap, $"DmxCell_{i}", MaterialTokens.BgElevated, radius: 7, raycastTarget: true);
-                MaterialLayout.SetLayout(cell, width: 42f, height: 32f, flexW: 0f, flexH: 0f);
+                var cell = MaterialLayout.CreateSdfSurface(_dmxWrap, $"DmxCell_{i}", MaterialTokens.SurfaceContainerHigh, radius: 9f, raycastTarget: true);
+                MaterialLayout.SetLayout(cell, width: 42f, height: 34f, flexW: 0f, flexH: 0f);
                 MaterialLayout.AddHLayout(cell, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
-                _dmxBgs[i] = cell.GetComponent<Image>();
-                _dmxTxts[i] = MaterialLayout.CreateText(cell, "1", 13f, MaterialTokens.TextBright, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+                _dmxBgs[i] = cell;
+                _dmxTxts[i] = MaterialLayout.CreateText(cell.rectTransform, "1", 13.5f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
                 MaterialLayout.SetLayout(_dmxTxts[i], flexW: 1f, flexH: 1f);
-                MaterialLayout.MakeInteractive(cell, () =>
+                MaterialLayout.MakeInteractive(cell.rectTransform, () =>
                 {
                     RequestFocus();
                     if (_dmxSelectedSlot == slot)
@@ -1208,28 +1221,27 @@ namespace YARG.UI.Material10Ft.Settings
                 });
             }
 
-            var dmxPlus = MaterialLayout.CreatePanel(_dmxWrap, "DmxPlus", MaterialTokens.BgElevated, radius: 7, raycastTarget: true);
-            MaterialLayout.SetLayout(dmxPlus, width: 28f, height: 32f, flexW: 0f, flexH: 0f);
+            var dmxPlus = MaterialLayout.CreateSdfPill(_dmxWrap, "DmxPlus", MaterialTokens.SurfaceContainerHigh, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(dmxPlus, width: 30f, height: 32f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(dmxPlus, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
-            var dpTxt = MaterialLayout.CreateText(dmxPlus, "+", 16f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            var dpTxt = MaterialLayout.CreateDisplayText(dmxPlus, "+", 16f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(dpTxt, flexW: 1f, flexH: 1f);
             MaterialLayout.MakeInteractive(dmxPlus, () => { RequestFocus(); StepDmxActiveSlot(+1); });
 
-            // 3. FileInfo Browse / Clear strip
             _fileWrap = MaterialLayout.CreateChild(_controlsHost, "FileWrap");
             MaterialLayout.SetLayout(_fileWrap, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(_fileWrap, spacing: 8f, align: TextAnchor.MiddleRight);
 
-            var filePill = MaterialLayout.CreatePanel(_fileWrap, "FilePill", MaterialTokens.BgElevated, radius: 9);
-            MaterialLayout.SetLayout(filePill, minW: 130f, height: 34f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(filePill, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
-            _fileNameTxt = MaterialLayout.CreateText(filePill, "None", 13.5f, MaterialTokens.TextSecondary, FontWeight.SemiBold, TextAlignmentOptions.Center, allowOverflow: false);
-            MaterialLayout.SetLayout(_fileNameTxt, minW: 100f, height: 20f, flexW: 0f, flexH: 0f);
+            var filePill = MaterialLayout.CreateSdfPill(_fileWrap, "FilePill", MaterialTokens.SurfaceContainerHigh).rectTransform;
+            MaterialLayout.SetLayout(filePill, minW: 140f, height: 36f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(filePill, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+            _fileNameTxt = MaterialLayout.CreateText(filePill, "None", 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold, TextAlignmentOptions.Center, allowOverflow: false);
+            MaterialLayout.SetLayout(_fileNameTxt, minW: 110f, height: 20f, flexW: 0f, flexH: 0f);
 
-            var browseBtn = MaterialLayout.CreatePanel(_fileWrap, "FileBrowse", MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.20f), radius: 9, raycastTarget: true);
-            MaterialLayout.SetLayout(browseBtn, height: 34f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(browseBtn, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleCenter);
-            var brTxt = MaterialLayout.CreateText(browseBtn, "Browse", 13.5f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            var browseBtn = MaterialLayout.CreateSdfPill(_fileWrap, "FileBrowse", MaterialTokens.PrimaryContainer, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(browseBtn, height: 36f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(browseBtn, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleCenter);
+            var brTxt = MaterialLayout.CreateText(browseBtn, "Browse", 13.5f, MaterialTokens.OnPrimaryContainer, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(brTxt, height: 20f, flexW: 0f, flexH: 0f);
             MaterialLayout.MakeInteractive(browseBtn, () =>
             {
@@ -1247,10 +1259,10 @@ namespace YARG.UI.Material10Ft.Settings
                 }
             });
 
-            var clearBtn = MaterialLayout.CreatePanel(_fileWrap, "FileClear", MaterialTokens.WithAlpha(MaterialTokens.Crimson, 0.18f), radius: 9, raycastTarget: true);
-            MaterialLayout.SetLayout(clearBtn, height: 34f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(clearBtn, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleCenter);
-            var clTxt = MaterialLayout.CreateText(clearBtn, "Clear", 13.5f, MaterialTokens.CrimsonSoft, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            var clearBtn = MaterialLayout.CreateSdfPill(_fileWrap, "FileClear", MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.18f), raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(clearBtn, height: 36f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(clearBtn, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+            var clTxt = MaterialLayout.CreateText(clearBtn, "Clear", 13.5f, MaterialTokens.ErrorWarmCrimson, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(clTxt, height: 20f, flexW: 0f, flexH: 0f);
             MaterialLayout.MakeInteractive(clearBtn, () =>
             {
@@ -1262,20 +1274,18 @@ namespace YARG.UI.Material10Ft.Settings
                 }
             });
 
-            // 4. HitWindow ms stepper strip
             _hwWrap = MaterialLayout.CreateChild(_controlsHost, "HitWindowWrap");
             MaterialLayout.SetLayout(_hwWrap, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(_hwWrap, spacing: 6f, align: TextAnchor.MiddleRight);
+            MaterialLayout.AddHLayout(_hwWrap, spacing: 8f, align: TextAnchor.MiddleRight);
 
             _hwMinTxt = CreateMiniStepper(_hwWrap, "Min", () => StepHitWindow(minDeltaMs: -5.0, maxDeltaMs: 0.0), () => StepHitWindow(minDeltaMs: +5.0, maxDeltaMs: 0.0));
             _hwMaxTxt = CreateMiniStepper(_hwWrap, "Max", () => StepHitWindow(minDeltaMs: 0.0, maxDeltaMs: -5.0), () => StepHitWindow(minDeltaMs: 0.0, maxDeltaMs: +5.0));
 
-            // 5. Read-only Info / Toast Badge
-            _badgeWrap = MaterialLayout.CreatePanel(_controlsHost, "InfoBadge", MaterialTokens.BgElevated, radius: 14);
-            MaterialLayout.SetLayout(_badgeWrap, height: 30f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(_badgeWrap, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleCenter);
-            _badgeBg = _badgeWrap.GetComponent<Image>();
-            _badgeTxt = MaterialLayout.CreateText(_badgeWrap, "INFO", 12.5f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            _badgeBg = MaterialLayout.CreateSdfPill(_controlsHost, "InfoBadge", MaterialTokens.SurfaceContainerHigh);
+            _badgeWrap = _badgeBg.rectTransform;
+            MaterialLayout.SetLayout(_badgeWrap, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_badgeWrap, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleCenter);
+            _badgeTxt = MaterialLayout.CreateText(_badgeWrap, "Info", 13f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(_badgeTxt, height: 18f, flexW: 0f, flexH: 0f);
 
             SetSubMode(SubMode.InfoBadge);
@@ -1283,24 +1293,24 @@ namespace YARG.UI.Material10Ft.Settings
 
         private TextMeshProUGUI CreateMiniStepper(Transform parent, string tag, Action onDec, Action onInc)
         {
-            var box = MaterialLayout.CreatePanel(parent, $"Hw_{tag}", MaterialTokens.BgElevated, radius: 9);
-            MaterialLayout.SetLayout(box, height: 34f, flexW: 0f, flexH: 0f);
+            var box = MaterialLayout.CreateSdfPill(parent, $"Hw_{tag}", MaterialTokens.SurfaceContainerHigh).rectTransform;
+            MaterialLayout.SetLayout(box, height: 36f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(box, spacing: 6f, padding: new RectOffset(8, 8, 0, 0), align: TextAnchor.MiddleCenter);
 
-            var dec = MaterialLayout.CreatePanel(box, "Dec", MaterialTokens.BgTonal, radius: 6, raycastTarget: true);
-            MaterialLayout.SetLayout(dec, width: 24f, height: 24f, flexW: 0f, flexH: 0f);
+            var dec = MaterialLayout.CreateSdfPill(box, "Dec", MaterialTokens.SurfaceContainer, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(dec, width: 26f, height: 26f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(dec, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
-            var decT = MaterialLayout.CreateText(dec, "−", 14f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            var decT = MaterialLayout.CreateDisplayText(dec, "-", 15f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(decT, flexW: 1f, flexH: 1f);
             MaterialLayout.MakeInteractive(dec, () => { RequestFocus(); onDec(); });
 
-            var valTxt = MaterialLayout.CreateText(box, "70 ms", 13.5f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-            MaterialLayout.SetLayout(valTxt, width: 82f, height: 20f, flexW: 0f, flexH: 0f);
+            var valTxt = MaterialLayout.CreateText(box, "70 ms", 13.5f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(valTxt, width: 86f, height: 20f, flexW: 0f, flexH: 0f);
 
-            var inc = MaterialLayout.CreatePanel(box, "Inc", MaterialTokens.BgTonal, radius: 6, raycastTarget: true);
-            MaterialLayout.SetLayout(inc, width: 24f, height: 24f, flexW: 0f, flexH: 0f);
+            var inc = MaterialLayout.CreateSdfPill(box, "Inc", MaterialTokens.SurfaceContainer, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(inc, width: 26f, height: 26f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(inc, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
-            var incT = MaterialLayout.CreateText(inc, "+", 14f, MaterialTokens.TextBright, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            var incT = MaterialLayout.CreateDisplayText(inc, "+", 15f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(incT, flexW: 1f, flexH: 1f);
             MaterialLayout.MakeInteractive(inc, () => { RequestFocus(); onInc(); });
 
@@ -1339,7 +1349,7 @@ namespace YARG.UI.Material10Ft.Settings
             _editableCheck = editableCheck;
 
             string defLabel = string.IsNullOrEmpty(defaultVal) ? "Auto" : defaultVal;
-            BindBase(key, title, subtitle, description, $"DEFAULT: {defLabel} · [YELLOW] RESET", setting, onFocus, onMutated);
+            BindBase(key, title, subtitle, description, $"Default: {defLabel} · Yellow Fret Reset", setting, onFocus, onMutated);
             RefreshValueVisual();
         }
 
@@ -1359,7 +1369,7 @@ namespace YARG.UI.Material10Ft.Settings
             _dmxSelectedSlot = Mathf.Clamp(_dmxSelectedSlot, 0, 7);
             _editableCheck = null;
 
-            BindBase(key, title, subtitle, description, "CLICK ANY SLOT (1–8) OR USE −/+ · [YELLOW] RESET", setting, onFocus, onMutated, height: 70f);
+            BindBase(key, title, subtitle, description, "Click any slot (1 to 8) or use -/+ · Yellow Fret Reset", setting, onFocus, onMutated, height: 76f);
             RefreshValueVisual();
         }
 
@@ -1377,7 +1387,7 @@ namespace YARG.UI.Material10Ft.Settings
             _fileSetting = setting;
             _editableCheck = editableCheck;
 
-            BindBase(key, title, subtitle, description, "BROWSE LOCAL FILE OR CLEAR · [YELLOW] RESET", setting, onFocus, onMutated);
+            BindBase(key, title, subtitle, description, "Browse local file or clear · Yellow Fret Reset", setting, onFocus, onMutated);
             RefreshValueVisual();
         }
 
@@ -1395,7 +1405,7 @@ namespace YARG.UI.Material10Ft.Settings
             _hwSetting = setting;
             _editableCheck = editableCheck;
 
-            BindBase(key, title, subtitle, description, "ADJUST HIT WINDOW MILLISECONDS · LIVE PREVIEW", setting, onFocus, onMutated);
+            BindBase(key, title, subtitle, description, "Adjust hit window milliseconds · Live preview", setting, onFocus, onMutated);
             RefreshValueVisual();
         }
 
@@ -1608,8 +1618,8 @@ namespace YARG.UI.Material10Ft.Settings
                         int v = arr != null && i < arr.Length ? arr[i] : 0;
                         _dmxTxts[i].text = v.ToString();
                         bool sel = i == _dmxSelectedSlot;
-                        _dmxBgs[i].color = sel ? MaterialTokens.Cyan : MaterialTokens.BgElevated;
-                        _dmxTxts[i].color = sel ? MaterialTokens.CyanDarkText : MaterialTokens.TextBright;
+                        _dmxBgs[i].color = sel ? MaterialTokens.Primary : MaterialTokens.SurfaceContainerHigh;
+                        _dmxTxts[i].color = sel ? MaterialTokens.OnPrimary : MaterialTokens.OnSurface;
                     }
                     break;
                 }
@@ -1637,24 +1647,24 @@ namespace YARG.UI.Material10Ft.Settings
             ApplyVisualState();
         }
 
-        public static TMP_InputField CreateInlineInputField(RectTransform host, string placeholderText, float fontSize = 14f)
+        public static TMP_InputField CreateInlineInputField(RectTransform host, string placeholderText, float fontSize = 15f)
         {
             var textArea = MaterialLayout.CreateChild(host, "TextArea");
             MaterialLayout.Stretch(textArea, 12f, 4f, 12f, 4f);
             textArea.gameObject.AddComponent<RectMask2D>();
 
-            var ph = MaterialLayout.CreateText(textArea, placeholderText, fontSize, MaterialTokens.TextMuted, FontWeight.Regular, TextAlignmentOptions.MidlineLeft, allowOverflow: false);
+            var ph = MaterialLayout.CreateText(textArea, placeholderText, fontSize, MaterialTokens.OnSurfaceMuted, FontWeight.Medium, TextAlignmentOptions.MidlineLeft, allowOverflow: false);
             MaterialLayout.Stretch(ph.rectTransform);
 
-            var txt = MaterialLayout.CreateText(textArea, string.Empty, fontSize, MaterialTokens.TextBright, FontWeight.SemiBold, TextAlignmentOptions.MidlineLeft, allowOverflow: false);
+            var txt = MaterialLayout.CreateText(textArea, string.Empty, fontSize, MaterialTokens.OnSurface, FontWeight.SemiBold, TextAlignmentOptions.MidlineLeft, allowOverflow: false);
             MaterialLayout.Stretch(txt.rectTransform);
 
             var input = host.gameObject.AddComponent<TMP_InputField>();
             input.textViewport = textArea;
             input.textComponent = txt;
             input.placeholder = ph;
-            input.caretColor = MaterialTokens.Cyan;
-            input.selectionColor = MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.30f);
+            input.caretColor = MaterialTokens.Primary;
+            input.selectionColor = MaterialTokens.WithAlpha(MaterialTokens.Primary, 0.30f);
             input.fontAsset = MaterialTokens.GetUiFont();
             input.pointSize = fontSize;
             input.lineType = TMP_InputField.LineType.SingleLine;
@@ -1663,7 +1673,7 @@ namespace YARG.UI.Material10Ft.Settings
     }
 
     // --------------------------------------------------------------------------------------------
-    // COMPACT POPOVER PICKER FOR LONG DROPDOWNS (Resolutions, Output Devices, Real Guitar Inputs)
+    // COMPACT POPOVER PICKER FOR LONG DROPDOWNS
     // --------------------------------------------------------------------------------------------
     public sealed class SettingsDropdownPopover
     {
@@ -1672,7 +1682,7 @@ namespace YARG.UI.Material10Ft.Settings
         private readonly TextMeshProUGUI _headerTxt;
         private readonly ScrollRect _scroll;
         private readonly List<RectTransform> _optionPool = new();
-        private readonly List<Image> _optionBgs = new();
+        private readonly List<SdfRoundedImage> _optionBgs = new();
         private readonly List<TextMeshProUGUI> _optionTxts = new();
 
         private Action<int>? _onSelected;
@@ -1681,32 +1691,42 @@ namespace YARG.UI.Material10Ft.Settings
 
         public SettingsDropdownPopover(Transform canvasRoot)
         {
-            _backdrop = MaterialLayout.CreatePanel(canvasRoot, "DropdownPopoverBackdrop", new Color(0.02f, 0.04f, 0.08f, 0.72f), radius: 0, raycastTarget: true);
+            _backdrop = MaterialLayout.CreatePanel(canvasRoot, "DropdownPopoverBackdrop", MaterialTokens.Hex("#0F0E10", 0.78f), radius: 0, raycastTarget: true);
             MaterialLayout.Stretch(_backdrop);
             MaterialLayout.MakeInteractive(_backdrop, Close);
 
-            _card = MaterialLayout.CreatePanel(_backdrop, "DropdownPopoverCard", MaterialTokens.BgTonal, radius: 16, borderColor: MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.45f), borderThickness: 2, raycastTarget: true);
+            _card = MaterialLayout.CreateSdfSurface(
+                _backdrop,
+                "DropdownPopoverCard",
+                MaterialTokens.GlassModalLow,
+                radius: 30f,
+                borderColor: MaterialTokens.OutlineVariant,
+                borderThickness: 1.5f,
+                shadowSoftness: 36f,
+                shadowOffsetY: -16f,
+                shadowAlpha: 0.62f,
+                raycastTarget: true).rectTransform;
             _card.anchorMin = new Vector2(0.5f, 0.5f);
             _card.anchorMax = new Vector2(0.5f, 0.5f);
             _card.pivot = new Vector2(0.5f, 0.5f);
-            _card.sizeDelta = new Vector2(560f, 440f);
-            MaterialLayout.AddVLayout(_card, spacing: 10f, padding: new RectOffset(20, 20, 16, 16), expandWidth: true, expandHeight: false);
+            _card.sizeDelta = new Vector2(620f, 500f);
+            MaterialLayout.AddVLayout(_card, spacing: 12f, padding: new RectOffset(26, 26, 22, 22), expandWidth: true, expandHeight: false);
 
             var headRow = MaterialLayout.CreateChild(_card, "HeadRow");
-            MaterialLayout.SetLayout(headRow, height: 34f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(headRow, height: 38f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(headRow, spacing: 10f, align: TextAnchor.MiddleLeft);
 
-            _headerTxt = MaterialLayout.CreateText(headRow, "SELECT OPTION", 22f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_headerTxt, height: 30f, flexW: 1f, flexH: 0f);
+            _headerTxt = MaterialLayout.CreateDisplayText(headRow, "Select Option", 24f, MaterialTokens.OnSurface, FontWeight.Heavy, allowOverflow: true);
+            MaterialLayout.SetLayout(_headerTxt, height: 32f, flexW: 1f, flexH: 0f);
 
-            var closeBtn = MaterialLayout.CreatePanel(headRow, "CloseBtn", MaterialTokens.BgElevated, radius: 8, raycastTarget: true);
-            MaterialLayout.SetLayout(closeBtn, width: 78f, height: 30f, flexW: 0f, flexH: 0f);
+            var closeBtn = MaterialLayout.CreateSdfPill(headRow, "CloseBtn", MaterialTokens.SurfaceContainerHigh, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(closeBtn, width: 88f, height: 34f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(closeBtn, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: true);
-            var closeTxt = MaterialLayout.CreateText(closeBtn, "CLOSE", 13f, MaterialTokens.TextLight, FontWeight.Bold, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            var closeTxt = MaterialLayout.CreateText(closeBtn, "Close", 14f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(closeTxt, flexW: 1f, flexH: 1f);
             MaterialLayout.MakeInteractive(closeBtn, Close);
 
-            _scroll = MaterialLayout.CreateVerticalScrollView(_card, "OptionsScroll", spacing: 6f, padding: new RectOffset(2, 6, 2, 4));
+            _scroll = MaterialLayout.CreateVerticalScrollView(_card, "OptionsScroll", spacing: 8f, padding: new RectOffset(2, 6, 2, 4));
             _backdrop.gameObject.SetActive(false);
         }
 
@@ -1718,14 +1738,14 @@ namespace YARG.UI.Material10Ft.Settings
             while (_optionPool.Count < labels.Count)
             {
                 int slotIdx = _optionPool.Count;
-                var row = MaterialLayout.CreatePanel(_scroll.content, $"Opt_{slotIdx}", MaterialTokens.BgWell, radius: 10, raycastTarget: true);
-                MaterialLayout.SetLayout(row, height: 42f, flexW: 1f, flexH: 0f);
-                MaterialLayout.AddHLayout(row, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleLeft);
-                var txt = MaterialLayout.CreateText(row, string.Empty, 15f, MaterialTokens.TextPrimary, FontWeight.SemiBold, allowOverflow: false);
-                MaterialLayout.SetLayout(txt, height: 22f, flexW: 1f, flexH: 0f);
+                var rowSdf = MaterialLayout.CreateSdfSurface(_scroll.content, $"Opt_{slotIdx}", MaterialTokens.SurfaceContainer, radius: 18f, raycastTarget: true);
+                MaterialLayout.SetLayout(rowSdf, height: 48f, flexW: 1f, flexH: 0f);
+                MaterialLayout.AddHLayout(rowSdf, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleLeft);
+                var txt = MaterialLayout.CreateText(rowSdf.rectTransform, string.Empty, 16f, MaterialTokens.OnSurface, FontWeight.SemiBold, allowOverflow: false);
+                MaterialLayout.SetLayout(txt, height: 24f, flexW: 1f, flexH: 0f);
 
-                _optionPool.Add(row);
-                _optionBgs.Add(row.GetComponent<Image>());
+                _optionPool.Add(rowSdf.rectTransform);
+                _optionBgs.Add(rowSdf);
                 _optionTxts.Add(txt);
             }
 
@@ -1735,9 +1755,9 @@ namespace YARG.UI.Material10Ft.Settings
                 {
                     bool active = i == activeIndex;
                     _optionPool[i].gameObject.SetActive(true);
-                    _optionBgs[i].color = active ? MaterialTokens.Cyan : MaterialTokens.BgWell;
+                    _optionBgs[i].color = active ? MaterialTokens.FocusSurface : MaterialTokens.SurfaceContainer;
                     _optionTxts[i].text = labels[i];
-                    _optionTxts[i].color = active ? MaterialTokens.CyanDarkText : MaterialTokens.TextPrimary;
+                    _optionTxts[i].color = active ? MaterialTokens.OnFocusSurface : MaterialTokens.OnSurface;
                     _optionTxts[i].fontWeight = active ? FontWeight.Heavy : FontWeight.SemiBold;
                     int captured = i;
                     MaterialLayout.MakeInteractive(_optionPool[i], () =>
@@ -1766,7 +1786,7 @@ namespace YARG.UI.Material10Ft.Settings
     }
 
     // --------------------------------------------------------------------------------------------
-    // ZERO-ALLOCATION ROW WIDGET POOL (Pre-warmed on first build; O(1) reuse on tab switch!)
+    // ZERO-ALLOCATION ROW WIDGET POOL
     // --------------------------------------------------------------------------------------------
     public sealed class SettingsRowPool
     {
@@ -1794,8 +1814,6 @@ namespace YARG.UI.Material10Ft.Settings
 
         public void Prewarm()
         {
-            // Keep cold open SPA-fast (<150ms): pre-warm typical first-screen window counts;
-            // additional rows are lazily pooled and cached across switches.
             EnsureCount(_toggles, 5, i => new ToggleRowWidget(_contentParent, i));
             EnsureCount(_sliders, 5, i => new SliderStepperRowWidget(_contentParent, i));
             EnsureCount(_dropdowns, 3, i => new DropdownRowWidget(_contentParent, i));

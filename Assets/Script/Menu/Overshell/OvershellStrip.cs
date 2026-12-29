@@ -43,8 +43,19 @@ namespace YARG.Menu.Overshell
         private readonly List<StripKey> _pendingSongKeys = new();
         private OpenSongActions? _openSong;
         private IDisposable _songStartBlocker;
+        private StageDock10FtOverlay _stageDockOverlay;
+        private bool _menuStripArmed;
 
-        public bool IsEverywhere => _band != null && _band.IsEverywhere;
+        public bool IsEverywhere => (_band != null && _band.IsEverywhere) || _menuStripArmed;
+        public bool IsStageDockOpen => _stageDockOverlay != null && _stageDockOverlay.gameObject.activeSelf;
+        public StageDock10FtOverlay StageDockOverlay
+        {
+            get
+            {
+                EnsureStageDockOverlay();
+                return _stageDockOverlay;
+            }
+        }
 
         /// <summary>Whether the strip (and its footer) currently takes space at the bottom of the screen.</summary>
         public bool IsStripVisible => _footerBackground.gameObject.activeSelf;
@@ -151,13 +162,50 @@ namespace YARG.Menu.Overshell
         public void OpenMenuStrip()
         {
             CloseStrip();
+            _menuStripArmed = true;
+            EnsureStageDockOverlay();
+            _stageDockOverlay.gameObject.SetActive(false);
             _input.InstallMenuInterceptor(HandleMenuKey);
-            _strip.Show(ringTemplate: null);
-            SetHelpBarOffset(stripVisible: true);
-            _band.Open(songs: SongChoice.NONE, ringTemplateAvailable: false);
-            _strip.RehearseCardBuild();
-            Subscribe();
-            SetActivityFeedback(true);
+            _strip.SetVisible(false);
+            SetHelpBarOffset(stripVisible: false);
+            SetActivityFeedback(false);
+        }
+
+        public void OpenStageDock()
+        {
+            EnsureStageDockOverlay();
+            _stageDockOverlay.gameObject.SetActive(true);
+            _strip.SetVisible(false);
+            SetHelpBarOffset(stripVisible: false);
+            SetActivityFeedback(false);
+        }
+
+        public void CloseStageDock()
+        {
+            if (_stageDockOverlay != null && _stageDockOverlay.gameObject.activeSelf)
+            {
+                _stageDockOverlay.gameObject.SetActive(false);
+            }
+        }
+
+        private void EnsureStageDockOverlay()
+        {
+            if (_stageDockOverlay != null)
+            {
+                return;
+            }
+
+            var go = new GameObject("StageDock10FtOverlay", typeof(RectTransform));
+            go.layer = 5;
+            go.transform.SetParent(transform, false);
+            var rt = (RectTransform) go.transform;
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            go.SetActive(false);
+            _stageDockOverlay = go.AddComponent<StageDock10FtOverlay>();
+            _stageDockOverlay.RequestClose = CloseStageDock;
         }
 
         public void Hide()
@@ -188,9 +236,13 @@ namespace YARG.Menu.Overshell
 
         public void CloseStrip()
         {
+            _menuStripArmed = false;
+            CloseStageDock();
+
             _pendingSongKeys.Clear();
             if (!_band.IsOpen)
             {
+                _input.Remove();
                 return;
             }
 
@@ -358,30 +410,25 @@ namespace YARG.Menu.Overshell
 
         private bool HandleMenuKey(StripKey key)
         {
-            if (_band.IsHidden || _game.DialogShowing)
+            if (!_menuStripArmed || _game.DialogShowing)
             {
                 return false;
             }
 
-            var card = ResolveMenuCard(key.Player);
-            if (card == null)
-            {
-                return BlocksMenuExit(key.Kind);
-            }
-
             if (key.Kind == KeyAction.Start)
             {
-                _strip.Press(card, key: key);
+                if (IsStageDockOpen)
+                {
+                    CloseStageDock();
+                }
+                else
+                {
+                    OpenStageDock();
+                }
                 return true;
             }
 
-            if (card.IsExpanded)
-            {
-                _strip.Press(card, key: key);
-                return true;
-            }
-
-            return BlocksMenuExit(key.Kind);
+            return false;
         }
 
         private Card ResolveMenuCard(YargPlayer player)

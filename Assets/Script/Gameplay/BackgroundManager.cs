@@ -23,6 +23,7 @@ using YARG.Core.Logging;
 using YARG.Helpers;
 using YARG.Player;
 using YARG.Song;
+using YARG.Tour;
 using UnityEngine.SceneManagement;
 using Random = UnityEngine.Random;
 
@@ -228,6 +229,35 @@ namespace YARG.Gameplay
 
                 _backgroundDimmer.color = _backgroundDimmer.color.WithAlpha(
                     1 - SettingsManager.Settings.SongBackgroundOpacity.Value);
+
+                // 0. Band Tour per-gig 3D venue stage (exact match to editorial Tour Hub venue card)
+                if (!(SettingsManager.Settings.DisableGlobalBackgrounds.Value &&
+                      SettingsManager.Settings.DisableDefaultBackground.Value))
+                {
+                    string tourVenuePath = TourSessionManager.ResolveActiveTourVenueBundlePath();
+                    if (!string.IsNullOrEmpty(tourVenuePath) && File.Exists(tourVenuePath))
+                    {
+                        try
+                        {
+                            using var tourBackground = new BackgroundResult(
+                                BackgroundType.Yarground, File.OpenRead(tourVenuePath));
+                            if (await TryLoadLocalBackgroundAsync(tourBackground, VenueSource.Global))
+                            {
+                                _mostRecentGlobal = null;
+                                return;
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            YargLogger.LogWarning($"Failed to load Band Tour 3D venue '{tourVenuePath}': {ex.Message}");
+                        }
+
+                        if (IsGameplaySceneGone)
+                        {
+                            return;
+                        }
+                    }
+                }
 
                 // 1. Curated career venue, unless the user disabled it
                 if (await TryLoadHintedVenueAsync(GlobalVariables.State.CurrentCareer?.VenueHint, vocalGender))

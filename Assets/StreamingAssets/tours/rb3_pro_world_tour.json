@@ -1,7 +1,7 @@
 {
   "Version": 3,
   "Id": "rb3_tour",
-  "Name": "Rock Band 3 — Road Challenges",
+  "Name": "Rock Band 3 · Road Challenges",
   "Subtitle": "7-Gig Pro Band Road Trip from Midwest Roadhouse to Wembley",
   "Description": "Classic 80s new wave, vinyl lounge grooves, and stadium epics from the Rock Band 3 setlist.",
   "Category": "Featured",
@@ -22,7 +22,7 @@
     {
       "Id": "rb3_gig1_road_opener",
       "CampaignId": "rb3_tour",
-      "CampaignName": "Rock Band 3 — Road Challenges",
+      "CampaignName": "Rock Band 3 · Road Challenges",
       "BandFormat": "Full Band",
       "VenueId": "rb3_midwest_roadhouse",
       "VenueName": "Midwest Roadhouse",
@@ -60,7 +60,7 @@
     {
       "Id": "rb3_gig2_classic_vibes",
       "CampaignId": "rb3_tour",
-      "CampaignName": "Rock Band 3 — Road Challenges",
+      "CampaignName": "Rock Band 3 · Road Challenges",
       "BandFormat": "Full Band",
       "VenueId": "rb3_portland_lounge",
       "VenueName": "Portland Vinyl Lounge",
@@ -102,7 +102,7 @@
     {
       "Id": "rb3_gig3_80s_rewind",
       "CampaignId": "rb3_tour",
-      "CampaignName": "Rock Band 3 — Road Challenges",
+      "CampaignName": "Rock Band 3 · Road Challenges",
       "BandFormat": "Full Band",
       "VenueId": "rb3_miami_neon",
       "VenueName": "Miami Neon Club",
@@ -147,7 +147,7 @@
     {
       "Id": "rb3_gig4_rock_showcase",
       "CampaignId": "rb3_tour",
-      "CampaignName": "Rock Band 3 — Road Challenges",
+      "CampaignName": "Rock Band 3 · Road Challenges",
       "BandFormat": "Full Band",
       "VenueId": "rb3_nashville_theater",
       "VenueName": "Nashville Theater",
@@ -196,7 +196,7 @@
     {
       "Id": "rb3_gig5_heavy_rotation",
       "CampaignId": "rb3_tour",
-      "CampaignName": "Rock Band 3 — Road Challenges",
+      "CampaignName": "Rock Band 3 · Road Challenges",
       "BandFormat": "Full Band",
       "VenueId": "rb3_detroit_arena",
       "VenueName": "Detroit Arena",
@@ -244,7 +244,7 @@
     {
       "Id": "rb3_gig6_virtuoso_arena",
       "CampaignId": "rb3_tour",
-      "CampaignName": "Rock Band 3 — Road Challenges",
+      "CampaignName": "Rock Band 3 · Road Challenges",
       "BandFormat": "Full Band",
       "VenueId": "rb3_sydney_stage",
       "VenueName": "Sydney Harbor Stage",
@@ -293,7 +293,7 @@
     {
       "Id": "rb3_gig7_grand_finale",
       "CampaignId": "rb3_tour",
-      "CampaignName": "Rock Band 3 — Road Challenges",
+      "CampaignName": "Rock Band 3 · Road Challenges",
       "BandFormat": "Full Band",
       "VenueId": "rb3_wembley_stage",
       "VenueName": "Wembley Mega-Stage",

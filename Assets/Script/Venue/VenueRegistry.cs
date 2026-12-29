@@ -167,6 +167,12 @@ namespace YARG.Venue
                 CollectLocalVenues(launcherPath, VenueEntrySource.LauncherFile, venues);
             }
 
+            var bundledPath = VenueLoader.BundledVenuesFolder;
+            if (!string.IsNullOrEmpty(bundledPath) && Directory.Exists(bundledPath))
+            {
+                CollectLocalVenues(bundledPath, VenueEntrySource.BundledFile, venues);
+            }
+
             return venues;
         }
 
@@ -176,6 +182,7 @@ namespace YARG.Venue
             {
                 VenueEntrySource.LocalFile    => VenueLoader.VenueFolder,
                 VenueEntrySource.LauncherFile => PathHelper.VenuePath,
+                VenueEntrySource.BundledFile  => VenueLoader.BundledVenuesFolder,
                 _                             => null,
             };
 
@@ -454,21 +461,30 @@ namespace YARG.Venue
 
         private static void CollectLocalVenues(string root, VenueEntrySource source, List<VenueDescriptor> venues)
         {
-            foreach (var filePath in ContentDiscovery.EnumerateLocalFiles(root, "*.yarground"))
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pattern in new[] { "*.yarground", "*.yargvenue" })
             {
-                var metadata = LocalVenueMetadataReader.ReadMetadata(filePath);
-                venues.Add(new VenueDescriptor
+                foreach (var filePath in ContentDiscovery.EnumerateLocalFiles(root, pattern))
                 {
-                    Info = GetLocalVenueInfo(source, root, filePath),
-                    DisplayName = metadata.DisplayName,
-                    Author = metadata.Author,
-                    Description = metadata.Description,
-                    FilePath = filePath,
-                    PreviewImagePath = metadata.PreviewImagePath,
-                    HasEmbeddedPreview = metadata.HasEmbeddedPreview,
-                    ExcludeFromRandomByDefault = false,
-                    HasMetadata = metadata.HasMetadata,
-                });
+                    if (!seen.Add(Path.GetFullPath(filePath)))
+                    {
+                        continue;
+                    }
+
+                    var metadata = LocalVenueMetadataReader.ReadMetadata(filePath);
+                    venues.Add(new VenueDescriptor
+                    {
+                        Info = GetLocalVenueInfo(source, root, filePath),
+                        DisplayName = metadata.DisplayName,
+                        Author = metadata.Author,
+                        Description = metadata.Description,
+                        FilePath = filePath,
+                        PreviewImagePath = metadata.PreviewImagePath,
+                        HasEmbeddedPreview = metadata.HasEmbeddedPreview,
+                        ExcludeFromRandomByDefault = false,
+                        HasMetadata = metadata.HasMetadata,
+                    });
+                }
             }
         }
 

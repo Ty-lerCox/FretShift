@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0.0",
+  "venue_count": 6,
+  "venues": [
+    {
+      "tier": 1,
+      "venue_id": "fretshift_venue_01_coffeehouse",
+      "display_name": "The Brick & Edison Coffeehouse",
+      "bundle_file": "fretshift_venue_01_coffeehouse.yarground",
+      "sha256": "b34e4213ee477a22f0ff9295e703762056eb3dd984e775289629c81ac71d948f",
+      "size_bytes": 9270555,
+      "preview_2d_key": "UI_V3/Venues/venue_01_coffeehouse"
+    },
+    {
+      "tier": 2,
+      "venue_id": "fretshift_venue_02_indie_club",
+      "display_name": "The Underground Brick Club",
+      "bundle_file": "fretshift_venue_02_indie_club.yarground",
+      "sha256": "9bebfece018ad6d381c56fae78f89f88f054aeba4323f867bed0d57b4297029c",
+      "size_bytes": 8494731,
+      "preview_2d_key": "UI_V3/Venues/venue_02_indie_club"
+    },
+    {
+      "tier": 3,
+      "venue_id": "fretshift_venue_03_theater",
+      "display_name": "The Grand Velvet Proscenium",
+      "bundle_file": "fretshift_venue_03_theater.yarground",
+      "sha256": "7858d7838165c80e7c0b2fc2cf2a6673fdec5b59454d9c9ae6e0c7e9be37534b",
+      "size_bytes": 14583815,
+      "preview_2d_key": "UI_V3/Venues/venue_03_theater"
+    },
+    {
+      "tier": 4,
+      "venue_id": "fretshift_venue_04_arena",
+      "display_name": "The Obsidian Truss Arena",
+      "bundle_file": "fretshift_venue_04_arena.yarground",
+      "sha256": "06339c305af8b005589fa12604d99a2bbbe812ef6774defb504a355ed2a25ffe",
+      "size_bytes": 7292971,
+      "preview_2d_key": "UI_V3/Venues/venue_04_arena"
+    },
+    {
+      "tier": 5,
+      "venue_id": "fretshift_venue_05_festival",
+      "display_name": "Sunset Mainstage Open-Air",
+      "bundle_file": "fretshift_venue_05_festival.yarground",
+      "sha256": "4efe8ae49e7806fefa0a9551b73a55a671a5b89c286aa739d6ad38638b68847a",
+      "size_bytes": 9331563,
+      "preview_2d_key": "UI_V3/Venues/venue_05_festival"
+    },
+    {
+      "tier": 6,
+      "venue_id": "fretshift_venue_06_stadium",
+      "display_name": "World Legends Night Stadium",
+      "bundle_file": "fretshift_venue_06_stadium.yarground",
+      "sha256": "0896fa6f1fffef5f4301b147a5b2b1ab82c4150cf656c2321e3c4dc0f5292c2f",
+      "size_bytes": 7451531,
+      "preview_2d_key": "UI_V3/Venues/venue_06_stadium"
+    }
+  ]
+}

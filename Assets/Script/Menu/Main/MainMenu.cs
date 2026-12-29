@@ -7,7 +7,8 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using YARG.Accounts;
-using YARG.Core.Input;
+using YARG.Core;
+using YARG.Core.Game;
 using YARG.Helpers.Extensions;
 using YARG.Menu.MusicLibrary;
 using YARG.Menu.Persistent;
@@ -21,10 +22,11 @@ using YARG.UI.Material10Ft;
 namespace YARG.Menu.Main
 {
     /// <summary>
-    /// 10-Foot Guitar Material Screen 07 ("Main Menu, Now Playing &amp; 4-Seat Band Overshell"):
-    /// Composed on Material10Ft with the locked FretShift V2-D wordmark, calm 1D Solid-Cyan
-    /// primary navigation rail, Active Band Hero Spotlight, live 4-Seat Couch Lineup footer strip
-    /// (joining/dropping out/switching instruments via native Overshell), and locked 5-fret footer dock.
+    /// FretShift AAA UI v3 Screen V3-01 ("Main Menu Hub - Material Design 3 Expressive"):
+    /// Full-bleed 2560x1440 dithered concert stage backdrop with warm obsidian scrims, Studio Gold squircle brand mark,
+    /// sculptural Outfit + Plus Jakarta Sans 1D navigation rail with Warm Alabaster (#F6F3EC) 10-foot inverted focus pills,
+    /// secondary quick-access pill bar, single calm Active Career Hero Resume Card, live 4-Seat Local/Online Band Dock,
+    /// and canonical 5-Fret Guitar button legend.
     /// </summary>
     public class MainMenu : MaterialScreenBase
     {
@@ -34,38 +36,48 @@ namespace YARG.Menu.Main
         private TextMeshProUGUI? _versionText;
 
         private MaterialScreenShell _shell = null!;
-        private TextMeshProUGUI _topMetaTxt = null!;
-        private RectTransform _onlinePill = null!;
-        private Image _onlinePillBg = null!;
-        private Image _onlinePillDot = null!;
-        private TextMeshProUGUI _onlinePillTxt = null!;
+
+        // Top Bar Status & Account Pills
+        private RectTransform _statusChipPill = null!;
+        private Image _statusDotImg = null!;
+        private TextMeshProUGUI _statusChipTxt = null!;
+
         private RectTransform _nowPlayingPill = null!;
         private TextMeshProUGUI _nowPlayingTxt = null!;
-        private StrumSpineList _navSpine = null!;
 
-        // Right Band Hero Card
-        private TextMeshProUGUI _bandEraTxt = null!;
-        private TextMeshProUGUI _bandNameTxt = null!;
-        private TextMeshProUGUI _bandFansSummaryTxt = null!;
-        private ProgressBar _bandFansBar = null!;
-        private RectTransform _upNextBox = null!;
-        private TextMeshProUGUI _upNextKicker = null!;
-        private TextMeshProUGUI _upNextTitle = null!;
-        private TextMeshProUGUI _upNextSub = null!;
+        private RectTransform _accountPill = null!;
+        private TextMeshProUGUI _accountAvatarTxt = null!;
+        private TextMeshProUGUI _accountNameTxt = null!;
+        private TextMeshProUGUI _accountMetaTxt = null!;
+
+        // Left Nav Spine + Secondary Quick Pills
+        private StrumSpineList _navSpine = null!;
+        private readonly List<(string Id, SdfRoundedImage Pill, Image? Icon, TextMeshProUGUI Label, Action Action)> _secondaryPills = new();
+        private bool _inSecondaryRow;
+        private int _secondaryFocusIdx;
+
+        // Right Active Career Hero Resume Card
+        private TextMeshProUGUI _bandEyebrowTxt = null!;
+        private TextMeshProUGUI _heroTitleTxt = null!;
+        private TextMeshProUGUI _heroSubTxt = null!;
+        private ProgressBar _eraProgressBar = null!;
+        private TextMeshProUGUI _resumeDetailTxt = null!;
+        private FretActionButton _resumeTourBtn = null!;
         private string? _nextGigId;
         private string? _nextGigCampaignId;
 
-        // Bottom 4-Seat Couch Lineup Strip
+        // Bottom 4-Seat Band Lineup Strip
         private RectTransform _seatsRowHost = null!;
         private string _lastNowPlayingHash = string.Empty;
         private int _lastPlayerCount = -1;
 
-        // Sit cleanly above HelpBar/MusicPlayer (<=108) normally; yield to 101 whenever OvershellStrip is open
         protected override int SortingOrder => 115;
-        private Canvas? _ownCanvas;
         protected override bool AllowsMusicPlayer => true;
         protected override bool SuppressHelpBar => true;
         protected override MenuManager.Menu? AutoConfigureMenuType => MenuManager.Menu.MainMenu;
+        protected override bool UseV3Native1080pCanvas => true;
+
+        private Canvas? _ownCanvas;
 
         private void Start()
         {
@@ -107,7 +119,11 @@ namespace YARG.Menu.Main
 
         protected override void OnScreenOpened()
         {
+            V3AssetCache.PrewarmCoreAssets();
+            _inSecondaryRow = false;
             _navSpine?.SetFocusedIndex(0, notify: false, scrollToFocused: false);
+            UpdateSecondaryPillFocusVisuals();
+
             PlayerContainer.PlayerAdded += OnLineupChanged;
             PlayerContainer.PlayerRemoved += OnLineupChanged;
             SongContainer.LibraryRefreshed += HandleLibraryRefreshed;
@@ -133,11 +149,7 @@ namespace YARG.Menu.Main
 
         private void HandleLibraryRefreshed() => MarkDirty();
         private void HandleOnlineStateChanged() => MarkDirty();
-
-        private void OnLineupChanged(YargPlayer _)
-        {
-            MarkDirty();
-        }
+        private void OnLineupChanged(YargPlayer _) => MarkDirty();
 
         protected override void Update()
         {
@@ -176,358 +188,443 @@ namespace YARG.Menu.Main
         {
             _shell = new MaterialScreenShell(new MaterialScreenShellOptions
             {
-                TopBarHeight = 52f,
+                TopBarHeight = 104f,
                 ShowSubBar = false,
-                FooterHeight = 52f,
-                HorizontalPadding = 44f,
+                FooterHeight = 56f,
+                HorizontalPadding = 72f,
                 CyanGlowAlpha = 0.14f,
-                GoldGlowAlpha = 0.05f,
+                GoldGlowAlpha = 0.04f,
+                BackdropTexture = V3AssetCache.GetMainMenuStageBackdrop(),
+                BackdropAlpha = 0.94f,
+                ShowLeftStageScrim = true,
+                ShowBottomFadeScrim = true,
+                TransparentFooter = true,
             });
             _shell.Mount(host);
 
-            // 1. Quiet Top Metadata + Now Playing Pill
-            MountTopMetadataBar(_shell.TopBarSlot);
+            // 1. Top Brand & Status Bar
+            MountTopBar(_shell.TopBarSlot);
 
-            // 2. Body = [Split Main Area] + [Bottom 4-Seat Couch Lineup Strip]
-            MaterialLayout.AddVLayout(_shell.BodySlot, spacing: 10f, padding: new RectOffset(44, 44, 4, 14), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            // 2. Body = [Main Split Area] + [Bottom 4-Seat Band Dock]
+            MaterialLayout.AddVLayout(
+                _shell.BodySlot,
+                spacing: 20f,
+                padding: new RectOffset(72, 72, 8, 10),
+                align: TextAnchor.UpperLeft,
+                expandWidth: true,
+                expandHeight: false);
 
-            var mainRow = MaterialLayout.CreateChild(_shell.BodySlot, "MainSplitRow");
-            MaterialLayout.SetLayout(mainRow, flexW: 1f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddHLayout(mainRow, spacing: 44f, align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: true);
+            var mainGrid = MaterialLayout.CreateChild(_shell.BodySlot, "MainGrid");
+            MaterialLayout.SetLayout(mainGrid, flexW: 1f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddHLayout(mainGrid, spacing: 56f, align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: true);
 
-            // Left Column: Official FretShift V2-D Lockup + 6-Item 1D Solid-Cyan Spine
-            var leftCol = MaterialLayout.CreateChild(mainRow, "LeftNavColumn");
-            MaterialLayout.SetLayout(leftCol, width: 470f, flexW: 0f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddVLayout(leftCol, spacing: 14f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
-
-            MountBrandLockup(leftCol);
+            // Left Column (560px): 5 Primary Expressive Nav Items + Divider + 3 Secondary Pills
+            var leftCol = MaterialLayout.CreateChild(mainGrid, "LeftNavCol");
+            MaterialLayout.SetLayout(leftCol, width: 570f, flexW: 0f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddVLayout(leftCol, spacing: 12f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
 
             _navSpine = new StrumSpineList(new StrumSpineOptions
             {
                 FocusStyle = SpineFocusStyle.SolidCyanPill,
                 Scrollable = false,
-                RowHeight = 48f,
-                FocusedRowHeight = 72f,
-                Spacing = 8f,
-                TitleFontSize = 23f,
-                FocusedTitleFontSize = 28f,
-                SubtitleFontSize = 13f,
-                RowRadius = 14,
-                RowPadX = 22,
-                UnfocusedAlpha = 0.72f,
+                RowHeight = 76f,
+                FocusedRowHeight = 88f,
+                Spacing = 10f,
+                TitleFontSize = 30f,
+                FocusedTitleFontSize = 34f,
+                SubtitleFontSize = 14.5f,
+                RowRadius = 26,
+                FocusedRowRadius = 30,
+                RowPadX = 28,
+                UnfocusedAlpha = 0.92f,
+                UppercaseTitle = false,
+                TransparentUnfocusedRows = true,
+                ShowFocusGoldArrowCta = true,
             });
             _navSpine.Mount(leftCol);
+            _navSpine.SelectionChanged += _ =>
+            {
+                if (_inSecondaryRow)
+                {
+                    _inSecondaryRow = false;
+                    UpdateSecondaryPillFocusVisuals();
+                }
+            };
             _navSpine.ItemConfirmed += OnNavItemConfirmed;
 
-            // Right Column: Single Calm Active Band Hero Spotlight
-            var rightWrap = MaterialLayout.CreateChild(mainRow, "RightHeroWrap");
-            MaterialLayout.SetLayout(rightWrap, flexW: 1f, flexH: 1f, minW: 420f);
-            MaterialLayout.AddVLayout(rightWrap, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: false);
+            // Whisper Divider (320px)
+            var divWrap = MaterialLayout.CreateChild(leftCol, "NavDividerWrap");
+            MaterialLayout.SetLayout(divWrap, height: 10f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(divWrap, padding: new RectOffset(28, 0, 4, 4), align: TextAnchor.MiddleLeft);
+            var div = MaterialLayout.CreateDivider(divWrap, MaterialTokens.OutlineVariant, 1f);
+            MaterialLayout.SetLayout(div, width: 320f, height: 1f, flexW: 0f, flexH: 0f);
 
-            MountBandHeroCard(rightWrap);
+            // Secondary Quick-Access Pill Row (Accounts & Badges, Settings, Profiles)
+            var secRow = MaterialLayout.CreateChild(leftCol, "SecondaryNavPills");
+            MaterialLayout.SetLayout(secRow, height: 48f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(secRow, spacing: 12f, padding: new RectOffset(14, 0, 0, 0), align: TextAnchor.MiddleLeft);
 
-            // Bottom 4-Seat Couch Lineup Strip (96px fixed)
-            MountCouchLineupStrip(_shell.BodySlot);
+            MountSecondaryPill(secRow, "accounts_shop", "person", "Accounts & Badges", () => MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.AccountHub));
+            MountSecondaryPill(secRow, "settings", "tune", "Settings", Settings);
+            MountSecondaryPill(secRow, "profiles", "sports_esports", "Profiles", Profiles);
+
+            MaterialLayout.CreateSpacer(mainGrid, flexW: true);
+
+            // Right Column (620px, bottom-aligned): Active Career Hero Resume Card
+            var rightCol = MaterialLayout.CreateChild(mainGrid, "HeroRightCol");
+            MaterialLayout.SetLayout(rightCol, width: 620f, flexW: 0f, flexH: 1f, minH: 0f);
+            MaterialLayout.AddVLayout(rightCol, spacing: 16f, padding: new RectOffset(0, 0, 0, 12), align: TextAnchor.LowerRight, expandWidth: true, expandHeight: false);
+
+            MaterialLayout.CreateSpacer(rightCol, flexH: true);
+            MountActiveCareerCard(rightCol);
+
+            // 3. Bottom 4-Seat Band Lineup Strip
+            MountBandSeatsStrip(_shell.BodySlot);
         }
 
-        private void MountTopMetadataBar(RectTransform parent)
+        private void MountTopBar(RectTransform parent)
         {
-            var bar = MaterialLayout.CreateChild(parent, "TopMetaBar");
+            var bar = MaterialLayout.CreateChild(parent, "TopBar");
             MaterialLayout.SetLayout(bar, flexW: 1f, flexH: 1f);
-            MaterialLayout.AddHLayout(bar, spacing: 12f, padding: new RectOffset(44, 44, 0, 0), align: TextAnchor.MiddleRight);
+            MaterialLayout.AddHLayout(bar, spacing: 16f, padding: new RectOffset(72, 72, 18, 0), align: TextAnchor.MiddleLeft);
 
-            MaterialLayout.CreateSpacer(bar, flexW: true);
-
-            _onlinePill = MaterialLayout.CreatePanel(bar, "OnlinePartyPill", MaterialTokens.BgTonal, radius: 16, raycastTarget: true);
-            MaterialLayout.SetLayout(_onlinePill, height: 32f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(_onlinePill, spacing: 8f, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
-            _onlinePillBg = _onlinePill.GetComponent<Image>();
-            var dotRt = MaterialLayout.CreateStatusDot(_onlinePill, MaterialTokens.Cyan, size: 8f);
-            _onlinePillDot = dotRt.GetComponent<Image>();
-            _onlinePillTxt = MaterialLayout.CreateText(_onlinePill, "ONLINE CO-OP", 13f, MaterialTokens.Cyan, FontWeight.Bold, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
-            _onlinePillTxt.characterSpacing = 1.1f;
-            MaterialLayout.SetLayout(_onlinePillTxt, height: 20f, flexW: 0f, flexH: 0f);
-            MaterialLayout.MakeInteractive(_onlinePill, OnOnlinePillClicked);
-
-            var metaPill = MaterialLayout.CreatePanel(bar, "LibraryCountPill", MaterialTokens.BgTonal, radius: 16);
-            MaterialLayout.SetLayout(metaPill, height: 32f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(metaPill, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
-            _topMetaTxt = MaterialLayout.CreateText(metaPill, string.Empty, 13f, MaterialTokens.TextSecondary, FontWeight.Bold, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
-            _topMetaTxt.characterSpacing = 1.2f;
-            MaterialLayout.SetLayout(_topMetaTxt, height: 20f, flexW: 0f, flexH: 0f);
-
-            _nowPlayingPill = MaterialLayout.CreatePanel(bar, "NowPlayingPill", MaterialTokens.BgTonal, radius: 16, raycastTarget: true);
-            MaterialLayout.SetLayout(_nowPlayingPill, height: 32f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(_nowPlayingPill, spacing: 8f, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
-
-            MaterialLayout.CreateStatusDot(_nowPlayingPill, MaterialTokens.Emerald, size: 8f);
-            _nowPlayingTxt = MaterialLayout.CreateText(_nowPlayingPill, string.Empty, 13.5f, MaterialTokens.TextPrimary, FontWeight.SemiBold, allowOverflow: true);
-            MaterialLayout.SetLayout(_nowPlayingTxt, height: 20f, flexW: 0f, flexH: 0f);
-            MaterialLayout.MakeInteractive(_nowPlayingPill, CurrentlyPlaying);
-        }
-
-        private static void MountBrandLockup(RectTransform parent)
-        {
-            var lockup = MaterialLayout.CreateChild(parent, "FretShiftWordmark");
-            MaterialLayout.SetLayout(lockup, height: 68f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(lockup, spacing: 14f, align: TextAnchor.MiddleLeft);
+            // Left Brand Lockup
+            var brandRow = MaterialLayout.CreateChild(bar, "BrandLockup");
+            MaterialLayout.SetLayout(brandRow, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(brandRow, spacing: 18f, align: TextAnchor.MiddleLeft);
 
             var markSprite = FretShiftBranding.GetMarkSprite();
             if (markSprite != null)
             {
-                var markRt = MaterialLayout.CreateChild(lockup, "BrandMark");
+                var markRt = MaterialLayout.CreateChild(brandRow, "BrandMark");
                 MaterialLayout.SetLayout(markRt, width: 52f, height: 52f, flexW: 0f, flexH: 0f);
                 var img = markRt.gameObject.AddComponent<Image>();
                 img.sprite = markSprite;
                 img.preserveAspect = true;
                 img.raycastTarget = false;
             }
+            else
+            {
+                var fallbackMark = MaterialLayout.CreateSdfSurface(
+                    brandRow,
+                    "BrandMarkFallback",
+                    MaterialTokens.Primary,
+                    radius: 18f,
+                    gradientEndColor: MaterialTokens.PrimaryGradientEnd,
+                    shadowSoftness: 18f,
+                    shadowOffsetY: -6f,
+                    shadowAlpha: 0.28f,
+                    shadowIsGoldGlow: true).rectTransform;
+                MaterialLayout.SetLayout(fallbackMark, width: 52f, height: 52f, flexW: 0f, flexH: 0f);
+                MaterialLayout.AddHLayout(fallbackMark, align: TextAnchor.MiddleCenter);
+                MaterialLayout.CreateIcon(fallbackMark, "graphic_eq", 28f, MaterialTokens.OnPrimary);
+            }
 
-            var words = MaterialLayout.CreateChild(lockup, "WordmarkText");
-            MaterialLayout.SetLayout(words, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(words, spacing: 1f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+            var brandWords = MaterialLayout.CreateChild(brandRow, "BrandWords");
+            MaterialLayout.SetLayout(brandWords, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddVLayout(brandWords, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: false);
 
-            var title = MaterialLayout.CreateText(
-                words,
-                "<color=#F8FAFC>FRET</color><color=#00D3FF>SHIFT</color>",
-                46f,
-                MaterialTokens.TextBright,
+            var brandTitle = MaterialLayout.CreateDisplayText(
+                brandWords,
+                "FRETSHIFT",
+                34f,
+                MaterialTokens.OnSurface,
                 FontWeight.Heavy,
-                uppercase: true,
                 allowOverflow: true);
-            title.characterSpacing = 2.6f;
-            MaterialLayout.SetLayout(title, height: 50f, flexW: 1f, flexH: 0f);
+            brandTitle.characterSpacing = 2.0f;
+            MaterialLayout.SetLayout(brandTitle, height: 38f, flexW: 0f, flexH: 0f);
 
-            var sub = MaterialLayout.CreateText(words, FretShiftBranding.LINEAGE_SUBTITLE, 12.5f, MaterialTokens.TextSecondary, FontWeight.SemiBold, uppercase: true, allowOverflow: true);
-            sub.characterSpacing = 5.0f;
-            MaterialLayout.SetLayout(sub, height: 17f, flexW: 1f, flexH: 0f);
+            var brandSub = MaterialLayout.CreateText(
+                brandWords,
+                FretShiftBranding.LINEAGE_SUBTITLE,
+                14f,
+                MaterialTokens.OnSurfaceVariant,
+                FontWeight.Medium,
+                allowOverflow: true);
+            MaterialLayout.SetLayout(brandSub, height: 20f, flexW: 0f, flexH: 0f);
+
+            MaterialLayout.CreateSpacer(bar, flexW: true);
+
+            // Optional Now Playing Pill
+            _nowPlayingPill = MaterialLayout.CreateSdfPill(bar, "NowPlayingPill", MaterialTokens.GlassChip, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(_nowPlayingPill, height: 44f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_nowPlayingPill, spacing: 10f, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleCenter);
+            MaterialLayout.CreateIcon(_nowPlayingPill, "music_note", 18f, MaterialTokens.Primary);
+            _nowPlayingTxt = MaterialLayout.CreateText(_nowPlayingPill, string.Empty, 14.5f, MaterialTokens.OnSurface, FontWeight.SemiBold, allowOverflow: true);
+            MaterialLayout.SetLayout(_nowPlayingTxt, height: 22f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(_nowPlayingPill, CurrentlyPlaying);
+            _nowPlayingPill.gameObject.SetActive(false);
+
+            // Online / Audio Status Chip
+            _statusChipPill = MaterialLayout.CreateSdfPill(bar, "StatusChip", MaterialTokens.GlassChip, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(_statusChipPill, height: 46f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_statusChipPill, spacing: 10f, padding: new RectOffset(20, 20, 0, 0), align: TextAnchor.MiddleCenter);
+            var dotRt = MaterialLayout.CreateStatusDot(_statusChipPill, MaterialTokens.StageSage, size: 9f);
+            _statusDotImg = dotRt.GetComponent<Image>();
+            _statusChipTxt = MaterialLayout.CreateText(_statusChipPill, "Online Co-Op Ready", 15f, MaterialTokens.OnSurface, FontWeight.SemiBold, allowOverflow: true);
+            MaterialLayout.SetLayout(_statusChipTxt, height: 22f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(_statusChipPill, OnOnlinePillClicked);
+
+            // Active Account Pill
+            _accountPill = MaterialLayout.CreateSdfPill(
+                bar,
+                "AccountPill",
+                MaterialTokens.GlassChip,
+                shadowSoftness: 18f,
+                shadowOffsetY: -6f,
+                shadowAlpha: 0.30f,
+                raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(_accountPill, height: 58f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_accountPill, spacing: 14f, padding: new RectOffset(10, 22, 0, 0), align: TextAnchor.MiddleLeft);
+
+            var avatar = MaterialLayout.CreateSdfPill(_accountPill, "Avatar", MaterialTokens.PrimaryContainer).rectTransform;
+            MaterialLayout.SetLayout(avatar, width: 40f, height: 40f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(avatar, align: TextAnchor.MiddleCenter);
+            _accountAvatarTxt = MaterialLayout.CreateDisplayText(avatar, "P", 18f, MaterialTokens.OnPrimaryContainer, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(_accountAvatarTxt, width: 32f, height: 26f);
+
+            var acctCol = MaterialLayout.CreateChild(_accountPill, "AcctCol");
+            MaterialLayout.SetLayout(acctCol, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddVLayout(acctCol, spacing: 1f, align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: false);
+
+            _accountNameTxt = MaterialLayout.CreateText(acctCol, "Player 1", 16f, MaterialTokens.OnSurface, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(_accountNameTxt, height: 21f, flexW: 0f, flexH: 0f);
+
+            _accountMetaTxt = MaterialLayout.CreateText(acctCol, "$0", 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, allowOverflow: true);
+            MaterialLayout.SetLayout(_accountMetaTxt, height: 18f, flexW: 0f, flexH: 0f);
+
+            MaterialLayout.MakeInteractive(_accountPill, () => MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.AccountHub));
         }
 
-        private void MountBandHeroCard(RectTransform parent)
+        private void MountSecondaryPill(RectTransform parent, string id, string iconName, string label, Action action)
         {
-            var card = new StageSurfaceCard(MaterialTokens.BgTonal, radius: 22, padding: new RectOffset(32, 32, 28, 28), spacing: 16f);
+            int idx = _secondaryPills.Count;
+            var sdf = MaterialLayout.CreateSdfPill(parent, $"Sec_{id}", MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainer, 0.90f), raycastTarget: true);
+            MaterialLayout.SetLayout(sdf, height: 46f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(sdf, spacing: 10f, padding: new RectOffset(20, 22, 0, 0), align: TextAnchor.MiddleCenter);
+
+            var icon = MaterialLayout.CreateIcon(sdf.rectTransform, iconName, 19f, MaterialTokens.OnSurfaceVariant);
+            var txt = MaterialLayout.CreateText(sdf.rectTransform, label, 15.5f, MaterialTokens.OnSurface, FontWeight.SemiBold, allowOverflow: true);
+            MaterialLayout.SetLayout(txt, height: 22f, flexW: 0f, flexH: 0f);
+
+            MaterialLayout.MakeInteractive(
+                sdf.rectTransform,
+                onClick: action,
+                onHover: () =>
+                {
+                    _inSecondaryRow = true;
+                    _secondaryFocusIdx = idx;
+                    UpdateSecondaryPillFocusVisuals();
+                });
+
+            _secondaryPills.Add((id, sdf, icon, txt, action));
+        }
+
+        private void UpdateSecondaryPillFocusVisuals()
+        {
+            for (int i = 0; i < _secondaryPills.Count; i++)
+            {
+                bool focused = _inSecondaryRow && i == _secondaryFocusIdx;
+                var (_, pill, icon, lbl, _) = _secondaryPills[i];
+                if (focused)
+                {
+                    pill.color = MaterialTokens.FocusSurface;
+                    pill.SetElevationShadow(22f, -8f, 0.48f);
+                    lbl.color = MaterialTokens.OnFocusSurface;
+                    lbl.fontWeight = FontWeight.Heavy;
+                    if (icon != null) icon.color = MaterialTokens.OnPrimary;
+                }
+                else
+                {
+                    pill.color = MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainer, 0.90f);
+                    pill.ClearShadow();
+                    lbl.color = MaterialTokens.OnSurface;
+                    lbl.fontWeight = FontWeight.SemiBold;
+                    if (icon != null) icon.color = MaterialTokens.OnSurfaceVariant;
+                }
+            }
+        }
+
+        private void MountActiveCareerCard(RectTransform parent)
+        {
+            var card = new StageSurfaceCard(
+                fillColor: MaterialTokens.GlassFloatingCard,
+                radius: MaterialTokens.RadiusHeroCard,
+                padding: new RectOffset(34, 34, 30, 30),
+                spacing: 14f,
+                shadowAlpha: 0.52f);
             card.Mount(parent);
             MaterialLayout.SetLayout(card.Root, flexW: 1f, flexH: 0f);
 
-            var head = MaterialLayout.CreateChild(card.Root, "BandHead");
-            MaterialLayout.SetLayout(head, height: 20f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(head, align: TextAnchor.MiddleLeft);
+            var eyeRow = MaterialLayout.CreateChild(card.Root, "EyebrowRow");
+            MaterialLayout.SetLayout(eyeRow, height: 20f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(eyeRow, spacing: 8f, align: TextAnchor.MiddleLeft);
+            MaterialLayout.CreateIcon(eyeRow, "local_fire_department", 17f, MaterialTokens.Primary);
+            _bandEyebrowTxt = MaterialLayout.CreateText(eyeRow, "ACTIVE CAREER", 13.5f, MaterialTokens.Primary, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            _bandEyebrowTxt.characterSpacing = 1.4f;
+            MaterialLayout.SetLayout(_bandEyebrowTxt, height: 20f, flexW: 1f, flexH: 0f);
 
-            var eye = MaterialLayout.CreateText(head, "ACTIVE BAND", 13.5f, MaterialTokens.Cyan, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            eye.characterSpacing = 1.8f;
-            MaterialLayout.SetLayout(eye, height: 20f, flexW: 1f, flexH: 0f);
+            _heroTitleTxt = MaterialLayout.CreateDisplayText(card.Root, "Start Your Band Tour", 38f, MaterialTokens.OnSurface, FontWeight.Bold);
+            MaterialLayout.SetLayout(_heroTitleTxt, height: MaterialLayout.SafeLineHeight(38f), flexW: 1f, flexH: 0f);
 
-            _bandEraTxt = MaterialLayout.CreateText(head, "ERA 1 · LOCAL GARAGE", 13.5f, MaterialTokens.Gold, FontWeight.Bold, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
-            _bandEraTxt.characterSpacing = 1.4f;
-            MaterialLayout.SetLayout(_bandEraTxt, height: 20f, flexW: 0f, flexH: 0f);
+            _heroSubTxt = MaterialLayout.CreateText(card.Root, string.Empty, 16.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, wrap: true);
+            MaterialLayout.SetLayout(_heroSubTxt, flexW: 1f, flexH: 0f, minH: 26f);
 
-            _bandNameTxt = MaterialLayout.CreateText(card.Root, "SICK", 50f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(_bandNameTxt, height: MaterialLayout.SafeLineHeight(50f), flexW: 1f, flexH: 0f);
+            _eraProgressBar = new ProgressBar(barHeight: 10f, showCaptionRow: true);
+            _eraProgressBar.Mount(card.Root);
 
-            _bandFansSummaryTxt = MaterialLayout.CreateText(card.Root, string.Empty, 16f, MaterialTokens.TextSecondary, FontWeight.Medium);
-            MaterialLayout.SetLayout(_bandFansSummaryTxt, height: 22f, flexW: 1f, flexH: 0f);
+            var footerRow = MaterialLayout.CreateChild(card.Root, "CardFooterRow");
+            MaterialLayout.SetLayout(footerRow, height: 52f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(footerRow, spacing: 16f, align: TextAnchor.MiddleLeft);
 
-            _bandFansBar = new ProgressBar(barHeight: 10f, showCaptionRow: false);
-            _bandFansBar.Mount(card.Root);
+            _resumeDetailTxt = MaterialLayout.CreateText(footerRow, string.Empty, 15f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
+            MaterialLayout.SetLayout(_resumeDetailTxt, flexW: 1f, flexH: 0f);
 
-            // Up Next Gig Well
-            _upNextBox = MaterialLayout.CreatePanel(card.Root, "UpNextBox", MaterialTokens.BgWell, radius: 14, raycastTarget: true);
-            MaterialLayout.SetLayout(_upNextBox, height: 92f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(_upNextBox, spacing: 14f, padding: new RectOffset(20, 20, 14, 14), align: TextAnchor.MiddleLeft);
-
-            var left = MaterialLayout.CreateChild(_upNextBox, "UpNextLeft");
-            MaterialLayout.SetLayout(left, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(left, spacing: 3f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
-
-            _upNextKicker = MaterialLayout.CreateText(left, string.Empty, 12.5f, MaterialTokens.Gold, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            _upNextKicker.characterSpacing = 1.4f;
-            MaterialLayout.SetLayout(_upNextKicker, height: 17f, flexW: 1f, flexH: 0f);
-
-            _upNextTitle = MaterialLayout.CreateText(left, string.Empty, 24f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true);
-            MaterialLayout.SetLayout(_upNextTitle, height: MaterialLayout.SafeLineHeight(24f), flexW: 1f, flexH: 0f);
-
-            _upNextSub = MaterialLayout.CreateText(left, string.Empty, 14f, MaterialTokens.TextSecondary, FontWeight.Regular);
-            MaterialLayout.SetLayout(_upNextSub, height: 20f, flexW: 1f, flexH: 0f);
-
-            var enterCue = MaterialLayout.CreateText(_upNextBox, "[GREEN] ENTER", 13.5f, MaterialTokens.Cyan, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
-            MaterialLayout.SetLayout(enterCue, height: 20f, flexW: 0f, flexH: 0f);
-
-            MaterialLayout.MakeInteractive(_upNextBox, () =>
-            {
-                if (!string.IsNullOrWhiteSpace(_nextGigId))
-                {
-                    YARG.Tour.UI.TourHubMenu.FocusGigOnNextOpen(_nextGigId, _nextGigCampaignId);
-                }
-                MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.TourHub);
-            });
+            _resumeTourBtn = new FretActionButton(height: 50f, fontSize: 17f, padX: 24);
+            _resumeTourBtn.Mount(footerRow);
         }
 
-        private void MountCouchLineupStrip(RectTransform parent)
+        private void MountBandSeatsStrip(RectTransform parent)
         {
-            var strip = MaterialLayout.CreateChild(parent, "CouchLineupStrip");
-            MaterialLayout.SetLayout(strip, height: 92f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(strip, spacing: 8f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
-
-            var header = MaterialLayout.CreateChild(strip, "LineupHeader");
-            MaterialLayout.SetLayout(header, height: 18f, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddHLayout(header, align: TextAnchor.MiddleLeft);
-
-            var leftLbl = MaterialLayout.CreateText(header, "SEATED COUCH LINEUP (JOIN, DROP OUT & SWITCH INSTRUMENTS HERE)", 12.5f, MaterialTokens.TextMuted, FontWeight.Bold, uppercase: true, allowOverflow: true);
-            leftLbl.characterSpacing = 1.4f;
-            MaterialLayout.SetLayout(leftLbl, height: 18f, flexW: 1f, flexH: 0f);
-
-            var rightLbl = MaterialLayout.CreateText(header, "PRESS [START] OR [BLUE] TO EDIT LINEUP", 12.5f, MaterialTokens.Cyan, FontWeight.Bold, TextAlignmentOptions.MidlineRight, uppercase: true, allowOverflow: true);
-            rightLbl.characterSpacing = 1.2f;
-            MaterialLayout.SetLayout(rightLbl, height: 18f, flexW: 0f, flexH: 0f);
-
-            _seatsRowHost = MaterialLayout.CreateChild(strip, "SeatsRow");
-            MaterialLayout.SetLayout(_seatsRowHost, height: 64f, flexW: 1f, flexH: 0f);
+            _seatsRowHost = MaterialLayout.CreateChild(parent, "BandSeatsStrip");
+            MaterialLayout.SetLayout(_seatsRowHost, height: 68f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(_seatsRowHost, spacing: 14f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: true);
         }
 
         protected override void RefreshScreen()
         {
             string dot = MaterialTokens.MidDot();
-            string arrow = MaterialTokens.ArrowRight();
             var localBand = CouchSessionService.GetActiveBand();
             var band = ResolveMainMenuBand(localBand, out bool isOnlineGuestBand, out var passedGigIds);
+            var activeAcct = CouchSessionService.GetActiveAccount();
             var catalogGigs = TourSessionManager.TourCatalog.Gigs;
             int totalSongs = SongContainer.Count;
             int playableCount = TourSessionManager.GetPlayableSongsForActiveBand().Count;
-            int accountCount = AccountContainer.GetAllAccounts().Count;
-            int profileCount = PlayerContainer.Profiles.Count;
-            int audioCal = SettingsManager.Settings.AudioCalibration.Value;
-            int videoCal = SettingsManager.Settings.VideoCalibration.Value;
             int bandEra = band?.CurrentEra ?? 1;
 
-            _topMetaTxt.text = $"{totalSongs:N0} SONGS INDEXED";
-            BindOnlinePartyPill(dot);
-
+            BindTopStatusAndAccount(activeAcct, band, totalSongs, dot);
             BindNowPlaying();
 
             int lanCount = YARG.Online.OnlineSessionManager.DiscoveredLanLobbies.Count;
             int savedCount = YARG.Online.OnlineSessionManager.SavedHosts.Count;
             string onlineSub;
-            string onlineCue;
-            Color onlineCueCol;
             if (YARG.Online.OnlineSessionManager.IsHost)
             {
-                onlineSub = $"Hosting '{band?.BandName ?? "Band"}' {dot} {YARG.Online.OnlineSessionManager.ConnectedPeerCount}/4 Peers {dot} PIN {YARG.Online.OnlineSessionManager.SessionPin}";
-                onlineCue = $"{YARG.Online.OnlineSessionManager.ConnectedPeerCount}/4 HOST";
-                onlineCueCol = MaterialTokens.EmeraldBright;
+                onlineSub = $"Hosting {band?.BandName ?? "Band"} {dot} {YARG.Online.OnlineSessionManager.ConnectedPeerCount}/4 Peers {dot} PIN {YARG.Online.OnlineSessionManager.SessionPin}";
             }
             else if (YARG.Online.OnlineSessionManager.IsClientConnected)
             {
-                onlineSub = $"Connected to {YARG.Online.OnlineSessionManager.ActiveBandSnapshot?.BandName ?? "Host"} {dot} {YARG.Online.OnlineSessionManager.ConnectedPeerCount}/4 Peers {dot} {YARG.Online.OnlineSessionManager.HostRttMs} ms";
-                onlineCue = $"{YARG.Online.OnlineSessionManager.HostRttMs} ms";
-                onlineCueCol = MaterialTokens.Cyan;
+                onlineSub = $"Connected to {YARG.Online.OnlineSessionManager.ActiveBandSnapshot?.BandName ?? "Host"} {dot} {YARG.Online.OnlineSessionManager.HostRttMs} ms";
             }
             else if (lanCount > 0)
             {
-                onlineSub = $"{lanCount} LAN Band Lobb{(lanCount == 1 ? "y" : "ies")} discovered — Join before starting!";
-                onlineCue = $"{lanCount} LAN";
-                onlineCueCol = MaterialTokens.Sky;
+                onlineSub = $"Host or Join Friends {dot} {lanCount} LAN Room{(lanCount == 1 ? "" : "s")} Nearby";
             }
             else
             {
                 onlineSub = savedCount > 0
-                    ? $"Tailscale · LAN · Direct IP ({savedCount} Saved Friend{(savedCount == 1 ? "" : "s")})"
-                    : "Host or Join friends over Tailscale · LAN · Direct IP";
-                onlineCue = "LOBBY";
-                onlineCueCol = MaterialTokens.Cyan;
+                    ? $"Host or Join Friends {dot} {savedCount} Saved Friend{(savedCount == 1 ? "" : "s")}"
+                    : "Host or Join Friends over Tailscale or LAN";
             }
 
-            // 7-Item 1D Solid-Cyan Navigation Spine (Online Co-Op front-and-center!)
+            string bandNameStr = band?.BandName ?? "Create Band";
             int prevIdx = _navSpine.FocusedIndex;
             _navSpine.Bind(new[]
             {
                 new SpineRowProps
                 {
                     Id = "tour",
-                    Title = "BAND TOUR",
+                    IconName = "stadium",
+                    Title = "Band Tour",
                     Subtitle = isOnlineGuestBand
                         ? $"Following Host Band {dot} Era {bandEra} {dot} {catalogGigs.Count} Gigs"
-                        : $"{TourSessionManager.TourCatalog.Tours.Count} Tours {dot} {catalogGigs.Count} Gigs {dot} Era {bandEra} Active",
-                    RightCueText = isOnlineGuestBand ? "HOST TOUR" : "TOUR",
-                    FocusedRightCueText = arrow,
-                    RightCueColor = isOnlineGuestBand ? MaterialTokens.Cyan : MaterialTokens.TextSecondary,
-                },
-                new SpineRowProps
-                {
-                    Id = "online_coop",
-                    Title = "ONLINE CO-OP",
-                    Subtitle = onlineSub,
-                    RightCueText = onlineCue,
-                    FocusedRightCueText = arrow,
-                    RightCueColor = onlineCueCol,
+                        : $"{bandNameStr} {dot} Era {bandEra} {dot} {TourSessionManager.TourCatalog.Tours.Count} Tours",
                 },
                 new SpineRowProps
                 {
                     Id = "quickplay",
-                    Title = "QUICKPLAY",
-                    Subtitle = string.Empty,
-                    RightCueText = $"{(playableCount > 0 ? playableCount : totalSongs):N0} Playable",
-                    FocusedRightCueText = arrow,
-                    RightCueColor = MaterialTokens.TextSecondary,
+                    IconName = "library_music",
+                    Title = "Quickplay",
+                    Subtitle = $"{(playableCount > 0 ? playableCount : totalSongs):N0} Songs {dot} Instant Key & Capo Shift",
+                },
+                new SpineRowProps
+                {
+                    Id = "online_coop",
+                    IconName = "groups",
+                    Title = "Online Band Room",
+                    Subtitle = onlineSub,
+                },
+                new SpineRowProps
+                {
+                    Id = "gear_shop",
+                    IconName = "storefront",
+                    Title = "Gear Shop",
+                    Subtitle = "Guitars, Finishes & Stage Rigs",
                 },
                 new SpineRowProps
                 {
                     Id = "practice_modes",
-                    Title = "PRACTICE & MODES",
-                    Subtitle = string.Empty,
-                    RightCueText = "A-B Loop",
-                    FocusedRightCueText = arrow,
-                    RightCueColor = MaterialTokens.TextSecondary,
-                },
-                new SpineRowProps
-                {
-                    Id = "accounts_shop",
-                    Title = "ACCOUNTS & GEAR SHOP",
-                    Subtitle = string.Empty,
-                    RightCueText = $"{accountCount} Account{(accountCount == 1 ? "" : "s")}",
-                    FocusedRightCueText = arrow,
-                    RightCueColor = MaterialTokens.EmeraldBright,
-                },
-                new SpineRowProps
-                {
-                    Id = "profiles",
-                    Title = "PROFILES & BINDINGS",
-                    Subtitle = string.Empty,
-                    RightCueText = $"{profileCount} Profile{(profileCount == 1 ? "" : "s")}",
-                    FocusedRightCueText = arrow,
-                    RightCueColor = MaterialTokens.TextSecondary,
-                },
-                new SpineRowProps
-                {
-                    Id = "settings",
-                    Title = "SETTINGS",
-                    Subtitle = string.Empty,
-                    RightCueText = $"{audioCal:+#;-#;0}ms / {videoCal:+#;-#;0}ms",
-                    FocusedRightCueText = arrow,
-                    RightCueColor = MaterialTokens.TextSecondary,
+                    IconName = "school",
+                    Title = "Practice Studio",
+                    Subtitle = "Slowdown, Sections & Real Guitar Drills",
                 },
             });
             _navSpine.SetFocusedIndex(prevIdx, notify: false, scrollToFocused: false);
+            UpdateSecondaryPillFocusVisuals();
 
-            // Right Band Hero Spotlight
-            BindBandHero(band, catalogGigs, passedGigIds, isOnlineGuestBand, dot);
-
-            // Bottom 4-Seat Local + Online Band Lineup
+            BindBandHero(band, activeAcct, catalogGigs, passedGigIds, isOnlineGuestBand, dot);
             BindSeatedLineup();
 
-            // Locked 5-Fret Footer
             _shell.Footer.Bind(new FretFooterProps
             {
                 Hints = new[]
                 {
-                    new FretHintItem(MaterialTokens.Emerald, "Enter", OnFretGreen),
-                    new FretHintItem(MaterialTokens.Crimson, "Exit", OnFretRed),
-                    new FretHintItem(MaterialTokens.Gold, "Switch Band", OnFretYellow),
-                    new FretHintItem(MaterialTokens.Blue, "Edit Lineup / Seat", OnFretBlue),
-                    new FretHintItem(MaterialTokens.Amber, "Gear Shop", OnFretOrange),
+                    new FretHintItem(MaterialTokens.FretGreenFill, "Open", OnFretGreen),
+                    new FretHintItem(MaterialTokens.FretRedFill, "Exit", OnFretRed),
+                    new FretHintItem(MaterialTokens.FretYellowFill, "Switch Band", OnFretYellow),
+                    new FretHintItem(MaterialTokens.FretBlueFill, "Lineup", OnFretBlue),
+                    new FretHintItem(MaterialTokens.FretOrangeFill, "Gear Shop", OnFretOrange),
+                    new FretHintItem(MaterialTokens.FretPillFill, "Profiles", Profiles, FretPromptKind.Start),
                 },
                 RightCaption = FretShiftBranding.FooterAttribution,
             });
+        }
+
+        private void BindTopStatusAndAccount(PlayerAccountRecord? acct, BandRecord? band, int totalSongs, string dot)
+        {
+            if (YARG.Online.OnlineSessionManager.IsHost)
+            {
+                _statusDotImg.color = MaterialTokens.StageSage;
+                _statusChipTxt.text = $"Hosting {dot} {YARG.Online.OnlineSessionManager.ConnectedPeerCount}/4 Peers {dot} PIN {YARG.Online.OnlineSessionManager.SessionPin}";
+            }
+            else if (YARG.Online.OnlineSessionManager.IsClientConnected)
+            {
+                _statusDotImg.color = MaterialTokens.StageSage;
+                _statusChipTxt.text = $"Online Band {dot} {YARG.Online.OnlineSessionManager.ConnectedPeerCount}/4 Peers {dot} {YARG.Online.OnlineSessionManager.HostRttMs} ms";
+            }
+            else if (YARG.Online.OnlineSessionManager.DiscoveredLanLobbies.Count > 0)
+            {
+                int n = YARG.Online.OnlineSessionManager.DiscoveredLanLobbies.Count;
+                _statusDotImg.color = MaterialTokens.Primary;
+                _statusChipTxt.text = $"{n} LAN Room{(n == 1 ? "" : "s")} Found {dot} Join";
+            }
+            else if (YARG.Online.OnlineSessionManager.TryGetClipboardInvite(out _))
+            {
+                _statusDotImg.color = MaterialTokens.Primary;
+                _statusChipTxt.text = $"Invite in Clipboard {dot} Click to Join";
+            }
+            else
+            {
+                _statusDotImg.color = MaterialTokens.StageSage;
+                _statusChipTxt.text = $"{totalSongs:N0} Songs Ready {dot} Online Co-Op";
+            }
+
+            string acctName = acct?.DisplayName ?? "Player 1";
+            long cash = acct?.CurrencyBalance ?? 0L;
+            int eraNum = band?.CurrentEra ?? 1;
+            _accountAvatarTxt.text = MaterialTokens.BuildMonogram(acctName);
+            _accountNameTxt.text = acctName;
+            _accountMetaTxt.text = $"Era {eraNum} {dot} <color=#F5BC4E><b>${cash:N0}</b></color>";
         }
 
         private void BindNowPlaying()
@@ -540,7 +637,8 @@ namespace YARG.Menu.Main
             }
 
             _nowPlayingPill.gameObject.SetActive(true);
-            _nowPlayingTxt.text = $"<b>{np.Name}</b> <color=#A6B5C9>— {np.Artist}</color>  <color=#00D3FF><b>[SELECT] JUMP</b></color>";
+            string dot = MaterialTokens.MidDot();
+            _nowPlayingTxt.text = $"<b>{np.Name}</b> <color=#B8B2A8>{dot} {np.Artist}</color>";
         }
 
         private static BandRecord? ResolveMainMenuBand(
@@ -574,48 +672,6 @@ namespace YARG.Menu.Main
             return localBand;
         }
 
-        private void BindOnlinePartyPill(string dot)
-        {
-            if (_onlinePill == null) return;
-
-            if (YARG.Online.OnlineSessionManager.IsHost)
-            {
-                _onlinePillBg.color = MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.22f);
-                _onlinePillDot.color = MaterialTokens.EmeraldBright;
-                _onlinePillTxt.color = MaterialTokens.EmeraldBright;
-                _onlinePillTxt.text = $"HOSTING {dot} {YARG.Online.OnlineSessionManager.ConnectedPeerCount}/4 PEERS {dot} PIN {YARG.Online.OnlineSessionManager.SessionPin}";
-            }
-            else if (YARG.Online.OnlineSessionManager.IsClientConnected)
-            {
-                _onlinePillBg.color = MaterialTokens.WithAlpha(MaterialTokens.Cyan, 0.22f);
-                _onlinePillDot.color = MaterialTokens.Cyan;
-                _onlinePillTxt.color = MaterialTokens.Cyan;
-                _onlinePillTxt.text = $"ONLINE BAND {dot} {YARG.Online.OnlineSessionManager.ConnectedPeerCount}/4 PEERS {dot} {YARG.Online.OnlineSessionManager.HostRttMs} MS";
-            }
-            else if (YARG.Online.OnlineSessionManager.DiscoveredLanLobbies.Count > 0)
-            {
-                int n = YARG.Online.OnlineSessionManager.DiscoveredLanLobbies.Count;
-                _onlinePillBg.color = MaterialTokens.WithAlpha(MaterialTokens.Sky, 0.22f);
-                _onlinePillDot.color = MaterialTokens.Sky;
-                _onlinePillTxt.color = MaterialTokens.Sky;
-                _onlinePillTxt.text = $"{n} LAN LOBB{(n == 1 ? "Y" : "IES")} FOUND {dot} JOIN";
-            }
-            else if (YARG.Online.OnlineSessionManager.TryGetClipboardInvite(out _))
-            {
-                _onlinePillBg.color = MaterialTokens.WithAlpha(MaterialTokens.Gold, 0.22f);
-                _onlinePillDot.color = MaterialTokens.Gold;
-                _onlinePillTxt.color = MaterialTokens.Gold;
-                _onlinePillTxt.text = $"INVITE IN CLIPBOARD {dot} CLICK TO JOIN";
-            }
-            else
-            {
-                _onlinePillBg.color = MaterialTokens.BgTonal;
-                _onlinePillDot.color = MaterialTokens.Cyan;
-                _onlinePillTxt.color = MaterialTokens.Cyan;
-                _onlinePillTxt.text = $"ONLINE CO-OP {dot} HOST / JOIN";
-            }
-        }
-
         private void OnOnlinePillClicked()
         {
             if (!YARG.Online.OnlineSessionManager.IsOnline &&
@@ -632,15 +688,27 @@ namespace YARG.Menu.Main
             MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby);
         }
 
-        private void BindBandHero(BandRecord? band, IReadOnlyList<TourGigDefinition> catalogGigs, HashSet<string> passedIds, bool isOnlineGuestBand, string dot)
+        private void BindBandHero(
+            BandRecord? band,
+            PlayerAccountRecord? acct,
+            IReadOnlyList<TourGigDefinition> catalogGigs,
+            HashSet<string> passedIds,
+            bool isOnlineGuestBand,
+            string dot)
         {
             if (band == null)
             {
-                _bandEraTxt.text = "NO BAND YET";
-                _bandNameTxt.text = "CREATE YOUR BAND";
-                _bandFansSummaryTxt.text = "Select Band Tour to start your Era 1 garage crew.";
-                _bandFansBar.Bind(new ProgressBarProps(0f));
-                _upNextBox.gameObject.SetActive(false);
+                _bandEyebrowTxt.text = "ACTIVE CAREER";
+                _heroTitleTxt.text = "Create Your Band";
+                _heroSubTxt.text = "Start an Era 1 club crew to unlock progressive venues, cash payouts, and tour gear.";
+                _eraProgressBar.Bind(new ProgressBarProps(0f, "Era 1 Tour Progress", "0 Fans"));
+                _resumeDetailTxt.text = "Ready to launch";
+                _resumeTourBtn.Bind(new FretActionButtonProps(
+                    "Start Tour",
+                    FretButtonVariant.PrimaryCyan,
+                    null,
+                    () => MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.BandSelect),
+                    iconName: "play_arrow"));
                 return;
             }
 
@@ -648,43 +716,53 @@ namespace YARG.Menu.Main
             int cleared = catalogGigs.Count(g => passedIds.Contains(g.Id));
             int total = Math.Max(1, catalogGigs.Count);
 
-            string tourPart = !string.IsNullOrWhiteSpace(band.ActiveTourName)
-                ? $" {dot} {band.ActiveTourName.ToUpperInvariant()}"
-                : string.Empty;
-            string hostPrefix = isOnlineGuestBand ? "ONLINE HOST BAND · " : string.Empty;
-            _bandEraTxt.text = $"{hostPrefix}ERA {era.EraNumber} {dot} {era.TransportName.ToUpperInvariant()}{tourPart}";
-            _bandNameTxt.text = band.BandName;
-
-            string nextTransport = era.EraNumber switch
-            {
-                1 => "Tour Van",
-                2 => "Tour Bus",
-                3 => "Private Jet",
-                _ => era.TransportName,
-            };
-            _bandFansSummaryTxt.text = era.IsMaxEra
-                ? $"<color=#FFFFFF><b>{band.TotalFans:N0}</b></color> Fans (Max Era) {dot} {cleared} of {total} Gigs Cleared"
-                : $"<color=#FFFFFF><b>{band.TotalFans:N0} / {era.NextEraMinFans:N0}</b></color> Fans to Era {era.EraNumber + 1} ({nextTransport}) {dot} {cleared} of {total} Gigs Cleared";
-
-            float ratio = era.IsMaxEra
-                ? 1f
-                : Mathf.Clamp01((float) (band.TotalFans - era.MinFans) / Math.Max(1L, era.NextEraMinFans - era.MinFans));
-            _bandFansBar.Bind(new ProgressBarProps(ratio));
+            string prefix = isOnlineGuestBand ? "ONLINE HOST CAREER" : "ACTIVE CAREER";
+            _bandEyebrowTxt.text = $"{prefix} {dot} {band.BandName.ToUpperInvariant()}";
 
             var nextGig = catalogGigs
                 .FirstOrDefault(g => !g.IsWager && band.CurrentEra >= g.RequiredEra && !passedIds.Contains(g.Id))
                 ?? catalogGigs.FirstOrDefault();
 
-            _upNextBox.gameObject.SetActive(nextGig != null);
             if (nextGig != null)
             {
                 _nextGigId = nextGig.Id;
                 _nextGigCampaignId = nextGig.CampaignId;
-                _upNextKicker.text = $"UP NEXT {dot} {nextGig.CampaignName.ToUpperInvariant()}";
-                _upNextTitle.text = nextGig.Name;
-                string ft = nextGig.ForgeTokenReward > 0 ? $" & +{nextGig.ForgeTokenReward} Forge Token" : string.Empty;
-                _upNextSub.text = $"{nextGig.VenueName} {dot} {nextGig.Slots.Count} Songs {dot} +${nextGig.BonusCash:N0}{ft}";
+                _heroTitleTxt.text = !string.IsNullOrWhiteSpace(nextGig.VenueName) ? nextGig.VenueName : nextGig.Name;
+                string tourLabel = !string.IsNullOrWhiteSpace(band.ActiveTourName) ? band.ActiveTourName : nextGig.CampaignName;
+                _heroSubTxt.text = $"{nextGig.Name} {dot} {nextGig.Slots.Count}-Song Setlist {dot} {tourLabel}";
             }
+            else
+            {
+                _nextGigId = null;
+                _nextGigCampaignId = null;
+                _heroTitleTxt.text = band.BandName;
+                _heroSubTxt.text = $"Era {era.EraNumber} {era.TransportName} {dot} Tour Ready";
+            }
+
+            float ratio = era.IsMaxEra
+                ? 1f
+                : Mathf.Clamp01((float) (band.TotalFans - era.MinFans) / Math.Max(1L, era.NextEraMinFans - era.MinFans));
+            string rightProgress = era.IsMaxEra
+                ? $"{cleared} / {total} Gigs"
+                : $"{band.TotalFans:N0} / {era.NextEraMinFans:N0} Fans";
+            _eraProgressBar.Bind(new ProgressBarProps(ratio, $"Era {era.EraNumber} Tour Progress", rightProgress));
+
+            long cash = acct?.CurrencyBalance ?? 0L;
+            _resumeDetailTxt.text = $"<color=#F6F3EC><b>{band.TotalFans:N0} Fans</b></color> {dot} Wallet ${cash:N0}";
+
+            _resumeTourBtn.Bind(new FretActionButtonProps(
+                !string.IsNullOrWhiteSpace(band.ActiveTourId) ? "Resume Tour" : "Enter Tour",
+                FretButtonVariant.PrimaryCyan,
+                null,
+                () =>
+                {
+                    if (!string.IsNullOrWhiteSpace(_nextGigId))
+                    {
+                        YARG.Tour.UI.TourHubMenu.FocusGigOnNextOpen(_nextGigId, _nextGigCampaignId);
+                    }
+                    MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.TourHub);
+                },
+                iconName: "play_arrow"));
         }
 
         private void BindSeatedLineup()
@@ -696,7 +774,7 @@ namespace YARG.Menu.Main
                 : new List<YARG.Core.Networking.Protocol.NetSeatDescriptor>();
             var peerMap = YARG.Online.OnlineSessionManager.GetAllPeerSummaries()
                 .ToDictionary(p => p.PeerId, p => p);
-            Color[] seatAccents = { MaterialTokens.EmeraldMint, MaterialTokens.Gold, MaterialTokens.Cyan, MaterialTokens.SkySoft };
+            string dot = MaterialTokens.MidDot();
 
             int totalFilled = seated.Count + remoteSeats.Count;
             for (int i = 0; i < 4; i++)
@@ -706,33 +784,45 @@ namespace YARG.Menu.Main
                     var p = seated[i];
                     var acc = AccountContainer.GetActiveAccount(p.Profile.Id);
                     string name = acc?.DisplayName ?? p.Profile.Name;
-                    string inst = p.Profile.CurrentInstrument.ToString();
-                    long cash = acc?.CurrencyBalance ?? 0L;
-                    Color accCol = seatAccents[i % seatAccents.Length];
+                    string inst = $"{p.Profile.CurrentInstrument} {dot} {p.Profile.CurrentDifficulty}";
+                    bool isLeader = i == 0;
 
-                    var seatCard = MaterialLayout.CreatePanel(
+                    string iconName = p.Profile.GameMode == GameMode.Vocals
+                        ? "mic"
+                        : p.Profile.GameMode == GameMode.ProGuitar
+                            ? "music_note"
+                            : "album";
+
+                    var seatSdf = MaterialLayout.CreateSdfSurface(
                         _seatsRowHost,
                         $"Seat_{i}",
-                        MaterialTokens.BgTonal,
-                        radius: 12,
-                        borderColor: MaterialTokens.WithAlpha(accCol, 0.35f),
-                        borderThickness: 1,
+                        isLeader ? MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerHigh, 0.94f) : MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainer, 0.88f),
+                        radius: 22f,
+                        borderColor: isLeader ? MaterialTokens.PrimarySubtleRing : null,
+                        borderThickness: isLeader ? 1.5f : 0f,
                         raycastTarget: true);
-                    MaterialLayout.SetLayout(seatCard, width: 100f, flexW: 1f, flexH: 1f);
-                    MaterialLayout.AddHLayout(seatCard, spacing: 10f, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleLeft);
+                    var seatCard = seatSdf.rectTransform;
+                    MaterialLayout.SetLayout(seatCard, width: 120f, flexW: 1f, flexH: 1f);
+                    MaterialLayout.AddHLayout(seatCard, spacing: 14f, padding: new RectOffset(14, 20, 0, 0), align: TextAnchor.MiddleLeft);
+
+                    var iconTile = MaterialLayout.CreateSdfSurface(
+                        seatCard,
+                        "SeatIcon",
+                        isLeader ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainerHigh,
+                        radius: 14f).rectTransform;
+                    MaterialLayout.SetLayout(iconTile, width: 42f, height: 42f, flexW: 0f, flexH: 0f);
+                    MaterialLayout.AddHLayout(iconTile, align: TextAnchor.MiddleCenter);
+                    MaterialLayout.CreateIcon(iconTile, iconName, 22f, MaterialTokens.Primary);
 
                     var col = MaterialLayout.CreateChild(seatCard, "Info");
-                    MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f);
+                    MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f, minW: 0f);
                     MaterialLayout.AddVLayout(col, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
 
-                    var nm = MaterialLayout.CreateText(col, name, 18f, MaterialTokens.TextBright, FontWeight.Heavy);
-                    MaterialLayout.SetLayout(nm, height: 22f, flexW: 1f, flexH: 0f);
+                    var nm = MaterialLayout.CreateText(col, name, 16f, MaterialTokens.OnSurface, FontWeight.Bold);
+                    MaterialLayout.SetLayout(nm, height: 21f, flexW: 1f, flexH: 0f);
 
-                    var ins = MaterialLayout.CreateText(col, inst, 13.5f, accCol, FontWeight.SemiBold);
+                    var ins = MaterialLayout.CreateText(col, inst, 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
                     MaterialLayout.SetLayout(ins, height: 18f, flexW: 1f, flexH: 0f);
-
-                    var cashTxt = MaterialLayout.CreateText(seatCard, $"${cash:N0}", 17f, MaterialTokens.EmeraldBright, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-                    MaterialLayout.SetLayout(cashTxt, height: 22f, flexW: 0f, flexH: 0f);
 
                     MaterialLayout.MakeInteractive(seatCard, ToggleOvershellLineup);
                 }
@@ -740,60 +830,72 @@ namespace YARG.Menu.Main
                 {
                     var rs = remoteSeats[i - seated.Count];
                     bool isHostSeat = rs.OwnerPeerId == YARG.Core.Networking.Transport.NetPeerId.Host.Value;
-                    Color accCol = isHostSeat ? MaterialTokens.Gold : MaterialTokens.Cyan;
                     peerMap.TryGetValue(rs.OwnerPeerId, out var peerInfo);
                     string rttTag = isHostSeat
-                        ? "HOST"
+                        ? "Host"
                         : peerInfo != null && peerInfo.RttMs > 0
-                            ? $"{peerInfo.RttMs}ms"
-                            : "ONLINE";
+                            ? $"{peerInfo.RttMs} ms"
+                            : "Online";
 
-                    var seatCard = MaterialLayout.CreatePanel(
+                    var seatCard = MaterialLayout.CreateSdfSurface(
                         _seatsRowHost,
                         $"OnlineSeat_{rs.SeatId}",
-                        MaterialTokens.WithAlpha(MaterialTokens.BgElevated, 0.92f),
-                        radius: 12,
-                        borderColor: MaterialTokens.WithAlpha(accCol, 0.55f),
-                        borderThickness: 1,
-                        raycastTarget: true);
-                    MaterialLayout.SetLayout(seatCard, width: 100f, flexW: 1f, flexH: 1f);
-                    MaterialLayout.AddHLayout(seatCard, spacing: 10f, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleLeft);
+                        MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerHigh, 0.92f),
+                        radius: 22f,
+                        borderColor: MaterialTokens.WithAlpha(MaterialTokens.StageSage, 0.35f),
+                        borderThickness: 1.5f,
+                        raycastTarget: true).rectTransform;
+                    MaterialLayout.SetLayout(seatCard, width: 120f, flexW: 1f, flexH: 1f);
+                    MaterialLayout.AddHLayout(seatCard, spacing: 14f, padding: new RectOffset(14, 20, 0, 0), align: TextAnchor.MiddleLeft);
+
+                    var iconTile = MaterialLayout.CreateSdfSurface(seatCard, "SeatIcon", MaterialTokens.TertiaryContainer, radius: 14f).rectTransform;
+                    MaterialLayout.SetLayout(iconTile, width: 42f, height: 42f, flexW: 0f, flexH: 0f);
+                    MaterialLayout.AddHLayout(iconTile, align: TextAnchor.MiddleCenter);
+                    MaterialLayout.CreateIcon(iconTile, "groups", 22f, MaterialTokens.StageSage);
 
                     var col = MaterialLayout.CreateChild(seatCard, "Info");
-                    MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f);
+                    MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f, minW: 0f);
                     MaterialLayout.AddVLayout(col, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
 
-                    var nm = MaterialLayout.CreateText(col, rs.DisplayName, 17.5f, MaterialTokens.TextBright, FontWeight.Heavy);
-                    MaterialLayout.SetLayout(nm, height: 22f, flexW: 1f, flexH: 0f);
+                    var nm = MaterialLayout.CreateText(col, $"{rs.DisplayName} ({rttTag})", 16f, MaterialTokens.OnSurface, FontWeight.Bold);
+                    MaterialLayout.SetLayout(nm, height: 21f, flexW: 1f, flexH: 0f);
 
-                    var ins = MaterialLayout.CreateText(col, $"{rs.Instrument} · {rs.Difficulty}", 13f, accCol, FontWeight.SemiBold);
+                    var ins = MaterialLayout.CreateText(col, $"{rs.Instrument} {dot} {rs.Difficulty}", 13.5f, MaterialTokens.StageSage, FontWeight.Medium);
                     MaterialLayout.SetLayout(ins, height: 18f, flexW: 1f, flexH: 0f);
-
-                    var tagTxt = MaterialLayout.CreateText(seatCard, rttTag, 14f, accCol, FontWeight.Heavy, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-                    MaterialLayout.SetLayout(tagTxt, height: 20f, flexW: 0f, flexH: 0f);
 
                     MaterialLayout.MakeInteractive(seatCard, () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby));
                 }
                 else
                 {
-                    var emptyCard = MaterialLayout.CreatePanel(
+                    var emptyCard = MaterialLayout.CreateSdfSurface(
                         _seatsRowHost,
                         $"EmptySeat_{i}",
-                        MaterialTokens.WithAlpha(MaterialTokens.BgTonal, 0.45f),
-                        radius: 12,
-                        borderColor: MaterialTokens.Hairline,
-                        borderThickness: 1,
-                        raycastTarget: true);
-                    MaterialLayout.SetLayout(emptyCard, width: 100f, flexW: 1f, flexH: 1f);
-                    MaterialLayout.AddHLayout(emptyCard, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleLeft);
+                        MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerLow, 0.72f),
+                        radius: 22f,
+                        borderColor: MaterialTokens.EmptySeatDashedBorder,
+                        borderThickness: 1f,
+                        raycastTarget: true).rectTransform;
+                    MaterialLayout.SetLayout(emptyCard, width: 120f, flexW: 1f, flexH: 1f);
+                    MaterialLayout.AddHLayout(emptyCard, spacing: 14f, padding: new RectOffset(14, 18, 0, 0), align: TextAnchor.MiddleLeft);
 
-                    string prompt = i == 0 && totalFilled == 0
-                        ? "Seat 1 · Press [START] or Click to Join"
-                        : YARG.Online.OnlineSessionManager.IsOnline
-                            ? $"Open Seat {i + 1} · Local or Online Friend"
-                            : $"Open Seat {i + 1} · Drop-In or Online Co-Op";
-                    var txt = MaterialLayout.CreateText(emptyCard, prompt, 13.5f, MaterialTokens.TextMuted, FontWeight.SemiBold);
-                    MaterialLayout.SetLayout(txt, height: 20f, flexW: 1f, flexH: 0f);
+                    var iconTile = MaterialLayout.CreateSdfSurface(emptyCard, "AddIcon", MaterialTokens.OutlineVariant, radius: 14f).rectTransform;
+                    MaterialLayout.SetLayout(iconTile, width: 42f, height: 42f, flexW: 0f, flexH: 0f);
+                    MaterialLayout.AddHLayout(iconTile, align: TextAnchor.MiddleCenter);
+                    if (MaterialLayout.CreateIcon(iconTile, "add", 20f, MaterialTokens.OnSurfaceVariant) == null)
+                    {
+                        var plus = MaterialLayout.CreateDisplayText(iconTile, "+", 22f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+                        MaterialLayout.SetLayout(plus, width: 24f, height: 24f);
+                    }
+
+                    var col = MaterialLayout.CreateChild(emptyCard, "EmptyInfo");
+                    MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f, minW: 0f);
+                    MaterialLayout.AddVLayout(col, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+
+                    var prompt = MaterialLayout.CreateText(col, "Press Start to Join", 15.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold);
+                    MaterialLayout.SetLayout(prompt, height: 20f, flexW: 1f, flexH: 0f);
+
+                    var sub = MaterialLayout.CreateText(col, "Guitar, Drums, Mic or Online", 13f, MaterialTokens.OnSurfaceMuted, FontWeight.Regular);
+                    MaterialLayout.SetLayout(sub, height: 18f, flexW: 1f, flexH: 0f);
 
                     MaterialLayout.MakeInteractive(emptyCard, ToggleOvershellLineup);
                 }
@@ -802,8 +904,57 @@ namespace YARG.Menu.Main
 
         // ---- Locked 5-Fret Actions ----
 
-        protected override void OnNavigateVertical(int delta) => _navSpine.MoveFocus(delta);
-        protected override void OnFretGreen() => _navSpine.ConfirmFocused();
+        protected override void OnNavigateVertical(int delta)
+        {
+            if (_inSecondaryRow)
+            {
+                _inSecondaryRow = false;
+                UpdateSecondaryPillFocusVisuals();
+                _navSpine.SetFocusedIndex(delta > 0 ? 0 : _navSpine.Count - 1, notify: true, scrollToFocused: false);
+                return;
+            }
+
+            if (delta > 0 && _navSpine.FocusedIndex == _navSpine.Count - 1 && _secondaryPills.Count > 0)
+            {
+                _inSecondaryRow = true;
+                _secondaryFocusIdx = 0;
+                UpdateSecondaryPillFocusVisuals();
+                return;
+            }
+
+            if (delta < 0 && _navSpine.FocusedIndex == 0 && _secondaryPills.Count > 0)
+            {
+                _inSecondaryRow = true;
+                _secondaryFocusIdx = 0;
+                UpdateSecondaryPillFocusVisuals();
+                return;
+            }
+
+            _navSpine.MoveFocus(delta);
+        }
+
+        protected override void OnNavigateHorizontal(int delta)
+        {
+            if (!_inSecondaryRow || _secondaryPills.Count == 0)
+            {
+                return;
+            }
+
+            _secondaryFocusIdx = ((_secondaryFocusIdx + delta) % _secondaryPills.Count + _secondaryPills.Count) % _secondaryPills.Count;
+            UpdateSecondaryPillFocusVisuals();
+        }
+
+        protected override void OnFretGreen()
+        {
+            if (_inSecondaryRow && _secondaryFocusIdx >= 0 && _secondaryFocusIdx < _secondaryPills.Count)
+            {
+                _secondaryPills[_secondaryFocusIdx].Action.Invoke();
+                return;
+            }
+
+            _navSpine.ConfirmFocused();
+        }
+
         protected override void OnFretRed() => ConfirmExit();
 
         private void ConfirmExit()
@@ -836,6 +987,7 @@ namespace YARG.Menu.Main
                 btn.Text.text = "Exit";
             }
         }
+
         protected override void OnFretYellow() => MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.BandSelect);
         protected override void OnFretBlue() => ToggleOvershellLineup();
         protected override void OnFretOrange() => MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.GearShop);
@@ -856,11 +1008,14 @@ namespace YARG.Menu.Main
                         MenuManager.Instance.OpenOrFocusMenu(band != null ? MenuManager.Menu.TourHub : MenuManager.Menu.BandSelect);
                     }
                     break;
+                case "quickplay":
+                    QuickPlay();
+                    break;
                 case "online_coop":
                     MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby);
                     break;
-                case "quickplay":
-                    QuickPlay();
+                case "gear_shop":
+                    MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.GearShop);
                     break;
                 case "practice_modes":
                     GameModes();
