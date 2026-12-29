@@ -131,8 +131,25 @@ namespace YARG.Audio.BASS.Asio
 
         public bool SetOutputVolume(double volume)
         {
+            double clamped = Math.Clamp(volume, 0.0, 1.0);
             BassAsio.CurrentDevice = _deviceId;
-            return BassAsio.ChannelSetVolume(false, MASTER_CHANNEL, volume);
+            if (BassAsio.ChannelSetVolume(false, MASTER_CHANNEL, clamped))
+            {
+                return true;
+            }
+
+            // Fallback for ASIO drivers that reject MASTER_CHANNEL (-1): scale each hardware output channel directly
+            if (OutputCount <= 0)
+            {
+                return false;
+            }
+
+            bool allOk = true;
+            for (int ch = 0; ch < OutputCount; ch++)
+            {
+                allOk &= BassAsio.ChannelSetVolume(false, ch, clamped);
+            }
+            return allOk;
         }
 
         public bool ActivateInput(BassAsioInput input)

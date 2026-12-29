@@ -272,7 +272,7 @@ namespace YARG.Tour
                     });
                 }
 
-                var tags = new List<string> { "artist_cover", "dynamic_tribute", slug };
+                var tags = new List<string> { "dynamic_tribute", "artist_cover", slug };
                 var topGenre = uniqueTracks
                     .Where(t => !string.IsNullOrWhiteSpace(t.Genre))
                     .GroupBy(t => t.Genre.Trim(), StringComparer.OrdinalIgnoreCase)
@@ -282,6 +282,16 @@ namespace YARG.Tour
                 if (!string.IsNullOrWhiteSpace(topGenre))
                 {
                     tags.Add(Slugify(topGenre));
+                }
+
+                var (artistUnlockTag, artistShopTags) = ResolveDynamicShopUnlockTags(
+                    TourCategory.Artist, topGenre ?? displayArtist, uniqueTracks);
+                foreach (string shopTag in artistShopTags)
+                {
+                    if (!tags.Contains(shopTag, StringComparer.OrdinalIgnoreCase))
+                    {
+                        tags.Add(shopTag);
+                    }
                 }
 
                 target.Add(new TourDefinition
@@ -297,7 +307,7 @@ namespace YARG.Tour
                     CompletionBonusCash = 600 + gigCount * 250,
                     CompletionBonusFans = 350 + gigCount * 220,
                     CompletionForgeTokens = gigCount >= 3 ? 1 : 0,
-                    UnlockShopTag = "artist_cover",
+                    UnlockShopTag = artistUnlockTag,
                     IsDynamic = true,
                     Gigs = gigs,
                 });
@@ -350,6 +360,17 @@ namespace YARG.Tour
                         MaxDifficulty = maxDiff,
                     });
 
+                var genreTags = new List<string> { "genre_circuit", slug };
+                var (genreUnlockTag, genreShopTags) = ResolveDynamicShopUnlockTags(
+                    TourCategory.Genre, genreName, kv.Value);
+                foreach (string shopTag in genreShopTags)
+                {
+                    if (!genreTags.Contains(shopTag, StringComparer.OrdinalIgnoreCase))
+                    {
+                        genreTags.Add(shopTag);
+                    }
+                }
+
                 target.Add(new TourDefinition
                 {
                     Id = tourId,
@@ -358,12 +379,12 @@ namespace YARG.Tour
                     Description = $"Dynamic progressive {genreName} tour generated directly from your installed song library.",
                     Category = TourCategory.Genre,
                     BandFormat = "Full Band",
-                    Tags = new List<string> { "genre_circuit", slug },
+                    Tags = genreTags,
                     DifficultyProgression = "Era 1 -> Era 4",
                     CompletionBonusCash = 1200 + gigCount * 200,
                     CompletionBonusFans = 800 + gigCount * 200,
                     CompletionForgeTokens = 1,
-                    UnlockShopTag = "genre_master",
+                    UnlockShopTag = genreUnlockTag,
                     IsDynamic = true,
                     Gigs = gigs,
                 });
@@ -376,7 +397,8 @@ namespace YARG.Tour
             {
                 int yearMin = decade;
                 int yearMax = decade + 9;
-                int count = pool.Count(s => s.Year >= yearMin && s.Year <= yearMax);
+                var decadeTracks = pool.Where(s => s.Year >= yearMin && s.Year <= yearMax).ToList();
+                int count = decadeTracks.Count;
                 if (count < MIN_DECADE_SONGS)
                 {
                     continue;
@@ -401,6 +423,17 @@ namespace YARG.Tour
                         MaxDifficulty = maxDiff,
                     });
 
+                var decadeTags = new List<string> { "decade_tour", $"{decade}s", $"decade_{decade}s" };
+                var (decadeUnlockTag, decadeShopTags) = ResolveDynamicShopUnlockTags(
+                    TourCategory.Decade, $"{decade}s", decadeTracks, decade: decade);
+                foreach (string shopTag in decadeShopTags)
+                {
+                    if (!decadeTags.Contains(shopTag, StringComparer.OrdinalIgnoreCase))
+                    {
+                        decadeTags.Add(shopTag);
+                    }
+                }
+
                 target.Add(new TourDefinition
                 {
                     Id = tourId,
@@ -409,12 +442,12 @@ namespace YARG.Tour
                     Description = $"Travel across the {decade}s from warm-up radio hits to stadium headliners.",
                     Category = TourCategory.Decade,
                     BandFormat = "Full Band",
-                    Tags = new List<string> { "decade_tour", $"{decade}s" },
+                    Tags = decadeTags,
                     DifficultyProgression = "Era 1 -> Era 4",
                     CompletionBonusCash = 1500,
                     CompletionBonusFans = 1100,
                     CompletionForgeTokens = 1,
-                    UnlockShopTag = $"decade_{decade}s",
+                    UnlockShopTag = decadeUnlockTag,
                     IsDynamic = true,
                     Gigs = gigs,
                 });
@@ -469,6 +502,17 @@ namespace YARG.Tour
                         MaxDifficulty = maxDiff,
                     });
 
+                var sourceTags = new List<string> { "source_pack", slug, rawSource.ToLowerInvariant(), $"source_{slug}" };
+                var (sourceUnlockTag, sourceShopTags) = ResolveDynamicShopUnlockTags(
+                    TourCategory.GameAndDlc, displaySource, kv.Value, rawSource: rawSource);
+                foreach (string shopTag in sourceShopTags)
+                {
+                    if (!sourceTags.Contains(shopTag, StringComparer.OrdinalIgnoreCase))
+                    {
+                        sourceTags.Add(shopTag);
+                    }
+                }
+
                 target.Add(new TourDefinition
                 {
                     Id = tourId,
@@ -477,12 +521,12 @@ namespace YARG.Tour
                     Description = $"Auto-generated pack tour featuring {displaySource} tracks sorted from opener to finale.",
                     Category = TourCategory.GameAndDlc,
                     BandFormat = "Full Band",
-                    Tags = new List<string> { "source_pack", slug, rawSource.ToLowerInvariant() },
+                    Tags = sourceTags,
                     DifficultyProgression = "Era 1 -> Era 4",
                     CompletionBonusCash = 1400,
                     CompletionBonusFans = 1000,
                     CompletionForgeTokens = 1,
-                    UnlockShopTag = $"source_{slug}",
+                    UnlockShopTag = sourceUnlockTag,
                     IsDynamic = true,
                     Gigs = gigs,
                 });
@@ -640,6 +684,140 @@ namespace YARG.Tour
             if (pct <= 0.55) return 2;
             if (pct <= 0.82) return 3;
             return 4;
+        }
+
+        /// <summary>
+        /// Maps dynamically synthesized Artist, Genre, Decade, and Source tours onto real Tour Gear Shop
+        /// unlock tags (<c>artist_cover</c>, <c>dynamic_tribute</c>, <c>90s_grunge</c>, <c>classic_rock</c>,
+        /// <c>indie_pop</c>, <c>metal_shred</c>, <c>real_guitar</c>) so dynamic tours surface genuine
+        /// Tour-Exclusive Shop Unlocks instead of 0 unlocks.
+        /// </summary>
+        public static (string UnlockShopTag, List<string> ShopTags) ResolveDynamicShopUnlockTags(
+            TourCategory category,
+            string? primaryLabel,
+            IReadOnlyList<TourSongCandidate>? tracks,
+            int? decade = null,
+            string? rawSource = null)
+        {
+            var matched = new List<string>(4);
+            void AddTag(string t)
+            {
+                if (!string.IsNullOrWhiteSpace(t) && !matched.Contains(t, StringComparer.OrdinalIgnoreCase))
+                {
+                    matched.Add(t);
+                }
+            }
+
+            string label = (primaryLabel ?? string.Empty).Trim().ToLowerInvariant();
+            string src = (rawSource ?? string.Empty).Trim().ToLowerInvariant();
+
+            // Dominant genre & decade from the tour's track pool
+            string topGenre = string.Empty;
+            int tracks90s = 0;
+            int tracks70s80s = 0;
+            int tracksModern = 0;
+            int realGuitarTracks = 0;
+            int totalTracks = tracks?.Count ?? 0;
+
+            if (tracks != null && totalTracks > 0)
+            {
+                var genreCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < totalTracks; i++)
+                {
+                    var tr = tracks[i];
+                    if (tr.HasRealGuitar) realGuitarTracks++;
+                    if (tr.Year is >= 1990 and <= 1999) tracks90s++;
+                    else if (tr.Year is >= 1960 and <= 1989) tracks70s80s++;
+                    else if (tr.Year >= 2010) tracksModern++;
+
+                    string g = (tr.Genre ?? string.Empty).Trim();
+                    if (g.Length > 0)
+                    {
+                        genreCounts.TryGetValue(g, out int prev);
+                        genreCounts[g] = prev + 1;
+                    }
+                }
+
+                int bestCount = 0;
+                foreach (var kv in genreCounts)
+                {
+                    if (kv.Value > bestCount)
+                    {
+                        bestCount = kv.Value;
+                        topGenre = kv.Key.ToLowerInvariant();
+                    }
+                }
+            }
+
+            string combinedGenre = $"{label} {topGenre}";
+
+            if (category == TourCategory.Artist)
+            {
+                AddTag("artist_cover");
+                AddTag("dynamic_tribute");
+            }
+
+            // Thematic Genre / Era / Source Shop Tag Classification
+            bool isMetal = ContainsAny(combinedGenre, "metal", "thrash", "shred", "hardcore", "deathcore", "prog")
+                || src == "ghm";
+            bool isGrunge90s = ContainsAny(combinedGenre, "grunge", "alternative", "alt-rock", "alt rock", "punk", "emo", "skate")
+                || decade == 1990
+                || (totalTracks > 0 && tracks90s * 2 >= totalTracks && !ContainsAny(combinedGenre, "country", "pop", "dance"));
+            bool isIndiePop = ContainsAny(combinedGenre, "indie", "pop", "folk", "acoustic", "synth", "new wave", "electronic", "dance", "r&b", "soul", "hip-hop", "hip hop", "rap")
+                || decade is 2010 or 2020
+                || (totalTracks > 0 && tracksModern * 2 >= totalTracks && !isMetal);
+            bool isClassicRock = ContainsAny(combinedGenre, "classic rock", "rock", "blues", "southern", "country", "glam", "hard rock")
+                || decade is 1970 or 1980 or 2000
+                || (totalTracks > 0 && tracks70s80s * 2 >= totalTracks)
+                || src is "rb1" or "rb2" or "gh1" or "gh2" or "gh3" or "ghwt" or "ghvh";
+
+            // Put explicit genre match (e.g. Metal -> metal_shred) ahead of decade fallback (e.g. 1986 -> classic_rock)
+            if (isMetal) AddTag("metal_shred");
+            if (isGrunge90s) AddTag("90s_grunge");
+            if (isIndiePop) AddTag("indie_pop");
+            if (isClassicRock) AddTag("classic_rock");
+
+            if (realGuitarTracks >= 2 || (totalTracks > 0 && realGuitarTracks * 2 >= totalTracks))
+            {
+                AddTag("real_guitar");
+            }
+
+            // Guarantee every dynamic tour has at least one shop-unlocking tag
+            if (matched.Count == 0 || (category != TourCategory.Artist && !matched.Any(IsShopCatalogTag)))
+            {
+                AddTag(decade is 1990 ? "90s_grunge" : decade is 2010 or 2020 ? "indie_pop" : "classic_rock");
+            }
+
+            string primaryUnlock = category == TourCategory.Artist
+                ? "artist_cover"
+                : matched.FirstOrDefault(IsShopCatalogTag) ?? matched[0];
+
+            return (primaryUnlock, matched);
+        }
+
+        private static bool IsShopCatalogTag(string tag) =>
+            string.Equals(tag, "artist_cover", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(tag, "90s_grunge", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(tag, "classic_rock", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(tag, "indie_pop", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(tag, "metal_shred", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(tag, "real_guitar", StringComparison.OrdinalIgnoreCase);
+
+        private static bool ContainsAny(string haystack, params string[] needles)
+        {
+            if (string.IsNullOrEmpty(haystack))
+            {
+                return false;
+            }
+
+            for (int i = 0; i < needles.Length; i++)
+            {
+                if (haystack.IndexOf(needles[i], StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 

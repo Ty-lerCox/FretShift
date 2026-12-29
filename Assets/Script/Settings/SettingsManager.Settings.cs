@@ -610,6 +610,7 @@ namespace YARG.Settings
                 new(0.5f, v => GlobalAudioHandler.SetVolumeSetting(SongStem.Metronome, v));
 
             public VolumeSetting PreviewVolume { get; } = new(0.25f);
+            public ToggleSetting MenuMusicEnabled { get; } = new(false, MenuMusicEnabledCallback);
             public VolumeSetting MusicPlayerVolume { get; } = new(0.15f, MusicPlayerVolumeCallback);
             public VolumeSetting VocalMonitoring { get; } =
                 new(0.7f, 1f, VocalMonitoringCallback);
@@ -654,6 +655,9 @@ namespace YARG.Settings
 
             /// <summary>Keep Standard E tuning for uniformly detuned songs (e.g. D-Standard) and pitch-shift guitar monitoring instead</summary>
             public ToggleSetting RealGuitarKeepStandardTuning { get; } = new(true);
+
+            /// <summary>Opt-in Smart Capo Auto-Drop (off by default = Keep Original Capo / Pure Digital Transpose like a drop pedal)</summary>
+            public ToggleSetting RealGuitarSmartCapoSubtraction { get; } = new(false);
 
             /// <summary>How loud you hear your own guitar in Real Guitar</summary>
             public VolumeSetting RealGuitarVolume { get; } = new(0.8f);
@@ -1456,6 +1460,16 @@ namespace YARG.Settings
                 {
                     BindingsContainer.ResolveMicrophones();
                 }
+            }
+
+            private static void MenuMusicEnabledCallback(bool enabled)
+            {
+                if (!IsInitialized)
+                {
+                    return;
+                }
+
+                HelpBar.Instance?.MusicPlayer.ApplyMenuMusicSetting(enabled);
             }
 
             private static void MusicPlayerVolumeCallback(float volume)

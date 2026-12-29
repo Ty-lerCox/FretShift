@@ -330,19 +330,38 @@ namespace YARG.Tour
                 }
             }
 
+            var activeTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(activeTourTag))
+            {
+                foreach (var part in activeTourTag!.Split(','))
+                {
+                    string t = part.Trim();
+                    if (t.Length > 0)
+                    {
+                        activeTags.Add(t);
+                    }
+                }
+            }
+
             bool activeIsTribute = (!string.IsNullOrWhiteSpace(activeTourId) &&
                     activeTourId!.Trim().StartsWith("artist_", StringComparison.OrdinalIgnoreCase))
-                || (!string.IsNullOrWhiteSpace(activeTourTag) && IsArtistTributeTag(activeTourTag!.Trim()));
+                || activeTags.Contains("artist_cover")
+                || activeTags.Contains("dynamic_tribute");
 
-            string? cleanActiveTag = string.IsNullOrWhiteSpace(activeTourTag) ? null : activeTourTag!.Trim();
+            if (activeIsTribute)
+            {
+                activeTags.Add("artist_cover");
+                activeTags.Add("dynamic_tribute");
+            }
+
+            if (activeTags.Count == 0)
+            {
+                return false;
+            }
+
             foreach (var reqTag in item.EnumerateRequiredTourTags())
             {
-                if (cleanActiveTag != null && string.Equals(reqTag, cleanActiveTag, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-
-                if (activeIsTribute && IsArtistTributeTag(reqTag))
+                if (activeTags.Contains(reqTag))
                 {
                     return true;
                 }

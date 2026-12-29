@@ -9,6 +9,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using YARG.Accounts;
 using YARG.Core;
+using YARG.Core.Audio;
 using YARG.Core.Chart.RealGuitar;
 using YARG.Core.Game;
 using YARG.Core.Song;
@@ -17,7 +18,9 @@ using YARG.Menu.MusicLibrary;
 using YARG.Menu.Persistent;
 using YARG.Player;
 using YARG.Playlists;
+using YARG.Settings;
 using YARG.Song;
+using YARG.Tour;
 using YARG.UI.Material10Ft;
 
 namespace YARG.Menu.DifficultySelect
@@ -36,6 +39,7 @@ namespace YARG.Menu.DifficultySelect
         private static readonly float[] SPEED_STEPS = { 1.0f, 0.90f, 0.80f, 0.75f, 1.10f };
 
         private static float _songSpeed = 1f;
+        private static readonly LiveVocalMixerState _lobbyVocalMixer = new();
         private static readonly Dictionary<string, SongVocalPitchProfile> _vocalProfileCache = new(StringComparer.OrdinalIgnoreCase);
         private static readonly HashSet<string> _vocalProfileLoading = new(StringComparer.OrdinalIgnoreCase);
 
@@ -52,9 +56,14 @@ namespace YARG.Menu.DifficultySelect
         [SerializeField] private TextMeshProUGUI? _headerText;
 
         private readonly HashSet<Guid> _sittingOutProfileIds = new();
+        private readonly HashSet<Guid> _unchartedProfileIds = new();
         private List<YargPlayer> _humanPlayers = new();
         private int _focusedSeatIndex;
         private int _currentTranspose;
+        private string _lastAutoResolvedSongHash = string.Empty;
+
+        private bool IsSeatSittingOut(Guid profileId) =>
+            _sittingOutProfileIds.Contains(profileId) || _unchartedProfileIds.Contains(profileId);
 
         private MaterialScreenShell _shell = null!;
         private TopHeaderBar _header = null!;
@@ -67,6 +76,8 @@ namespace YARG.Menu.DifficultySelect
         private TextMeshProUGUI _vocalSub = null!;
         private TextMeshProUGUI _capoVal = null!;
         private TextMeshProUGUI _capoSub = null!;
+        private Image _capoModeChipBg = null!;
+        private TextMeshProUGUI _capoModeChipTxt = null!;
         private TextMeshProUGUI _speedVal = null!;
         private TextMeshProUGUI _speedSub = null!;
 
@@ -79,13 +90,60 @@ namespace YARG.Menu.DifficultySelect
         protected override void OnScreenOpened()
         {
             _sittingOutProfileIds.Clear();
+            _unchartedProfileIds.Clear();
+            _lastAutoResolvedSongHash = string.Empty;
             _focusedSeatIndex = 0;
 
             var song = GlobalVariables.State.CurrentSong;
             _currentTranspose = song != null ? SongTransposeContainer.GetTransposeSemitones(song) : 0;
+            if (SettingsManager.Settings != null)
+            {
+                _lobbyVocalMixer.SyncFromCurrent(SettingsManager.Settings.VocalsVolume.Value);
+            }
+            AutoResolveSeatsForSong(song);
             if (song != null)
             {
                 EnsureVocalProfileLoadedAsync(song).Forget();
+            }
+        }
+
+        private void AutoResolveSeatsForSong(SongEntry? song)
+        {
+            _unchartedProfileIds.Clear();
+            _lastAutoResolvedSongHash = song != null ? song.Hash.ToString() : string.Empty;
+            if (song == null)
+            {
+                return;
+            }
+
+            bool anyMutated = false;
+            foreach (var p in PlayerContainer.Players)
+            {
+                if (p.Profile.IsBot)
+                {
+                    continue;
+                }
+
+                bool hasChartedPart = LobbyInstrumentResolver.AutoResolveProfileForSong(
+                    song,
+                    p.Profile,
+                    out _,
+                    out bool mutated);
+
+                if (mutated)
+                {
+                    anyMutated = true;
+                }
+
+                if (!hasChartedPart)
+                {
+                    _unchartedProfileIds.Add(p.Profile.Id);
+                }
+            }
+
+            if (anyMutated)
+            {
+                PlayerContainer.SaveProfiles();
             }
         }
 
@@ -122,7 +180,7 @@ namespace YARG.Menu.DifficultySelect
 
             MountKeyShiftTile(strip, out _keyShiftVal, out _keyShiftSub);
             MountVocalAutoFitTile(strip, out _vocalKicker, out _vocalVal, out _vocalSub, ApplyVocalAutoFit);
-            MountInfoTile(strip, "SMART CAPO SUBTRACTION", MaterialTokens.EmeraldMint, out _capoVal, out _capoSub, null);
+            MountSmartCapoTile(strip, out _capoVal, out _capoSub, out _capoModeChipBg, out _capoModeChipTxt, ToggleLobbySmartCapoMode);
             MountInfoTile(strip, "SONG SPEED [BLUE]", MaterialTokens.TextSecondary, out _speedVal, out _speedSub, CycleSongSpeed);
 
             // 2. Multi-Seat Ready Columns (flexH = 1)
@@ -213,6 +271,52 @@ namespace YARG.Menu.DifficultySelect
             MaterialLayout.MakeInteractive(tile, onClick);
         }
 
+        private static void MountSmartCapoTile(
+            RectTransform parent,
+            out TextMeshProUGUI valTxt,
+            out TextMeshProUGUI subTxt,
+            out Image modeChipBg,
+            out TextMeshProUGUI modeChipTxt,
+            Action onToggleMode)
+        {
+            var tile = MaterialLayout.CreatePanel(
+                parent,
+                "Tile_SmartCapo",
+                MaterialTokens.BgTonal,
+                radius: 14,
+                borderColor: MaterialTokens.WithAlpha(MaterialTokens.EmeraldMint, 0.34f),
+                borderThickness: 1,
+                raycastTarget: true);
+            MaterialLayout.SetLayout(tile, width: 100f, flexW: 1f, flexH: 1f);
+            MaterialLayout.AddVLayout(tile, spacing: 3f, padding: new RectOffset(14, 14, 9, 9), align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+
+            var topRow = MaterialLayout.CreateChild(tile, "SmartCapoHead");
+            MaterialLayout.SetLayout(topRow, height: 18f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(topRow, spacing: 6f, align: TextAnchor.MiddleLeft);
+
+            var k = MaterialLayout.CreateText(topRow, "REAL GUITAR CAPO", 11.5f, MaterialTokens.EmeraldMint, FontWeight.Bold, uppercase: true, allowOverflow: true);
+            k.characterSpacing = 1.2f;
+            MaterialLayout.SetLayout(k, height: 16f, flexW: 1f, flexH: 0f);
+
+            var chip = MaterialLayout.CreatePanel(topRow, "CapoModeChip", MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.20f), radius: 7);
+            modeChipBg = chip.GetComponent<Image>();
+            MaterialLayout.SetLayout(chip, height: 18f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(chip, padding: new RectOffset(7, 7, 0, 0), align: TextAnchor.MiddleCenter);
+            modeChipTxt = MaterialLayout.CreateText(chip, "KEEP CAPO", 10.5f, MaterialTokens.EmeraldBright, FontWeight.Heavy, TextAlignmentOptions.Center, uppercase: true, allowOverflow: true);
+            MaterialLayout.SetLayout(modeChipTxt, height: 14f, flexW: 0f, flexH: 0f);
+
+            valTxt = MaterialLayout.CreateText(tile, string.Empty, 20f, MaterialTokens.EmeraldMint, FontWeight.Heavy, uppercase: true, allowOverflow: false);
+            valTxt.enableAutoSizing = true;
+            valTxt.fontSizeMin = 13.5f;
+            valTxt.fontSizeMax = 20.5f;
+            MaterialLayout.SetLayout(valTxt, height: MaterialLayout.SafeLineHeight(21f), flexW: 1f, flexH: 0f);
+
+            subTxt = MaterialLayout.CreateText(tile, string.Empty, 12.5f, MaterialTokens.TextSecondary, FontWeight.Regular);
+            MaterialLayout.SetLayout(subTxt, height: 18f, flexW: 1f, flexH: 0f);
+
+            MaterialLayout.MakeInteractive(tile, onToggleMode);
+        }
+
         private static void MountInfoTile(
             RectTransform parent,
             string kicker,
@@ -252,17 +356,31 @@ namespace YARG.Menu.DifficultySelect
         {
             string dot = MaterialTokens.MidDot();
             var song = GlobalVariables.State.CurrentSong;
+            string songHash = song != null ? song.Hash.ToString() : string.Empty;
+            if (!string.Equals(songHash, _lastAutoResolvedSongHash, StringComparison.Ordinal))
+            {
+                AutoResolveSeatsForSong(song);
+            }
+
             _humanPlayers = PlayerContainer.Players.Where(p => !p.Profile.IsBot).ToList();
             if (_humanPlayers.Count > 0)
             {
                 _focusedSeatIndex = Mathf.Clamp(_focusedSeatIndex, 0, _humanPlayers.Count - 1);
             }
 
-            int readyCount = _humanPlayers.Count(p => !_sittingOutProfileIds.Contains(p.Profile.Id));
+            int readyCount = _humanPlayers.Count(p => !IsSeatSittingOut(p.Profile.Id));
             int validYear = song != null && song.YearAsNumber > 0 && song.YearAsNumber < 3000 ? song.YearAsNumber : 0;
             string titleStr = song != null
                 ? $"{song.Name.Original}  —  {song.Artist.Original}" + (validYear > 0 ? $" ({validYear})" : string.Empty)
                 : "PRE-SONG LOBBY";
+
+            float guideVocVol = SettingsManager.Settings?.VocalsVolume?.Value ?? 1f;
+            bool guideMuted = LiveVocalMixerState.IsMuted(guideVocVol);
+            Color guideCol = guideMuted
+                ? MaterialTokens.Amber
+                : guideVocVol < 0.95f
+                    ? MaterialTokens.Sky
+                    : MaterialTokens.EmeraldMint;
 
             _header.Bind(new TopHeaderProps
             {
@@ -270,6 +388,11 @@ namespace YARG.Menu.DifficultySelect
                 TitleFontSize = 32f,
                 RightPills = new[]
                 {
+                    new HeaderPillItem(
+                        LiveVocalMixerState.FormatGuideVocalsPill(guideVocVol),
+                        guideCol,
+                        MaterialTokens.WithAlpha(guideCol, 0.16f),
+                        CycleLobbyGuideVocals),
                     new HeaderPillItem(
                         $"1-CLICK READY {dot} {readyCount} / {Math.Max(1, _humanPlayers.Count)} READY",
                         MaterialTokens.EmeraldBright,
@@ -310,6 +433,12 @@ namespace YARG.Menu.DifficultySelect
             bool hasVocals = song != null && (song.HasInstrument(Instrument.Vocals) || song.HasInstrument(Instrument.Harmony));
             BindVocalAutoFitTile(song, hasVocals, dot);
 
+            bool keepStandard = SettingsManager.Settings?.RealGuitarKeepStandardTuning?.Value ?? true;
+            bool smartCapo = SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? false;
+            _capoModeChipTxt.text = smartCapo ? "AUTO-DROP" : "KEEP CAPO";
+            _capoModeChipTxt.color = smartCapo ? MaterialTokens.CyanDarkText : MaterialTokens.EmeraldBright;
+            _capoModeChipBg.color = smartCapo ? MaterialTokens.Gold : MaterialTokens.WithAlpha(MaterialTokens.Emerald, 0.22f);
+
             var link = song?.TryLoadRealGuitarLink();
             if (link != null)
             {
@@ -332,16 +461,31 @@ namespace YARG.Menu.DifficultySelect
                     arr = null;
                 }
 
-                var plan = RealGuitarTranspose.ComputeForArrangement(arr, _currentTranspose);
-                _capoVal.text = plan.EffectiveCapo == 0
-                    ? "NO CAPO -> PLAY OPEN"
-                    : $"CAPO FRET {plan.EffectiveCapo}";
-                _capoSub.text = $"Chart Capo {plan.OriginalCapo} + {_currentTranspose:+#;-#;0} st -> Monitor {plan.GuitarMonitorShift:+#;-#;0} st";
+                var plan = RealGuitarTranspose.ComputeForArrangement(arr, _currentTranspose, keepStandard, smartCapo);
+                if (!smartCapo)
+                {
+                    _capoVal.text = plan.FormatCapoStatusBanner();
+                    _capoVal.color = MaterialTokens.EmeraldMint;
+                    _capoSub.text = plan.OriginalCapo > 0
+                        ? $"Keep Capo on Fret {plan.OriginalCapo} {dot} Original shapes (Click for Auto-Drop)"
+                        : $"Pure Digital Transpose {dot} Click for Smart Capo Auto-Drop";
+                }
+                else
+                {
+                    _capoVal.text = plan.FormatCapoStatusBanner();
+                    _capoVal.color = plan.CapoDrop > 0 ? MaterialTokens.Gold : MaterialTokens.EmeraldMint;
+                    _capoSub.text = $"Chart Capo {plan.OriginalCapo} + {_currentTranspose:+#;-#;0} st -> Monitor {plan.GuitarMonitorShift:+#;-#;0} st";
+                }
             }
             else
             {
-                _capoVal.text = _currentTranspose == 0 ? "STANDARD E · DIRECT" : $"MONITOR {_currentTranspose:+#;-#;0} ST";
-                _capoSub.text = "Virtual tuning & Real Guitar DSP ready";
+                _capoVal.text = _currentTranspose == 0
+                    ? "STANDARD E · DIRECT"
+                    : $"OPEN NECK · DIGITAL SHIFT {_currentTranspose:+#;-#;0} ST";
+                _capoVal.color = smartCapo ? MaterialTokens.Gold : MaterialTokens.EmeraldMint;
+                _capoSub.text = smartCapo
+                    ? $"Smart Capo: Auto-Drop ON {dot} Click for Keep Capo"
+                    : $"Keep Original Capo (Digital Shift) {dot} Click for Auto-Drop";
             }
 
             int spdPct = Mathf.RoundToInt(_songSpeed * 100f);
@@ -392,8 +536,11 @@ namespace YARG.Menu.DifficultySelect
                 var account = AccountContainer.GetActiveAccount(profile.Id);
                 var badge = account != null ? AccountContainer.GetEquippedBadge(account.Id) : null;
                 bool isFocusedCol = i == _focusedSeatIndex;
-                bool sittingOut = _sittingOutProfileIds.Contains(profile.Id);
+                bool isUncharted = _unchartedProfileIds.Contains(profile.Id);
+                bool sittingOut = IsSeatSittingOut(profile.Id);
                 Color accent = seatAccents[i % seatAccents.Length];
+                var canonicalParts = LobbyInstrumentResolver.GetCanonicalChartedParts(song, profile.GameMode);
+                bool canSwitchParts = !isUncharted && canonicalParts.Count > 1;
 
                 var colCard = MaterialLayout.CreatePanel(
                     _columnsHost,
@@ -405,17 +552,18 @@ namespace YARG.Menu.DifficultySelect
                     raycastTarget: true);
                 MaterialLayout.SetLayout(colCard, width: 100f, flexW: 1f, flexH: 1f);
                 var cg = colCard.gameObject.AddComponent<CanvasGroup>();
-                cg.alpha = sittingOut ? 0.48f : 1f;
+                cg.alpha = sittingOut ? 0.54f : 1f;
 
-                MaterialLayout.AddVLayout(colCard, spacing: 10f, padding: new RectOffset(18, 18, 16, 16), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+                MaterialLayout.AddVLayout(colCard, spacing: 9f, padding: new RectOffset(18, 18, 15, 15), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
                 // Seat Header: Player Name + Badge
                 var head = MaterialLayout.CreateChild(colCard, "Head");
-                MaterialLayout.SetLayout(head, height: 34f, flexW: 1f, flexH: 0f);
+                MaterialLayout.SetLayout(head, height: 32f, flexW: 1f, flexH: 0f);
                 MaterialLayout.AddHLayout(head, spacing: 8f, align: TextAnchor.MiddleLeft);
 
-                var nm = MaterialLayout.CreateText(head, account?.DisplayName ?? profile.Name, 24f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true);
-                MaterialLayout.SetLayout(nm, height: MaterialLayout.SafeLineHeight(24f), flexW: 1f, flexH: 0f);
+                string seatDisplayName = account?.DisplayName ?? profile.Name;
+                var nm = MaterialLayout.CreateText(head, seatDisplayName, 23f, MaterialTokens.TextBright, FontWeight.Heavy, uppercase: true);
+                MaterialLayout.SetLayout(nm, height: MaterialLayout.SafeLineHeight(23f), flexW: 1f, flexH: 0f);
 
                 if (badge != null)
                 {
@@ -423,62 +571,138 @@ namespace YARG.Menu.DifficultySelect
                     MaterialLayout.SetLayout(bTxt, height: 20f, flexW: 0f, flexH: 0f);
                 }
 
-                var instTxt = MaterialLayout.CreateText(colCard, profile.CurrentInstrument.ToString().ToUpperInvariant(), 13f, accent, FontWeight.Bold, uppercase: true);
-                instTxt.characterSpacing = 1.2f;
+                // Clickable Part Switcher Pill (cycles ONLY instruments actually charted for this GameMode on this song!)
+                Color partCol = isUncharted ? MaterialTokens.AmberSoft : accent;
+                var partPill = MaterialLayout.CreatePanel(
+                    colCard,
+                    "PartSwitcherPill",
+                    MaterialTokens.BgWell,
+                    radius: 9,
+                    borderColor: MaterialTokens.WithAlpha(partCol, canSwitchParts ? 0.52f : 0.24f),
+                    borderThickness: 1,
+                    raycastTarget: true);
+                MaterialLayout.SetLayout(partPill, height: 32f, flexW: 1f, flexH: 0f);
+                MaterialLayout.AddHLayout(partPill, spacing: 6f, padding: new RectOffset(11, 11, 0, 0), align: TextAnchor.MiddleLeft);
+
+                string partLabel = isUncharted
+                    ? $"NO {profile.GameMode.ToString().ToUpperInvariant()} PART"
+                    : LobbyInstrumentResolver.FormatSeatPartLabel(song, profile);
+                var instTxt = MaterialLayout.CreateText(
+                    partPill,
+                    canSwitchParts ? $"{partLabel}  ▾" : partLabel,
+                    12.5f,
+                    partCol,
+                    FontWeight.Heavy,
+                    uppercase: true);
+                instTxt.characterSpacing = 0.8f;
                 MaterialLayout.SetLayout(instTxt, height: 18f, flexW: 1f, flexH: 0f);
+
+                if (canSwitchParts)
+                {
+                    int activePartIdx = profile.GameMode is GameMode.Vocals or GameMode.PartyVocals
+                        ? (profile.PartyVocalsChartPreference == PartyVocalsChartPreference.Solo ? 0 : 1)
+                        : Math.Max(0, canonicalParts.IndexOf(profile.CurrentInstrument));
+                    var partCountTxt = MaterialLayout.CreateText(
+                        partPill,
+                        $"PART {Math.Min(activePartIdx + 1, canonicalParts.Count)}/{canonicalParts.Count}",
+                        10.5f,
+                        MaterialTokens.TextSecondary,
+                        FontWeight.Bold,
+                        TextAlignmentOptions.MidlineRight,
+                        uppercase: true,
+                        allowOverflow: true);
+                    MaterialLayout.SetLayout(partCountTxt, height: 16f, flexW: 0f, flexH: 0f);
+                }
+
+                int capturedColIdx = i;
+                var capturedProfForPart = profile;
+                string capturedSeatName = seatDisplayName;
+                MaterialLayout.MakeInteractive(partPill, () =>
+                {
+                    _focusedSeatIndex = capturedColIdx;
+                    if (isUncharted)
+                    {
+                        ToastManager.ToastInformation($"No {capturedProfForPart.GameMode} part is charted on this song.");
+                        return;
+                    }
+
+                    if (LobbyInstrumentResolver.CyclePartForProfile(song, capturedProfForPart, out string nextPartLbl))
+                    {
+                        _sittingOutProfileIds.Remove(capturedProfForPart.Id);
+                        PlayerContainer.SaveProfiles();
+                        ToastManager.ToastInformation($"{capturedSeatName}: {nextPartLbl}");
+                        RefreshScreen();
+                    }
+                    else
+                    {
+                        ToastManager.ToastInformation($"Only {nextPartLbl} is charted for {capturedSeatName} on this song.");
+                    }
+                });
 
                 // Vertical Difficulty Stack
                 var diffs = profile.GameMode == GameMode.ProGuitar ? proGuitarDiffs : standardDiffs;
-                int capturedColIdx = i;
                 foreach (var (diff, lbl) in diffs)
                 {
-                    bool selected = profile.CurrentDifficulty == diff;
+                    bool diffCharted = !isUncharted && (song == null || LobbyInstrumentResolver.HasPlayableDifficulty(song, profile.CurrentInstrument, diff));
+                    bool selected = !isUncharted && profile.CurrentDifficulty == diff;
                     var btn = MaterialLayout.CreatePanel(
                         colCard,
                         $"Diff_{diff}",
                         selected ? MaterialTokens.Cyan : MaterialTokens.BgWell,
                         radius: 11,
-                        raycastTarget: true);
-                    MaterialLayout.SetLayout(btn, height: 52f, flexW: 1f, flexH: 0f);
+                        raycastTarget: diffCharted);
+                    MaterialLayout.SetLayout(btn, height: 50f, flexW: 1f, flexH: 0f);
                     MaterialLayout.AddHLayout(btn, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleLeft);
+                    if (!diffCharted)
+                    {
+                        btn.gameObject.AddComponent<CanvasGroup>().alpha = 0.34f;
+                    }
 
                     var dLbl = MaterialLayout.CreateText(
                         btn,
                         lbl,
-                        21f,
+                        20.5f,
                         selected ? MaterialTokens.CyanDarkText : MaterialTokens.TextLight,
                         FontWeight.Heavy,
                         uppercase: true);
                     MaterialLayout.SetLayout(dLbl, height: 26f, flexW: 1f, flexH: 0f);
 
-                    var capturedDiff = diff;
-                    var capturedProf = profile;
-                    MaterialLayout.MakeInteractive(btn, () =>
+                    if (diffCharted)
                     {
-                        _focusedSeatIndex = capturedColIdx;
-                        _sittingOutProfileIds.Remove(capturedProf.Id);
-                        capturedProf.CurrentDifficulty = capturedDiff;
-                        PlayerContainer.SaveProfiles();
-                        RefreshScreen();
-                    });
+                        var capturedDiff = diff;
+                        var capturedProf = profile;
+                        MaterialLayout.MakeInteractive(btn, () =>
+                        {
+                            _focusedSeatIndex = capturedColIdx;
+                            _sittingOutProfileIds.Remove(capturedProf.Id);
+                            capturedProf.CurrentDifficulty = capturedDiff;
+                            capturedProf.DifficultyFallback = capturedDiff;
+                            PlayerContainer.SaveProfiles();
+                            RefreshScreen();
+                        });
+                    }
                 }
 
                 MaterialLayout.CreateSpacer(colCard, flexH: true);
 
                 // Engine / Note well
                 var noteWell = MaterialLayout.CreatePanel(colCard, "EngineNote", MaterialTokens.BgWell, radius: 10);
-                MaterialLayout.SetLayout(noteWell, height: 46f, flexW: 1f, flexH: 0f);
+                MaterialLayout.SetLayout(noteWell, height: 44f, flexW: 1f, flexH: 0f);
                 MaterialLayout.AddHLayout(noteWell, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
 
-                string noteStr = profile.GameMode == GameMode.ProGuitar
-                    ? "Real Guitar Tab · Smart Capo Ready"
-                    : profile.CurrentInstrument == Instrument.FourLaneDrums || profile.CurrentInstrument == Instrument.ProDrums
-                        ? "Drums stem exempt from pitch shift"
-                        : "Default Engine · Press [GREEN] to launch";
-                var noteTxt = MaterialLayout.CreateText(noteWell, noteStr, 13f, MaterialTokens.TextSecondary, FontWeight.Regular, wrap: true);
+                string noteStr = isUncharted
+                    ? "No charted part for this mode on this track"
+                    : profile.GameMode == GameMode.ProGuitar
+                        ? (song != null && song.HasRealGuitarLink
+                            ? "Tab Real Guitar · Capo & DSP Ready"
+                            : "RB3 Pro Guitar Chart · Full Notes Ready")
+                        : profile.CurrentInstrument == Instrument.FourLaneDrums || profile.CurrentInstrument == Instrument.ProDrums
+                            ? "Drums stem exempt from pitch shift"
+                            : "Default Engine · Press [GREEN] to launch";
+                var noteTxt = MaterialLayout.CreateText(noteWell, noteStr, 12.5f, isUncharted ? MaterialTokens.AmberSoft : MaterialTokens.TextSecondary, FontWeight.Regular, wrap: true);
                 MaterialLayout.SetLayout(noteTxt, flexW: 1f, flexH: 0f);
 
-                // Bottom READY / SITTING OUT Bar
+                // Bottom READY / SITTING OUT / NOT CHARTED · SITTING OUT Bar
                 var readyBar = MaterialLayout.CreatePanel(
                     colCard,
                     "ReadyBar",
@@ -486,7 +710,7 @@ namespace YARG.Menu.DifficultySelect
                     radius: 10,
                     raycastTarget: true);
                 MaterialLayout.SetLayout(readyBar, height: 44f, flexW: 1f, flexH: 0f);
-                MaterialLayout.AddHLayout(readyBar, spacing: 8f, align: TextAnchor.MiddleCenter);
+                MaterialLayout.AddHLayout(readyBar, spacing: 8f, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
 
                 if (!sittingOut)
                 {
@@ -498,16 +722,21 @@ namespace YARG.Menu.DifficultySelect
                     ckImg.raycastTarget = false;
                 }
 
+                string readyText = isUncharted
+                    ? "NOT CHARTED · SITTING OUT"
+                    : sittingOut
+                        ? "SITTING OUT"
+                        : "READY";
                 var rTxt = MaterialLayout.CreateText(
                     readyBar,
-                    sittingOut ? "SITTING OUT" : "READY",
-                    18f,
+                    readyText,
+                    isUncharted ? 14.5f : 18f,
                     sittingOut ? MaterialTokens.AmberSoft : MaterialTokens.EmeraldBright,
                     FontWeight.Heavy,
                     TextAlignmentOptions.Center,
                     uppercase: true,
                     allowOverflow: true);
-                rTxt.characterSpacing = 2.0f;
+                rTxt.characterSpacing = isUncharted ? 1.1f : 2.0f;
                 MaterialLayout.SetLayout(rTxt, height: 24f, flexW: 0f, flexH: 0f);
 
                 MaterialLayout.MakeInteractive(readyBar, () =>
@@ -524,13 +753,21 @@ namespace YARG.Menu.DifficultySelect
         {
             if (_humanPlayers.Count == 0) return;
             var profile = _humanPlayers[_focusedSeatIndex].Profile;
+            if (_unchartedProfileIds.Contains(profile.Id)) return;
+            var song = GlobalVariables.State.CurrentSong;
             Difficulty[] order = { Difficulty.Easy, Difficulty.Medium, Difficulty.Hard, Difficulty.Expert };
-            int idx = Array.IndexOf(order, profile.CurrentDifficulty);
-            if (idx < 0) idx = 3;
-            int next = Mathf.Clamp(idx + delta, 0, order.Length - 1);
-            if (profile.CurrentDifficulty != order[next])
+            var chartedOrder = order
+                .Where(d => song == null || LobbyInstrumentResolver.HasPlayableDifficulty(song, profile.CurrentInstrument, d))
+                .ToArray();
+            if (chartedOrder.Length == 0) return;
+
+            int idx = Array.IndexOf(chartedOrder, profile.CurrentDifficulty);
+            if (idx < 0) idx = chartedOrder.Length - 1;
+            int next = Mathf.Clamp(idx + delta, 0, chartedOrder.Length - 1);
+            if (profile.CurrentDifficulty != chartedOrder[next])
             {
-                profile.CurrentDifficulty = order[next];
+                profile.CurrentDifficulty = chartedOrder[next];
+                profile.DifficultyFallback = chartedOrder[next];
                 PlayerContainer.SaveProfiles();
                 RefreshScreen();
             }
@@ -584,11 +821,18 @@ namespace YARG.Menu.DifficultySelect
         {
             if (_humanPlayers.Count == 0) return;
             var prof = _humanPlayers[_focusedSeatIndex].Profile;
+            if (_unchartedProfileIds.Contains(prof.Id))
+            {
+                ToastManager.ToastWarning($"No {prof.GameMode} part is charted on this song — seat is sitting out.");
+                return;
+            }
+
             if (!_sittingOutProfileIds.Remove(prof.Id))
             {
-                if (_humanPlayers.Count - _sittingOutProfileIds.Count <= 1)
+                int readyCount = _humanPlayers.Count(p => !IsSeatSittingOut(p.Profile.Id));
+                if (readyCount <= 1)
                 {
-                    ToastManager.ToastWarning("At least one player must remain ready to start!");
+                    ToastManager.ToastWarning("At least one player with a charted part must remain ready to start!");
                     return;
                 }
                 _sittingOutProfileIds.Add(prof.Id);
@@ -615,7 +859,7 @@ namespace YARG.Menu.DifficultySelect
         {
             // 1. Prefer an active seated human Vocals / PartyVocals player
             var seatedSinger = _humanPlayers.FirstOrDefault(p =>
-                !_sittingOutProfileIds.Contains(p.Profile.Id) &&
+                !IsSeatSittingOut(p.Profile.Id) &&
                 (p.Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals ||
                  p.Profile.CurrentInstrument is Instrument.Vocals or Instrument.Harmony));
             if (seatedSinger != null)
@@ -815,6 +1059,37 @@ namespace YARG.Menu.DifficultySelect
             RefreshScreen();
         }
 
+        private void CycleLobbyGuideVocals()
+        {
+            if (SettingsManager.Settings == null)
+            {
+                return;
+            }
+
+            float cur = SettingsManager.Settings.VocalsVolume.Value;
+            float next = _lobbyVocalMixer.CycleLobbyGuideVocalsPreset(cur);
+            SettingsManager.Settings.VocalsVolume.Value = next;
+            GlobalAudioHandler.SetVolumeSetting(SongStem.Vocals, next);
+            SettingsManager.SaveSettings();
+            RefreshScreen();
+        }
+
+        private void ToggleLobbySmartCapoMode()
+        {
+            if (SettingsManager.Settings == null)
+            {
+                return;
+            }
+
+            bool next = !SettingsManager.Settings.RealGuitarSmartCapoSubtraction.Value;
+            SettingsManager.Settings.RealGuitarSmartCapoSubtraction.Value = next;
+            SettingsManager.SaveSettings();
+            ToastManager.ToastInformation(next
+                ? "Smart Capo: AUTO-DROP enabled (lowers capo fret first on negative key shifts)"
+                : "Keep Original Capo (Pure Digital Transpose — keep capo in place, full monitor shift)");
+            RefreshScreen();
+        }
+
         private void LoadGameplay()
         {
             var song = GlobalVariables.State.CurrentSong;
@@ -824,16 +1099,25 @@ namespace YARG.Menu.DifficultySelect
                 return;
             }
 
+            AutoResolveSeatsForSong(song);
+
             if (_humanPlayers.Count == 0)
             {
                 ToastManager.ToastWarning("Seat at least one player profile before launching a song.");
                 return;
             }
 
-            // Apply sitting-out state cleanly for this song if toggled
+            int activeReady = _humanPlayers.Count(p => !IsSeatSittingOut(p.Profile.Id));
+            if (activeReady <= 0)
+            {
+                ToastManager.ToastWarning("No seated player has a charted part on this song — switch game mode or pick another song.");
+                return;
+            }
+
+            // Apply sitting-out state cleanly for this song (including any seat with zero charted parts)
             foreach (var p in _humanPlayers)
             {
-                p.SittingOut = _sittingOutProfileIds.Contains(p.Profile.Id);
+                p.SittingOut = IsSeatSittingOut(p.Profile.Id);
             }
 
             GlobalVariables.State.SongSpeed = _songSpeed;

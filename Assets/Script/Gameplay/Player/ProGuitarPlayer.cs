@@ -207,6 +207,9 @@ namespace YARG.Gameplay.Player
         private RealGuitarTransposePlan _transposePlan;
         private readonly List<ExpectedChord> _expected = new();
 
+        public RealGuitarArrangement ActiveArrangement => _arrangement;
+        public RealGuitarTransposePlan ActiveTransposePlan => _transposePlan;
+
         private void ResolveArrangementAndTranspose(YargPlayer player, SongChart chart)
         {
             var linked = chart.RealGuitar;
@@ -219,8 +222,9 @@ namespace YARG.Gameplay.Player
             };
 
             bool keepStandard = SettingsManager.Settings?.RealGuitarKeepStandardTuning?.Value ?? true;
+            bool smartCapo = SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? false;
             int songTranspose = GameManager != null ? GameManager.SongTransposeSemitones : 0;
-            _transposePlan = RealGuitarTranspose.ComputeForArrangement(_arrangement, songTranspose, keepStandard);
+            _transposePlan = RealGuitarTranspose.ComputeForArrangement(_arrangement, songTranspose, keepStandard, smartCapo);
 
             if (_transposePlan.CapoDrop > 0 && GameManager != null)
             {

@@ -612,7 +612,12 @@ namespace YARG.UI.Material10Ft.Settings
                 return localized.Replace('\n', ' ').Trim();
             }
 
-            return SplitPascalCase(fieldName);
+            return fieldName switch
+            {
+                nameof(SettingsManager.Settings.MenuMusicEnabled) => "Main Menu Background Music",
+                nameof(SettingsManager.Settings.RealGuitarSmartCapoSubtraction) => "Smart Capo Auto-Drop",
+                _ => SplitPascalCase(fieldName),
+            };
         }
 
         public static string ResolveSettingDescription(string fieldName, string fallbackTitle)
@@ -623,7 +628,14 @@ namespace YARG.UI.Material10Ft.Settings
                 return localized.Replace('\n', ' ').Trim();
             }
 
-            return $"Configure {fallbackTitle}.";
+            return fieldName switch
+            {
+                nameof(SettingsManager.Settings.MenuMusicEnabled) =>
+                    "Play random library songs in the background while browsing menus (Off by default).",
+                nameof(SettingsManager.Settings.RealGuitarSmartCapoSubtraction) =>
+                    "Off by default (Keep Original Capo / Pure Digital Transpose — keep your capo in place and shift guitar monitoring like a drop pedal). Turn on to automatically lower or remove the physical capo fret on negative key shifts.",
+                _ => $"Configure {fallbackTitle}.",
+            };
         }
 
         public static string FormatDropdownValue(string fieldName, IDropdownSetting dropdown, int index, bool isPreset = false, string? presetTypeName = null)

@@ -40,15 +40,17 @@ namespace YARG.Gameplay.Player
         private bool _primed;
         private float[] _block = Array.Empty<float>();
         private volatile float _volume;
+        private volatile float _masterVolume;
         private int _underruns;
         private int _skips;
 
         public bool IsOpen => _device >= 0;
 
-        private GuitarMonitor(int inRate, float volume)
+        private GuitarMonitor(int inRate, float volume, float masterVolume)
         {
             _inRate = inRate;
-            _volume = volume;
+            _volume = Math.Max(0f, volume);
+            _masterVolume = Math.Clamp(masterVolume, 0f, 1f);
             _proc = OnOutput;
         }
 
@@ -56,16 +58,27 @@ namespace YARG.Gameplay.Player
         /// Opens the monitor on the named output (YARG's Output Device), or on the Windows default when that is
         /// "Default" or isn't found; returns null on failure (then the caller uses its fallback).
         /// </summary>
-        public static GuitarMonitor? Open(int inRate, float volume, string? outputName)
+        public static GuitarMonitor? Open(int inRate, float volume, string? outputName, float masterVolume = 1f)
         {
-            var monitor = new GuitarMonitor(inRate, volume);
+            var monitor = new GuitarMonitor(inRate, volume, masterVolume);
             return monitor.TryOpen(outputName) ? monitor : null;
         }
 
         public float Volume
         {
             get => _volume;
-            set => _volume = value;
+            set => _volume = Math.Max(0f, value);
+        }
+
+        public float MasterVolume
+        {
+            get => _masterVolume;
+            set => _masterVolume = Math.Clamp(value, 0f, 1f);
+        }
+
+        public static float ComputeEffectiveGain(float guitarVolume, float masterMusicVolume)
+        {
+            return Math.Max(0f, guitarVolume) * Math.Clamp(masterMusicVolume, 0f, 1f);
         }
 
         private bool TryOpen(string? outputName)
@@ -184,7 +197,7 @@ namespace YARG.Gameplay.Player
                 _primed = true;
             }
 
-            float volume = _volume;
+            float volume = ComputeEffectiveGain(_volume, _masterVolume);
             for (int f = 0; f < frames; f++)
             {
                 float sample = 0f;

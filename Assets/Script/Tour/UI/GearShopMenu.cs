@@ -821,19 +821,15 @@ namespace YARG.Tour.UI
 
             if (activeTour != null)
             {
-                activeTourTag = activeTour.UnlockShopTag;
-                if (string.IsNullOrWhiteSpace(activeTourTag) && activeTour.Tags.Count > 0)
-                {
-                    activeTourTag = activeTour.Tags[0];
-                }
+                activeTourTag = CombineTourTags(activeTour);
             }
             else if (!string.IsNullOrWhiteSpace(band.ActiveTourId))
             {
                 activeTour = TourSessionManager.GetOrRebuildTourIndex().GetTour(band.ActiveTourId);
-                activeTourTag = activeTour?.UnlockShopTag;
+                activeTourTag = activeTour != null ? CombineTourTags(activeTour) : null;
                 if (string.IsNullOrWhiteSpace(activeTourTag))
                 {
-                    if (band.ActiveTourId.StartsWith("artist_", StringComparison.OrdinalIgnoreCase)) activeTourTag = "artist_cover";
+                    if (band.ActiveTourId.StartsWith("artist_", StringComparison.OrdinalIgnoreCase)) activeTourTag = "artist_cover,dynamic_tribute";
                     else if (band.ActiveTourId.StartsWith("genre_", StringComparison.OrdinalIgnoreCase)) activeTourTag = "genre_master";
                     else if (band.ActiveTourId.StartsWith("decade_", StringComparison.OrdinalIgnoreCase)) activeTourTag = band.ActiveTourId;
                 }
@@ -841,7 +837,8 @@ namespace YARG.Tour.UI
 
             foreach (var cid in completedTourIds)
             {
-                var tour = TourSessionManager.TourCatalog.GetTour(cid);
+                var tour = TourSessionManager.TourCatalog.GetTour(cid)
+                    ?? TourSessionManager.GetOrRebuildTourIndex().GetTour(cid);
                 if (tour != null)
                 {
                     if (!string.IsNullOrWhiteSpace(tour.UnlockShopTag)) completedTourTags.Add(tour.UnlockShopTag!.Trim());
@@ -861,6 +858,15 @@ namespace YARG.Tour.UI
                     else if (cid.StartsWith("decade_", StringComparison.OrdinalIgnoreCase)) completedTourTags.Add(cid);
                 }
             }
+        }
+
+        private static string CombineTourTags(TourDefinition? tour)
+        {
+            if (tour == null) return string.Empty;
+            if (tour.Tags == null || tour.Tags.Count == 0) return tour.UnlockShopTag ?? string.Empty;
+            return string.IsNullOrWhiteSpace(tour.UnlockShopTag)
+                ? string.Join(",", tour.Tags)
+                : $"{tour.UnlockShopTag},{string.Join(",", tour.Tags)}";
         }
 
         private void BindShowroomStage()
