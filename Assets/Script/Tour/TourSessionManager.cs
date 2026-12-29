@@ -52,6 +52,17 @@ namespace YARG.Tour
         public static bool HasActiveGig => ActiveSession != null;
         public static bool HasPendingForgePrompt => PendingForgePromptProvenance != null;
 
+        public static string? ResolveActiveTourVenueBundlePath()
+        {
+            var session = ActiveSession;
+            if (session == null)
+            {
+                return null;
+            }
+
+            return TourVenueResolver.ResolveBundledVenuePath(session.Gig, PathHelper.StreamingAssetsPath);
+        }
+
         public static ForgedGigProvenance? ConsumePendingForgePrompt()
         {
             var p = PendingForgePromptProvenance;

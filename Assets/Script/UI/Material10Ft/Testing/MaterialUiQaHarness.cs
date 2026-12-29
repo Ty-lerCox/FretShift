@@ -5,15 +5,18 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Cysharp.Threading.Tasks;
+using Newtonsoft.Json;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using YARG.Accounts;
 using YARG.Core;
 using YARG.Core.Game;
+using YARG.Core.IO;
 using YARG.Core.Logging;
 using YARG.Core.Song;
 using YARG.Gameplay.HUD;
+using YARG.Helpers;
 using YARG.Menu;
 using YARG.Menu.MusicLibrary;
 using YARG.Menu.Overshell;
@@ -25,6 +28,9 @@ using YARG.Player;
 using YARG.Song;
 using YARG.Tour.UI;
 using YARG.UI.Material10Ft.Settings;
+using YARG.Venue;
+using YARG.Venue.Characters;
+using YARG.Venue.VenueCamera;
 
 namespace YARG.UI.Material10Ft.Testing
 {
@@ -362,8 +368,11 @@ namespace YARG.UI.Material10Ft.Testing
                     if (pauseGo != null) Destroy(pauseGo);
                 }
 
+                // 16. Bundled 3D .yarground Venue Runtime Load & Live Render Verification (6/6 bundles)
+                await VerifyAndCaptureBundled3DVenuesAsync(captureDir);
+
                 await UniTask.Delay(300);
-                YargLogger.LogInfo($"[MaterialUiQaHarness] Completed all V3 UI captures in {captureDir}");
+                YargLogger.LogInfo($"[MaterialUiQaHarness] Completed all V3 UI + 3D Venue captures in {captureDir}");
             }
             catch (Exception ex)
             {
@@ -597,6 +606,214 @@ namespace YARG.UI.Material10Ft.Testing
             }
 
             return go;
+        }
+
+        private sealed class Venue3DRuntimeReportEntry
+        {
+            public string FileName = string.Empty;
+            public bool Opened;
+            public bool PrefabLoaded;
+            public bool HasBundleBackgroundManager;
+            public bool HasCameraManager;
+            public bool HasLightManager;
+            public bool HasCharacterManager;
+            public int VenueCameraCount;
+            public int VenueCharacterCount;
+            public int MissingScriptCount;
+            public int ErrorShaderCount;
+            public string? RenderedPng;
+            public bool Passed;
+            public string? Error;
+        }
+
+        private static async UniTask VerifyAndCaptureBundled3DVenuesAsync(string captureDir)
+        {
+            var venueFiles = VenueLoader.EnumerateVenueBundleFiles(VenueLoader.BundledVenuesFolder)
+                .OrderBy(p => Path.GetFileName(p), StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (venueFiles.Count < 6)
+            {
+                throw new InvalidOperationException($"Expected >= 6 bundled 3D venues in {VenueLoader.BundledVenuesFolder}, found {venueFiles.Count}");
+            }
+
+            var report = new List<Venue3DRuntimeReportEntry>();
+            var captureTargets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["fretshift_venue_01_coffeehouse.yarground"] = "v3_venue3d_01_coffeehouse_live.png",
+                ["fretshift_venue_03_theater.yarground"] = "v3_venue3d_03_theater_live.png",
+                ["fretshift_venue_06_stadium.yarground"] = "v3_venue3d_06_stadium_live.png",
+            };
+
+            foreach (var filePath in venueFiles)
+            {
+                string fileName = Path.GetFileName(filePath);
+                var entry = new Venue3DRuntimeReportEntry { FileName = fileName };
+                AssetBundle? bundle = null;
+                FixedArray<byte>? section = null;
+                GameObject? instance = null;
+
+                try
+                {
+                    using (var fs = File.OpenRead(filePath))
+                    {
+                        if (!ContentPackageReader.TryOpenBundleFromStream(fs, out bundle, out section, out string openErr))
+                        {
+                            entry.Error = $"TryOpenBundleFromStream failed: {openErr}";
+                            report.Add(entry);
+                            continue;
+                        }
+                    }
+
+                    entry.Opened = true;
+                    var prefab = (GameObject?) await bundle.LoadAssetAsync<GameObject>(
+                        BackgroundHelper.BACKGROUND_PREFAB_PATH.ToLowerInvariant());
+                    if (prefab == null)
+                    {
+                        entry.Error = "Missing assets/_background.prefab inside bundle";
+                        report.Add(entry);
+                        continue;
+                    }
+
+                    entry.PrefabLoaded = true;
+                    instance = Instantiate(prefab);
+                    instance.transform.position = new Vector3(-200f, 0f, -200f);
+
+                    var bgMgr = instance.GetComponent<BundleBackgroundManager>();
+                    var camMgr = instance.GetComponentInChildren<CameraManager>(true);
+                    var lightMgr = instance.GetComponentInChildren<LightManager>(true);
+                    var charMgr = instance.GetComponentInChildren<CharacterManager>(true);
+                    var vCams = instance.GetComponentsInChildren<VenueCamera>(true);
+                    var vChars = instance.GetComponentsInChildren<VenueCharacter>(true);
+
+                    entry.HasBundleBackgroundManager = bgMgr != null;
+                    entry.HasCameraManager = camMgr != null;
+                    entry.HasLightManager = lightMgr != null;
+                    entry.HasCharacterManager = charMgr != null;
+                    entry.VenueCameraCount = vCams.Length;
+                    entry.VenueCharacterCount = vChars.Length;
+
+                    int missingScripts = 0;
+                    foreach (var t in instance.GetComponentsInChildren<Transform>(true))
+                    {
+                        var comps = t.GetComponents<Component>();
+                        for (int i = 0; i < comps.Length; i++)
+                        {
+                            if (comps[i] == null) missingScripts++;
+                        }
+                    }
+                    entry.MissingScriptCount = missingScripts;
+
+                    int errShaders = 0;
+                    foreach (var r in instance.GetComponentsInChildren<Renderer>(true))
+                    {
+                        var mats = r.sharedMaterials;
+                        for (int i = 0; i < mats.Length; i++)
+                        {
+                            var m = mats[i];
+                            if (m == null || m.shader == null ||
+                                string.Equals(m.shader.name, "Hidden/InternalErrorShader", StringComparison.Ordinal))
+                            {
+                                errShaders++;
+                            }
+                        }
+                    }
+                    entry.ErrorShaderCount = errShaders;
+
+                    if (bgMgr != null)
+                    {
+                        bgMgr.LimitVenueLights(instance);
+                    }
+
+                    if (captureTargets.TryGetValue(fileName, out string? pngName))
+                    {
+                        // Deactivate all bundled cameras except the primary Stage camera, and render synchronously
+                        // before Unity processes end-of-frame Destroy() on GameplayBehaviour objects outside GameplayScene.
+                        Camera? renderCam = null;
+                        foreach (var vc in vCams)
+                        {
+                            var c = vc.GetComponent<Camera>();
+                            if (c == null) continue;
+                            bool isStage = string.Equals(vc.name, "Cam_01_StageWide", StringComparison.OrdinalIgnoreCase);
+                            vc.gameObject.SetActive(isStage);
+                            if (isStage) renderCam = c;
+                        }
+                        if (renderCam == null)
+                        {
+                            renderCam = instance.GetComponentInChildren<Camera>(true);
+                            if (renderCam != null) renderCam.gameObject.SetActive(true);
+                        }
+
+                        if (renderCam != null)
+                        {
+                            var rt = new RenderTexture(1920, 1080, 24, RenderTextureFormat.ARGB32);
+                            var prevRt = RenderTexture.active;
+                            var prevTarget = renderCam.targetTexture;
+                            try
+                            {
+                                renderCam.targetTexture = rt;
+                                renderCam.Render();
+                                RenderTexture.active = rt;
+                                var tex = new Texture2D(1920, 1080, TextureFormat.RGB24, false);
+                                try
+                                {
+                                    tex.ReadPixels(new Rect(0, 0, 1920, 1080), 0, 0);
+                                    tex.Apply();
+                                    File.WriteAllBytes(Path.Combine(captureDir, pngName), tex.EncodeToPNG());
+                                    entry.RenderedPng = pngName;
+                                }
+                                finally
+                                {
+                                    Destroy(tex);
+                                }
+                            }
+                            finally
+                            {
+                                renderCam.targetTexture = prevTarget;
+                                RenderTexture.active = prevRt;
+                                Destroy(rt);
+                            }
+                        }
+                    }
+
+                    entry.Passed =
+                        entry.Opened &&
+                        entry.PrefabLoaded &&
+                        entry.HasBundleBackgroundManager &&
+                        entry.HasCameraManager &&
+                        entry.HasLightManager &&
+                        entry.HasCharacterManager &&
+                        entry.VenueCameraCount >= 1 &&
+                        entry.VenueCharacterCount >= 4 &&
+                        entry.MissingScriptCount == 0 &&
+                        entry.ErrorShaderCount == 0;
+                }
+                catch (Exception ex)
+                {
+                    entry.Error = ex.ToString();
+                    entry.Passed = false;
+                }
+                finally
+                {
+                    if (instance != null) Destroy(instance);
+                    await UniTask.NextFrame();
+                    if (bundle != null) bundle.Unload(true);
+                    section?.Dispose();
+                }
+
+                report.Add(entry);
+                YargLogger.LogInfo($"[MaterialUiQaHarness] 3D Venue {fileName}: PASS={entry.Passed} cams={entry.VenueCameraCount} chars={entry.VenueCharacterCount} missingScripts={entry.MissingScriptCount} errShaders={entry.ErrorShaderCount} png={entry.RenderedPng ?? "-"} err={entry.Error ?? "-"}");
+            }
+
+            File.WriteAllText(
+                Path.Combine(captureDir, "venues_3d_runtime_check.json"),
+                JsonConvert.SerializeObject(report, Formatting.Indented));
+
+            var failed = report.Where(r => !r.Passed).ToList();
+            if (failed.Count > 0)
+            {
+                throw new InvalidOperationException($"3D Venue runtime verification failed for {failed.Count}/{report.Count} bundles: {string.Join(", ", failed.Select(f => $"{f.FileName} ({f.Error ?? $"ms={f.MissingScriptCount},es={f.ErrorShaderCount}"})"))}");
+            }
         }
 
         private static async UniTask CaptureScreenAsync(string outputPath)

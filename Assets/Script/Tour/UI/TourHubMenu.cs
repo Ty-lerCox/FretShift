@@ -1314,7 +1314,7 @@ namespace YARG.Tour.UI
             bool eraLocked = band.CurrentEra < gig.RequiredEra;
             int unresolved = roll.Slots.Count(s => s.AssignedSong == null);
 
-            var venueTex = V3AssetCache.GetVenueCardTexture(Math.Max(1, gig.RequiredEra + (gig.IsHeadliner ? 1 : 0)));
+            var venueTex = V3AssetCache.GetVenueCardTexture(TourVenueResolver.ResolveTier(gig));
             if (venueTex != null) _activeVenueBannerArt.texture = venueTex;
 
             _detailKicker.text = $"Gig {gigIdx + 1} of {_visibleActiveGigs.Count} {dot} {gig.VenueName}";

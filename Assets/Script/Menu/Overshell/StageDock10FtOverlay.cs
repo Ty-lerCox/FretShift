@@ -344,7 +344,6 @@ namespace YARG.Menu.Overshell
                     new FretHintItem(MaterialTokens.FretRedFill, "Close Stage Dock", OnFretRed, FretPromptKind.Red),
                     new FretHintItem(MaterialTokens.FretYellowFill, "Quick New Profile", QuickCreateAndJoinProfile, FretPromptKind.Yellow),
                     new FretHintItem(MaterialTokens.SurfaceContainerHigh, "Toggle Seat Options", () => { _mode = DockMode.SeatDrawers; RefreshScreen(); }, FretPromptKind.Start),
-                    new FretHintItem(MaterialTokens.SurfaceContainerHigh, "Navigate", null, FretPromptKind.Strum),
                 },
                 RightCaption = "Stage Dock Available on Main Menu, Quickplay & Band Tour",
             });
@@ -392,7 +391,6 @@ namespace YARG.Menu.Overshell
                     new FretHintItem(MaterialTokens.FretRedFill, "Close Stage Dock"),
                     new FretHintItem(MaterialTokens.FretYellowFill, "Quick New Profile"),
                     new FretHintItem(MaterialTokens.SurfaceContainerHigh, "Toggle Seat Options", null, FretPromptKind.Start),
-                    new FretHintItem(MaterialTokens.SurfaceContainerHigh, "Navigate", null, FretPromptKind.Strum),
                 },
                 RightCaption = "Stage Dock Available on Main Menu, Quickplay & Band Tour",
             });
@@ -710,7 +708,6 @@ namespace YARG.Menu.Overshell
                         if (vox != null) CycleSeatMicrophone(vox);
                     }, FretPromptKind.Orange),
                     new FretHintItem(MaterialTokens.FretBlueFill, "Edit Full Profile", () => OpenProfileEditorForSeat(PlayerContainer.Players.FirstOrDefault()?.Profile), FretPromptKind.Blue),
-                    new FretHintItem(MaterialTokens.SurfaceContainerHigh, "Navigate", null, FretPromptKind.Strum),
                 },
                 RightCaption = "Every Seat Change Auto-Saves to Your Profile Immediately",
             });
@@ -743,7 +740,6 @@ namespace YARG.Menu.Overshell
                     new FretHintItem(MaterialTokens.FretRedFill, "Close My Drawer"),
                     new FretHintItem(MaterialTokens.FretOrangeFill, "1-Click Mic / Input Switch"),
                     new FretHintItem(MaterialTokens.FretBlueFill, "Edit Full Profile"),
-                    new FretHintItem(MaterialTokens.SurfaceContainerHigh, "Navigate", null, FretPromptKind.Strum),
                 },
                 RightCaption = "Every Seat Change Auto-Saves to Your Profile Immediately",
             });

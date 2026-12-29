@@ -218,7 +218,8 @@ namespace YARG.Settings
         None,
         Addressable,
         LocalFile,
-        LauncherFile
+        LauncherFile,
+        BundledFile
     }
 
     public struct VenueSelectionInfo : IEquatable<VenueSelectionInfo>
