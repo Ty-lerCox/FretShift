@@ -439,18 +439,26 @@ namespace YARG.UI.Material10Ft
 
         public static Button MakeInteractive(RectTransform target, Action onClick, Action? onHover = null)
         {
-            if (!target.TryGetComponent<Image>(out var img))
+            if (!target.TryGetComponent<Graphic>(out var graphic))
             {
-                img = target.gameObject.AddComponent<Image>();
-                img.color = Color.clear;
+                var addedImg = target.gameObject.AddComponent<Image>();
+                if (addedImg != null)
+                {
+                    addedImg.color = Color.clear;
+                    graphic = addedImg;
+                }
             }
-            img.raycastTarget = true;
+
+            if (graphic != null)
+            {
+                graphic.raycastTarget = true;
+            }
 
             if (!target.TryGetComponent<Button>(out var btn))
             {
                 btn = target.gameObject.AddComponent<Button>();
             }
-            btn.targetGraphic = img;
+            btn.targetGraphic = graphic;
             btn.transition = Selectable.Transition.None;
             btn.navigation = new UnityEngine.UI.Navigation { mode = UnityEngine.UI.Navigation.Mode.None };
             btn.onClick.RemoveAllListeners();

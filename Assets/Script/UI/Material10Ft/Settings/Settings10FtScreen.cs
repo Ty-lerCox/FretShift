@@ -9,6 +9,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
+using YARG.Accounts;
 using YARG.Core;
 using YARG.Core.Audio;
 using YARG.Core.Game;
@@ -927,6 +928,66 @@ namespace YARG.UI.Material10Ft.Settings
                 return;
             }
 
+            if (e.Kind == SettingsEntryKind.VocalRangeQuickSet)
+            {
+                var account = ResolveTargetVocalAccount();
+                var (minMidi, maxMidi) = account != null
+                    ? AccountContainer.GetVocalRange(account.Id)
+                    : (VocalAutoFitCalculator.DEFAULT_MIN_MIDI, VocalAutoFitCalculator.DEFAULT_MAX_MIDI);
+
+                string presetLabel = VocalAutoFitCalculator.FormatPresetOrCustom(minMidi, maxMidi);
+                string minNote = VocalAutoFitCalculator.FormatMidiNote(minMidi);
+                string maxNote = VocalAutoFitCalculator.FormatMidiNote(maxMidi);
+                string rangeSummary = account != null
+                    ? $"{account.DisplayName}: {presetLabel}  ·  1-Click Auto-Fit ready"
+                    : $"{presetLabel}  ·  Create/seat an Account to persist";
+
+                var chips = new List<SettingsActionChipSpec>
+                {
+                    new SettingsActionChipSpec(
+                        "PickVocalPreset",
+                        "Preset ▾",
+                        MaterialTokens.Cyan,
+                        MaterialTokens.CyanDarkText,
+                        OpenVocalPresetPopover,
+                        SettingsButtonSafety.OpensPopover),
+                    new SettingsActionChipSpec(
+                        "PickVocalLow",
+                        $"Low: {minNote} ▾",
+                        MaterialTokens.BgElevated,
+                        MaterialTokens.TextBright,
+                        () => OpenVocalMidiNotePopover(isMin: true),
+                        SettingsButtonSafety.OpensPopover),
+                    new SettingsActionChipSpec(
+                        "PickVocalHigh",
+                        $"High: {maxNote} ▾",
+                        MaterialTokens.BgElevated,
+                        MaterialTokens.TextBright,
+                        () => OpenVocalMidiNotePopover(isMin: false),
+                        SettingsButtonSafety.OpensPopover),
+                    new SettingsActionChipSpec(
+                        "ResetVocalRange",
+                        "Reset C3–D4",
+                        MaterialTokens.BgElevated,
+                        MaterialTokens.Gold,
+                        ResetVocalRangeToDefault,
+                        SettingsButtonSafety.SafeImmediate),
+                };
+
+                var row = _rowPool.RentAction();
+                row.Bind(
+                    e.Key,
+                    e.DisplayName,
+                    rangeSummary,
+                    "Pick a named vocal range preset (Bass to Soprano) or tune exact Low/High MIDI notes for 1-Click Auto-Fit My Voice.",
+                    "DEFAULT: BARITENOR C3–D4",
+                    chips,
+                    OnRowFocused,
+                    OnRowValueMutated);
+                _activeRows.Add(row);
+                return;
+            }
+
             if (e.Kind == SettingsEntryKind.HideYargStockSongs)
             {
                 var row = _rowPool.RentToggle();
@@ -1164,11 +1225,133 @@ namespace YARG.UI.Material10Ft.Settings
         {
             // Prefer a currently seated human Vocals player, then any saved human Vocals profile
             var seated = PlayerContainer.Players.FirstOrDefault(p =>
-                !p.Profile.IsBot && p.Profile.GameMode == GameMode.Vocals);
+                !p.Profile.IsBot && (p.Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals));
             if (seated != null) return seated.Profile;
 
             return PlayerContainer.Profiles.FirstOrDefault(p =>
-                p != null && !p.IsBot && p.GameMode == GameMode.Vocals);
+                p != null && !p.IsBot && (p.GameMode is GameMode.Vocals or GameMode.PartyVocals));
+        }
+
+        private static PlayerAccountRecord? ResolveTargetVocalAccount()
+        {
+            var vocalProfile = ResolveTargetVocalProfile();
+            if (vocalProfile != null)
+            {
+                var linked = AccountContainer.GetActiveAccount(vocalProfile.Id);
+                if (linked != null)
+                {
+                    return linked;
+                }
+            }
+
+            return CouchSessionService.GetActiveAccount()
+                ?? AccountContainer.GetAllAccounts().FirstOrDefault();
+        }
+
+        private void OpenVocalPresetPopover()
+        {
+            var account = ResolveTargetVocalAccount();
+            if (account == null)
+            {
+                ToastManager.ToastWarning("No Player Account available.");
+                return;
+            }
+
+            var (curMin, curMax) = AccountContainer.GetVocalRange(account.Id);
+            var presets = VocalAutoFitCalculator.Presets;
+            var labels = presets.Select(p => p.DisplayLabel).ToList();
+            int currentIdx = 2; // Baritenor C3–D4 [Default]
+            for (int i = 0; i < presets.Count; i++)
+            {
+                if (presets[i].MinMidi == curMin && presets[i].MaxMidi == curMax)
+                {
+                    currentIdx = i;
+                    break;
+                }
+            }
+
+            _popover.Open($"VOCAL RANGE PRESET -> {account.DisplayName.ToUpperInvariant()}", labels, currentIdx, idx =>
+            {
+                if (idx >= 0 && idx < presets.Count)
+                {
+                    var picked = presets[idx];
+                    AccountContainer.SetVocalRange(account.Id, picked.MinMidi, picked.MaxMidi);
+                    ToastManager.ToastSuccess($"Saved Vocal Range: {picked.DisplayLabel}");
+                    if (isActiveAndEnabled)
+                    {
+                        RebuildCurrentView(resetScroll: false);
+                    }
+                }
+            });
+        }
+
+        private void OpenVocalMidiNotePopover(bool isMin)
+        {
+            var account = ResolveTargetVocalAccount();
+            if (account == null)
+            {
+                ToastManager.ToastWarning("No Player Account available.");
+                return;
+            }
+
+            var (curMin, curMax) = AccountContainer.GetVocalRange(account.Id);
+            int lowBound = isMin
+                ? VocalAutoFitCalculator.MIN_ALLOWED_MIDI
+                : curMin + VocalAutoFitCalculator.MIN_RANGE_SPAN;
+            int highBound = isMin
+                ? curMax - VocalAutoFitCalculator.MIN_RANGE_SPAN
+                : VocalAutoFitCalculator.MAX_ALLOWED_MIDI;
+
+            var midiValues = new List<int>(highBound - lowBound + 1);
+            var labels = new List<string>(highBound - lowBound + 1);
+            int selectedIdx = 0;
+            int targetCurrent = isMin ? curMin : curMax;
+
+            for (int m = lowBound; m <= highBound; m++)
+            {
+                if (m == targetCurrent)
+                {
+                    selectedIdx = midiValues.Count;
+                }
+                midiValues.Add(m);
+                labels.Add($"{VocalAutoFitCalculator.FormatMidiNote(m)}  (MIDI {m})");
+            }
+
+            string which = isMin ? "LOWEST NOTE" : "HIGHEST NOTE";
+            _popover.Open($"{which} -> {account.DisplayName.ToUpperInvariant()}", labels, selectedIdx, idx =>
+            {
+                if (idx >= 0 && idx < midiValues.Count)
+                {
+                    int chosen = midiValues[idx];
+                    int newMin = isMin ? chosen : curMin;
+                    int newMax = isMin ? curMax : chosen;
+                    AccountContainer.SetVocalRange(account.Id, newMin, newMax);
+                    ToastManager.ToastSuccess($"Saved Vocal Range: {VocalAutoFitCalculator.FormatPresetOrCustom(newMin, newMax)}");
+                    if (isActiveAndEnabled)
+                    {
+                        RebuildCurrentView(resetScroll: false);
+                    }
+                }
+            });
+        }
+
+        private void ResetVocalRangeToDefault()
+        {
+            var account = ResolveTargetVocalAccount();
+            if (account == null)
+            {
+                return;
+            }
+
+            AccountContainer.SetVocalRange(
+                account.Id,
+                VocalAutoFitCalculator.DEFAULT_MIN_MIDI,
+                VocalAutoFitCalculator.DEFAULT_MAX_MIDI);
+            ToastManager.ToastSuccess($"Reset Vocal Range: {VocalAutoFitCalculator.DefaultPreset.DisplayLabel}");
+            if (isActiveAndEnabled)
+            {
+                RebuildCurrentView(resetScroll: false);
+            }
         }
 
         private void OpenQuickVocalMicPopover()

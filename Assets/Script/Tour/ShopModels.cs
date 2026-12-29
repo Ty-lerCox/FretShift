@@ -53,7 +53,7 @@ namespace YARG.Tour
         public string Id { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
-        /// <summary>"Highway", "ColorProfile", "Badge", "Guitar", "Bass", or "Vocals".</summary>
+        /// <summary>"Highway", "ColorProfile", "Badge", "Guitar", "Bass", "Vocals", or "Venue".</summary>
         public string Category { get; set; } = "Highway";
         public long Price { get; set; }
         public int RequiredEra { get; set; } = 1;
@@ -67,11 +67,13 @@ namespace YARG.Tour
         public string? InstrumentPackage { get; set; }
         public string? InstrumentBundleFile { get; set; }
         public string? InstrumentRole { get; set; }
+        public string? VenueBackdropFile { get; set; }
 
         /// <summary>Contextual tour visibility &amp; unlock scope (defaults to Core).</summary>
         public ShopUnlockScope UnlockScope { get; set; } = ShopUnlockScope.Core;
         public string? RequiredTourId { get; set; }
         public string? RequiredTourTag { get; set; }
+        public List<string>? RequiredTourTags { get; set; }
 
         public ShopHighwayPalette? Highway { get; set; }
         public ShopGemPalette? Gems { get; set; }
@@ -81,6 +83,36 @@ namespace YARG.Tour
 
         public string? GetEffectiveInstrumentPackage() =>
             !string.IsNullOrWhiteSpace(InstrumentBundleFile) ? InstrumentBundleFile : InstrumentPackage;
+
+        public string? GetEffectiveVenueBackdrop() =>
+            !string.IsNullOrWhiteSpace(VenueBackdropFile) ? VenueBackdropFile : GetEffectivePreviewImage();
+
+        public IEnumerable<string> EnumerateRequiredTourTags()
+        {
+            if (!string.IsNullOrWhiteSpace(RequiredTourTag))
+            {
+                foreach (var part in RequiredTourTag!.Split(','))
+                {
+                    string trimmed = part.Trim();
+                    if (trimmed.Length > 0)
+                    {
+                        yield return trimmed;
+                    }
+                }
+            }
+
+            if (RequiredTourTags != null)
+            {
+                for (int i = 0; i < RequiredTourTags.Count; i++)
+                {
+                    string? raw = RequiredTourTags[i];
+                    if (!string.IsNullOrWhiteSpace(raw))
+                    {
+                        yield return raw!.Trim();
+                    }
+                }
+            }
+        }
 
         public Guid GetDeterministicPresetGuid()
         {

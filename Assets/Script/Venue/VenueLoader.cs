@@ -203,6 +203,26 @@ namespace YARG.Venue
             }
         }
 
+        public static BackgroundType GetLocalBackgroundType(string filePath)
+        {
+            string ext = Path.GetExtension(filePath);
+            if (string.Equals(ext, ".png", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(ext, ".jpg", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(ext, ".jpeg", StringComparison.OrdinalIgnoreCase))
+            {
+                return BackgroundType.Image;
+            }
+
+            if (string.Equals(ext, ".mp4", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(ext, ".mov", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(ext, ".webm", StringComparison.OrdinalIgnoreCase))
+            {
+                return BackgroundType.Video;
+            }
+
+            return BackgroundType.Yarground;
+        }
+
         private static string GetSiblingKey(string filePath)
         {
             return Path.Combine(Path.GetDirectoryName(filePath) ?? string.Empty,

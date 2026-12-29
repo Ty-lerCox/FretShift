@@ -35,14 +35,30 @@ namespace YARG.Menu.Persistent
 
         private async void OnEnable()
         {
-            _songText.text = _artistText.text = string.Empty;
+            if (_songText != null) _songText.text = string.Empty;
+            if (_artistText != null) _artistText.text = string.Empty;
+
+            // Immediately disable without touching disk or audio stems when menu background music is turned off
+            if (SettingsManager.Settings != null && !SettingsManager.Settings.MenuMusicEnabled.Value)
+            {
+                StopAndClearMixer();
+                gameObject.SetActive(false);
+                return;
+            }
 
             // Wait until the loading is done
             await UniTask.WaitUntil(() => !LoadingScreen.IsActive);
 
-            // Disable if there are no songs to play
-            if (SongContainer.Count <= 0)
+            if (this == null || !isActiveAndEnabled)
             {
+                return;
+            }
+
+            // Re-check after initial settings load completes and disable if menu music is off or library is empty
+            if ((SettingsManager.Settings != null && !SettingsManager.Settings.MenuMusicEnabled.Value) ||
+                SongContainer.Count <= 0)
+            {
+                StopAndClearMixer();
                 gameObject.SetActive(false);
                 return;
             }
@@ -52,17 +68,73 @@ namespace YARG.Menu.Persistent
 
         private void OnDisable()
         {
-            StemSettings.ApplySettings = SettingsManager.Settings.ApplyVolumesInMusicLibrary.Value; // reset to default value
+            if (SettingsManager.Settings != null)
+            {
+                StemSettings.ApplySettings = SettingsManager.Settings.ApplyVolumesInMusicLibrary.Value; // reset to default value
+            }
+            StopAndClearMixer();
+        }
+
+        private void StopAndClearMixer()
+        {
             lock (_lock)
             {
+                _current = null;
                 _mixer?.Dispose();
                 _mixer = null;
+            }
+            _nowPlaying = null;
+        }
+
+        public void ApplyMenuMusicSetting(bool enabled)
+        {
+            if (!enabled)
+            {
+                StopAndClearMixer();
+                if (_songText != null) _songText.text = string.Empty;
+                if (_artistText != null) _artistText.text = string.Empty;
+                if (gameObject.activeSelf)
+                {
+                    gameObject.SetActive(false);
+                }
+                return;
+            }
+
+            if (GlobalVariables.Instance == null ||
+                GlobalVariables.Instance.CurrentScene is not (SceneIndex.Menu or SceneIndex.Content) ||
+                SongContainer.Count <= 0)
+            {
+                return;
+            }
+
+            if (!gameObject.activeSelf)
+            {
+                gameObject.SetActive(true);
+            }
+            else
+            {
+                bool hasMixer;
+                lock (_lock)
+                {
+                    hasMixer = _mixer != null;
+                }
+                if (!hasMixer)
+                {
+                    StemSettings.ApplySettings = SettingsManager.Settings.ApplyVolumesInMusicPlayer.Value;
+                    NextSong();
+                }
             }
         }
 
         private static Task<StemMixer> _current;
         public async void NextSong()
         {
+            if (SettingsManager.Settings != null && !SettingsManager.Settings.MenuMusicEnabled.Value)
+            {
+                StopAndClearMixer();
+                return;
+            }
+
             const int MAX_TRIES = 20;
             for (int tries = 0; tries < MAX_TRIES; tries++)
             {

@@ -23,14 +23,18 @@ using YARG.Settings;
 using YARG.Settings.Customization;
 using YARG.Settings.Types;
 using YARG.Song;
+using YARG.Tour;
+using YARG.Tour.UI;
 using YARG.UI.Material10Ft.Settings;
 
 namespace YARG.UI.Material10Ft.Testing
 {
     /// <summary>
-    /// Aggressive Automated End-to-End Verification, SPA Transition Benchmark &amp; Visual QA Runner
+    /// Automated End-to-End Verification, SPA Transition Benchmark &amp; Visual QA Runner
     /// for Unified 10-Foot Settings (11A–11G) and all local Material10Ft screen transitions.
     /// Activated only when <c>-yarg-qa-settings-e2e &lt;outDir&gt;</c> is passed on the command line.
+    /// Heavy settled suites are opt-in via <c>--include-settings-matrix</c>, <c>--include-spa-sweep</c>,
+    /// and <c>--capture-screenshots</c> per the Lean Testing &amp; E2E Retirement Policy.
     /// </summary>
     public sealed class Settings10FtE2ERunner : MonoBehaviour
     {
@@ -50,6 +54,10 @@ namespace YARG.UI.Material10Ft.Testing
 
         public sealed class E2EReport
         {
+            public bool IncludedSpaSweep;
+            public bool IncludedSettingsMatrix;
+            public bool CapturedScreenshots;
+
             public int ParityMapped;
             public int ParityTotal;
             public List<string> ParityOrphans = new();
@@ -131,8 +139,18 @@ namespace YARG.UI.Material10Ft.Testing
             int exitCode = 1;
             try
             {
+                bool includeSpaSweep = HasFlag("--include-spa-sweep", "-include-spa-sweep");
+                bool includeSettingsMatrix = HasFlag("--include-settings-matrix", "-include-settings-matrix");
+                bool captureScreenshots = HasFlag("--capture-screenshots", "-capture-screenshots");
+
+                _report.IncludedSpaSweep = includeSpaSweep;
+                _report.IncludedSettingsMatrix = includeSettingsMatrix;
+                _report.CapturedScreenshots = captureScreenshots;
+
                 Directory.CreateDirectory(outDir);
-                YargLogger.LogInfo($"[Settings10FtE2E] Booting E2E suite -> {outDir}");
+                YargLogger.LogInfo(
+                    $"[Settings10FtE2E] Booting E2E suite -> {outDir} " +
+                    $"(spaSweep={includeSpaSweep}, settingsMatrix={includeSettingsMatrix}, screenshots={captureScreenshots})");
 
                 await UniTask.WaitUntil(() =>
                     MenuManager.Instance != null &&
@@ -161,12 +179,15 @@ namespace YARG.UI.Material10Ft.Testing
                 }
 
                 // ================================================================================
-                // SUITE 1: SPA COLD + 3x WARM SCREEN-TO-SCREEN TRANSITION BENCHMARK (run FIRST so Cold is truly Cold!)
+                // SUITE 1 (OPT-IN --include-spa-sweep): SPA COLD + 3x WARM SCREEN-TO-SCREEN BENCHMARK
                 // ================================================================================
-                await RunSpaScreenBenchmarkAsync();
+                if (includeSpaSweep)
+                {
+                    await RunSpaScreenBenchmarkAsync();
+                }
 
                 // ================================================================================
-                // SUITE 2: 100% COVERAGE PARITY AUDIT (0 ORPHANED SETTINGS)
+                // SUITE 2 (ALWAYS ON, <1ms): 100% COVERAGE PARITY AUDIT (0 ORPHANED SETTINGS)
                 // ================================================================================
                 Settings10FtCatalog.VerifyParity(out int totalNative, out int mappedNative, out var orphans);
                 _report.ParityTotal = totalNative;
@@ -174,7 +195,7 @@ namespace YARG.UI.Material10Ft.Testing
                 _report.ParityOrphans.AddRange(orphans);
                 YargLogger.LogInfo($"[Settings10FtE2E] Parity: {mappedNative}/{totalNative} mapped, orphans={orphans.Count}");
 
-                // Ensure Settings is open cleanly for Suites 3, 4, and 5
+                // Ensure Settings is open cleanly
                 MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.MainMenu);
                 await UniTask.NextFrame();
                 SettingsMenu.Instance.gameObject.SetActive(true);
@@ -186,35 +207,56 @@ namespace YARG.UI.Material10Ft.Testing
                 }
 
                 // ================================================================================
-                // SUITE 3: NAVIGATION & ZERO-KICK TORTURE TEST + SETTINGS SWITCH BENCHMARK
+                // SUITE 3: NAVIGATION & SEARCH SMOKE (full multi-pass category benchmark gated on --include-spa-sweep)
                 // ================================================================================
-                await RunNavigationTortureAndSwitchBenchAsync(screen);
+                await RunNavigationTortureAndSwitchBenchAsync(screen, includeFullBenchmarkSweep: includeSpaSweep);
 
                 // ================================================================================
-                // SUITE 4: 1440x810 VISUAL QA PNG CAPTURES (run BEFORE synthetic Toast E2E so screenshots are unobstructed!)
+                // SUITE 4 (OPT-IN --capture-screenshots): 1440x810 VISUAL QA PNG CAPTURES
                 // ================================================================================
-                await CaptureAllSettingsVisualsAsync(screen, outDir);
-
-                // ================================================================================
-                // SUITE 5: EVERY-SETTING UI-TO-BACKEND APPLY + JSON PERSISTENCE + SPECIAL CRUD
-                // ================================================================================
-                await RunEverySettingApplyAndCrudTestsAsync(screen, outDir);
+                if (captureScreenshots)
+                {
+                    await CaptureAllSettingsVisualsAsync(screen, outDir);
+                }
 
                 // Close Settings cleanly
                 screen.CloseSettingsMenu();
                 await UniTask.NextFrame();
 
-                bool benchPass = _report.Benchmarks.All(b => b.Passed);
-                _report.OverallPassed =
-                    _report.ParityOrphans.Count == 0 &&
-                    _report.UnexpectedKicks == 0 &&
-                    _report.SearchQueriesPassed == _report.SearchQueriesTotal &&
+                // ================================================================================
+                // SUITE 6 (OPT-IN --include-spa-sweep): STAGE 2 TOUR & CONTEXTUAL SHOP FLOW
+                // ================================================================================
+                if (includeSpaSweep)
+                {
+                    await RunStage2TourAndShopFlowAsync(outDir, captureScreenshots);
+                }
+
+                // ================================================================================
+                // SUITE 5 (OPT-IN --include-settings-matrix): 200+ SETTING MUTATION MATRIX & CRUD
+                // ================================================================================
+                if (includeSettingsMatrix)
+                {
+                    SettingsMenu.Instance.gameObject.SetActive(true);
+                    await UniTask.NextFrame();
+                    await RunEverySettingApplyAndCrudTestsAsync(screen, outDir);
+                    screen.CloseSettingsMenu();
+                    await UniTask.NextFrame();
+                }
+
+                bool benchPass = !includeSpaSweep || _report.Benchmarks.All(b => b.Passed);
+                bool matrixPass = !includeSettingsMatrix || (
                     _report.SettingsControlFailures.Count == 0 &&
                     _report.PersistenceFailures.Count == 0 &&
                     _report.SongFolderCrudPassed &&
                     _report.PresetFamiliesCrudPassed == _report.PresetFamiliesCrudTotal &&
                     _report.IgnoredDeviceCrudPassed &&
-                    _report.ToastHistoryPassed &&
+                    _report.ToastHistoryPassed);
+
+                _report.OverallPassed =
+                    _report.ParityOrphans.Count == 0 &&
+                    _report.UnexpectedKicks == 0 &&
+                    _report.SearchQueriesPassed == _report.SearchQueriesTotal &&
+                    matrixPass &&
                     benchPass &&
                     _report.ExceptionsCaught == 0;
 
@@ -318,74 +360,77 @@ namespace YARG.UI.Material10Ft.Testing
             }
         }
 
-        private async UniTask RunNavigationTortureAndSwitchBenchAsync(Settings10FtScreen screen)
+        private async UniTask RunNavigationTortureAndSwitchBenchAsync(Settings10FtScreen screen, bool includeFullBenchmarkSweep)
         {
             const double SWITCH_BUDGET = 50.0;
             var cats = Settings10FtCatalog.Categories;
 
-            // Benchmark all 8 category switches (1 cold + 3 warm each)
-            for (int c = 0; c < cats.Count; c++)
+            if (includeFullBenchmarkSweep)
             {
-                int prev = (c + cats.Count - 1) % cats.Count;
-                screen.SelectCategory(prev, 0, true);
-                await UniTask.WaitForEndOfFrame(this);
-
-                // Cold (first switch into Graphics/Presets may lazily init TrackPreview Addressable once)
-                var sw = Stopwatch.StartNew();
-                screen.SelectCategory(c, 0, true);
-                await UniTask.WaitForEndOfFrame(this);
-                sw.Stop();
-                double coldMs = sw.Elapsed.TotalMilliseconds;
-
-                if (!SettingsMenu.Instance.gameObject.activeSelf) _report.UnexpectedKicks++;
-
-                double warmSum = 0.0;
-                double warmMax = 0.0;
-                for (int w = 0; w < 3; w++)
+                // Benchmark all 8 category switches (1 cold + 3 warm each)
+                for (int c = 0; c < cats.Count; c++)
                 {
+                    int prev = (c + cats.Count - 1) % cats.Count;
                     screen.SelectCategory(prev, 0, true);
                     await UniTask.WaitForEndOfFrame(this);
 
-                    sw.Restart();
+                    // Cold (first switch into Graphics/Presets may lazily init TrackPreview Addressable once)
+                    var sw = Stopwatch.StartNew();
                     screen.SelectCategory(c, 0, true);
                     await UniTask.WaitForEndOfFrame(this);
                     sw.Stop();
+                    double coldMs = sw.Elapsed.TotalMilliseconds;
 
-                    double ms = sw.Elapsed.TotalMilliseconds;
-                    warmSum += ms;
-                    if (ms > warmMax) warmMax = ms;
+                    if (!SettingsMenu.Instance.gameObject.activeSelf) _report.UnexpectedKicks++;
+
+                    double warmSum = 0.0;
+                    double warmMax = 0.0;
+                    for (int w = 0; w < 3; w++)
+                    {
+                        screen.SelectCategory(prev, 0, true);
+                        await UniTask.WaitForEndOfFrame(this);
+
+                        sw.Restart();
+                        screen.SelectCategory(c, 0, true);
+                        await UniTask.WaitForEndOfFrame(this);
+                        sw.Stop();
+
+                        double ms = sw.Elapsed.TotalMilliseconds;
+                        warmSum += ms;
+                        if (ms > warmMax) warmMax = ms;
+                    }
+
+                    double warmAvg = warmSum / 3.0;
+                    // TrackPreview first-ever Addressables load gets cold budget 300ms; warm MUST stay <= 50ms!
+                    double coldBudget = (c == Settings10FtCatalog.CAT_GRAPHICS || c == Settings10FtCatalog.CAT_PRESETS) ? 300.0 : SWITCH_BUDGET;
+                    bool pass = coldMs <= coldBudget && warmMax <= SWITCH_BUDGET;
+                    _report.Benchmarks.Add(new TransitionBenchRow
+                    {
+                        Name = $"Settings Switch -> {cats[c].ScreenCode} ({cats[c].Label})",
+                        Kind = "SettingsSwitch",
+                        ColdMs = Math.Round(coldMs, 2),
+                        WarmAvgMs = Math.Round(warmAvg, 2),
+                        WarmMaxMs = Math.Round(warmMax, 2),
+                        ColdBudgetMs = coldBudget,
+                        WarmBudgetMs = SWITCH_BUDGET,
+                        Passed = pass,
+                    });
+
+                    if (warmMax > _report.WorstSettingsSwitchMs) _report.WorstSettingsSwitchMs = Math.Round(warmMax, 2);
                 }
 
-                double warmAvg = warmSum / 3.0;
-                // TrackPreview first-ever Addressables load gets cold budget 300ms; warm MUST stay <= 50ms!
-                double coldBudget = (c == Settings10FtCatalog.CAT_GRAPHICS || c == Settings10FtCatalog.CAT_PRESETS) ? 300.0 : SWITCH_BUDGET;
-                bool pass = coldMs <= coldBudget && warmMax <= SWITCH_BUDGET;
-                _report.Benchmarks.Add(new TransitionBenchRow
+                // Walk EVERY sub-tab across all 8 categories forward & backward verifying zero kicks to Main Menu
+                for (int c = 0; c < cats.Count; c++)
                 {
-                    Name = $"Settings Switch -> {cats[c].ScreenCode} ({cats[c].Label})",
-                    Kind = "SettingsSwitch",
-                    ColdMs = Math.Round(coldMs, 2),
-                    WarmAvgMs = Math.Round(warmAvg, 2),
-                    WarmMaxMs = Math.Round(warmMax, 2),
-                    ColdBudgetMs = coldBudget,
-                    WarmBudgetMs = SWITCH_BUDGET,
-                    Passed = pass,
-                });
-
-                if (warmMax > _report.WorstSettingsSwitchMs) _report.WorstSettingsSwitchMs = Math.Round(warmMax, 2);
-            }
-
-            // Walk EVERY sub-tab across all 8 categories forward & backward verifying zero kicks to Main Menu
-            for (int c = 0; c < cats.Count; c++)
-            {
-                for (int s = 0; s < cats[c].SubTabs.Count; s++)
-                {
-                    screen.SelectCategory(c, s, enterRows: true);
-                    await UniTask.NextFrame();
-                    _report.NavPathsChecked++;
-                    if (!SettingsMenu.Instance.gameObject.activeSelf || !screen.gameObject.activeSelf)
+                    for (int s = 0; s < cats[c].SubTabs.Count; s++)
                     {
-                        _report.UnexpectedKicks++;
+                        screen.SelectCategory(c, s, enterRows: true);
+                        await UniTask.NextFrame();
+                        _report.NavPathsChecked++;
+                        if (!SettingsMenu.Instance.gameObject.activeSelf || !screen.gameObject.activeSelf)
+                        {
+                            _report.UnexpectedKicks++;
+                        }
                     }
                 }
             }
@@ -652,6 +697,129 @@ namespace YARG.UI.Material10Ft.Testing
             }
         }
 
+        private async UniTask RunStage2TourAndShopFlowAsync(string outDir, bool captureScreenshots)
+        {
+            var band = AccountContainer.GetActiveBand();
+            if (band == null)
+            {
+                band = AccountContainer.CreateBand("Midnight Static");
+                AccountContainer.SetActiveBand(band.Id);
+            }
+            else
+            {
+                AccountContainer.AbandonBandActiveTour(band.Id);
+            }
+
+            // Ensure account has plenty of wallet cash for showroom after-purchase display
+            var primaryAcc = AccountContainer.GetAllAccounts().FirstOrDefault() ?? AccountContainer.CreateAccount("Player");
+            if (primaryAcc.CurrencyBalance < 5000)
+            {
+                AccountContainer.RefundWagerBuyIn(primaryAcc.Id, new TourGigDefinition { Id = "qa_seed", Name = "QA Seed", IsWager = true, WagerBuyIn = 5000 });
+            }
+
+            if (captureScreenshots)
+            {
+                await UniTask.Delay(600);
+            }
+
+            // 1. Open 03C Tour Catalog Browser
+            var sw = Stopwatch.StartNew();
+            MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.TourHub);
+            await UniTask.WaitForEndOfFrame(this);
+            sw.Stop();
+            double open03cMs = sw.Elapsed.TotalMilliseconds;
+            if (captureScreenshots)
+            {
+                await UniTask.Delay(120);
+                await CapturePngAsync(Path.Combine(outDir, "03c_tour_catalog.png"));
+            }
+
+            var hub = MenuManager.Instance.GetComponentInChildren<TourHubMenu>(true);
+            if (hub == null)
+            {
+                throw new InvalidOperationException("TourHubMenu was null during Stage 2 E2E!");
+            }
+
+            // 2. Live Search "grunge" inside 03C
+            sw.Restart();
+            hub.CaptureSetSearchQuery("grunge");
+            await UniTask.WaitForEndOfFrame(this);
+            sw.Stop();
+            double searchMs = sw.Elapsed.TotalMilliseconds;
+            if (captureScreenshots)
+            {
+                await UniTask.Delay(120);
+                await CapturePngAsync(Path.Combine(outDir, "03c_tour_search.png"));
+            }
+
+            // 3. Commit to 90s Grunge & Alt-Rock Circuit -> instant switch to 03D Active Tour Commitment Hub!
+            sw.Restart();
+            hub.CaptureCommitFocusedTour();
+            await UniTask.WaitForEndOfFrame(this);
+            sw.Stop();
+            double commit03dMs = sw.Elapsed.TotalMilliseconds;
+            if (captureScreenshots)
+            {
+                await UniTask.Delay(5200); // let Commit toast fully fade so 03D & 05B headers are 100% unobstructed
+                await CapturePngAsync(Path.Combine(outDir, "03d_active_tour_hub.png"));
+            }
+
+            // 4. Launch 05B Contextual Gear Shop directly from Active Tour Hub (lands on Active Tour Exclusives!)
+            sw.Restart();
+            GearShopMenu.RequestOpenFromActiveTour();
+            MenuManager.Instance.PushMenu(MenuManager.Menu.GearShop);
+            await UniTask.WaitForEndOfFrame(this);
+            sw.Stop();
+            double open05bMs = sw.Elapsed.TotalMilliseconds;
+            if (captureScreenshots)
+            {
+                await UniTask.Delay(180);
+                await CapturePngAsync(Path.Combine(outDir, "05b_contextual_gear_shop.png"));
+            }
+
+            // 5. Back to Active Tour Hub (03D) -> verify ActiveTourId stays 100% intact!
+            sw.Restart();
+            MenuManager.Instance.PopMenu();
+            await UniTask.WaitForEndOfFrame(this);
+            sw.Stop();
+            double back03dMs = sw.Elapsed.TotalMilliseconds;
+
+            var bandAfter = AccountContainer.GetActiveBand();
+            if (bandAfter == null || string.IsNullOrWhiteSpace(bandAfter.ActiveTourId))
+            {
+                throw new InvalidOperationException("Band ActiveTourId was lost after navigating TourHub -> GearShop -> Back!");
+            }
+
+            _report.Benchmarks.Add(new TransitionBenchRow
+            {
+                Name = "Stage2: 03C Search -> Commit -> 03D -> 05B -> Back",
+                Kind = "Screen",
+                ColdMs = Math.Round(Math.Max(open03cMs, open05bMs), 2),
+                WarmAvgMs = Math.Round((searchMs + commit03dMs + back03dMs) / 3.0, 2),
+                WarmMaxMs = Math.Round(Math.Max(searchMs, Math.Max(commit03dMs, back03dMs)), 2),
+                ColdBudgetMs = 300.0,
+                WarmBudgetMs = 100.0,
+                Passed = Math.Max(open03cMs, open05bMs) <= 300.0 && Math.Max(searchMs, Math.Max(commit03dMs, back03dMs)) <= 100.0,
+            });
+
+            YargLogger.LogInfo($"[Stage2 E2E] 03C={open03cMs:0.0}ms search={searchMs:0.0}ms commit->03D={commit03dMs:0.0}ms 05B={open05bMs:0.0}ms back={back03dMs:0.0}ms activeTour={bandAfter.ActiveTourId}");
+        }
+
+        private async UniTask CapturePngAsync(string fullPath)
+        {
+            await UniTask.WaitForEndOfFrame(this);
+            var tex = ScreenCapture.CaptureScreenshotAsTexture();
+            try
+            {
+                File.WriteAllBytes(fullPath, tex.EncodeToPNG());
+                _report.CapturedPngs.Add(fullPath);
+            }
+            finally
+            {
+                Destroy(tex);
+            }
+        }
+
         private async UniTask CaptureAllSettingsVisualsAsync(Settings10FtScreen screen, string outDir)
         {
             // Let any startup device-discovery toasts fade out completely before capturing 11a_general.png
@@ -702,11 +870,19 @@ namespace YARG.UI.Material10Ft.Testing
             sb.AppendLine("# Settings 11A-11G E2E & SPA Performance Report");
             sb.AppendLine();
             sb.AppendLine($"- **Overall:** {(_report.OverallPassed ? "PASS" : "FAIL")}");
+            sb.AppendLine($"- **Opt-In Flags:** `--include-spa-sweep`={_report.IncludedSpaSweep}, `--include-settings-matrix`={_report.IncludedSettingsMatrix}, `--capture-screenshots`={_report.CapturedScreenshots}");
             sb.AppendLine($"- **100% Coverage Parity:** {_report.ParityMapped}/{_report.ParityTotal} mapped (`{_report.ParityOrphans.Count}` orphans)");
-            sb.AppendLine($"- **UI Controls E2E Mutate-Verified:** {_report.SettingsControlsPassed}/{_report.SettingsControlsTested} (`{_report.SettingsControlFailures.Count}` failures)");
-            sb.AppendLine($"- **JSON Save/Reload Persistence Verified:** {_report.PersistencePassed}/{_report.PersistenceChecked} (`{_report.PersistenceFailures.Count}` failures)");
+            sb.AppendLine(_report.IncludedSettingsMatrix
+                ? $"- **UI Controls E2E Mutate-Verified:** {_report.SettingsControlsPassed}/{_report.SettingsControlsTested} (`{_report.SettingsControlFailures.Count}` failures)"
+                : "- **UI Controls E2E Mutate-Verified:** SKIPPED (opt-in via `--include-settings-matrix`)");
+            sb.AppendLine(_report.IncludedSettingsMatrix
+                ? $"- **JSON Save/Reload Persistence Verified:** {_report.PersistencePassed}/{_report.PersistenceChecked} (`{_report.PersistenceFailures.Count}` failures)"
+                : "- **JSON Save/Reload Persistence Verified:** SKIPPED (opt-in via `--include-settings-matrix`)");
             sb.AppendLine($"- **Navigation & Zero-Kick Torture:** {_report.NavPathsChecked} paths verified, `{_report.UnexpectedKicks}` unexpected kicks, Global Search `{_report.SearchQueriesPassed}/{_report.SearchQueriesTotal}`");
-            sb.AppendLine($"- **Special CRUD Suites:** SongFolders={_report.SongFolderCrudPassed}, Presets={_report.PresetFamiliesCrudPassed}/{_report.PresetFamiliesCrudTotal}, IgnoredDevices={_report.IgnoredDeviceCrudPassed}, ToastHistory={_report.ToastHistoryPassed}");
+            sb.AppendLine(_report.IncludedSettingsMatrix
+                ? $"- **Special CRUD Suites:** SongFolders={_report.SongFolderCrudPassed}, Presets={_report.PresetFamiliesCrudPassed}/{_report.PresetFamiliesCrudTotal}, IgnoredDevices={_report.IgnoredDeviceCrudPassed}, ToastHistory={_report.ToastHistoryPassed}"
+                : "- **Special CRUD Suites:** SKIPPED (opt-in via `--include-settings-matrix`)");
+            sb.AppendLine($"- **Screenshots Captured:** {(_report.CapturedScreenshots ? _report.CapturedPngs.Count.ToString() : "SKIPPED (opt-in via `--capture-screenshots`)")}");
             sb.AppendLine($"- **Exceptions Caught:** {_report.ExceptionsCaught}");
             sb.AppendLine($"- **Worst Cold Screen Open:** {_report.WorstColdScreenMs:0.00} ms (budget <= 300 ms)");
             sb.AppendLine($"- **Worst Warm Screen Open:** {_report.WorstWarmScreenMs:0.00} ms (budget <= 100 ms)");
@@ -762,6 +938,22 @@ namespace YARG.UI.Material10Ft.Testing
                 }
             }
             return null;
+        }
+
+        private static bool HasFlag(params string[] flags)
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length; i++)
+            {
+                for (int f = 0; f < flags.Length; f++)
+                {
+                    if (string.Equals(args[i], flags[f], StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
     }
 }

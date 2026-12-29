@@ -71,6 +71,11 @@ namespace YARG.Gameplay.HUD
             PauseMenuManager.Restart();
         }
 
+        public void ApplyTransposeAndRestart(int newSemitones)
+        {
+            PauseMenuManager.ApplyTransposeAndRestart(newSemitones);
+        }
+
         public void TogglePractice()
         {
             GlobalVariables.State.IsPractice = !GlobalVariables.State.IsPractice;

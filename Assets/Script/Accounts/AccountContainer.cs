@@ -313,7 +313,8 @@ namespace YARG.Accounts
 
         public static AccountBadgeInfo? GetBadgeInfo(string? badgeId)
         {
-            return _achievements.GetBadgeInfo(badgeId)
+            return _db?.GetForgedBadgeInfo(badgeId)
+                ?? _achievements.GetBadgeInfo(badgeId)
                 ?? TourSessionManager.ShopCatalog.GetShopBadgeInfo(badgeId);
         }
 
@@ -348,8 +349,16 @@ namespace YARG.Accounts
                 return new List<AccountBadgeInfo>();
             }
 
+            var badges = new List<AccountBadgeInfo>();
+            foreach (var forged in _db.GetForgedItems(accountId))
+            {
+                if (string.Equals(forged.ItemType, ForgedItemTypes.Badge, StringComparison.OrdinalIgnoreCase))
+                {
+                    badges.Add(AccountDatabase.BuildBadgeInfoFromForgedItem(forged));
+                }
+            }
+
             var ownedRecords = _db.GetOwnedBadges(accountId);
-            var badges = new List<AccountBadgeInfo>(ownedRecords.Count);
             foreach (var rec in ownedRecords)
             {
                 var info = GetBadgeInfo(rec.ItemId);
@@ -369,6 +378,29 @@ namespace YARG.Accounts
             }
 
             bool ok = _db.SetEquippedBadge(accountId, badgeId);
+            if (ok)
+            {
+                NotifyChanged();
+            }
+            return ok;
+        }
+
+        public static (int MinMidi, int MaxMidi) GetVocalRange(Guid accountId)
+        {
+            var account = GetAccount(accountId);
+            return account != null
+                ? VocalAutoFitCalculator.NormalizeRange(account.VocalRangeMinMidi, account.VocalRangeMaxMidi)
+                : (VocalAutoFitCalculator.DEFAULT_MIN_MIDI, VocalAutoFitCalculator.DEFAULT_MAX_MIDI);
+        }
+
+        public static bool SetVocalRange(Guid accountId, int minMidi, int maxMidi)
+        {
+            if (_db == null || accountId == Guid.Empty)
+            {
+                return false;
+            }
+
+            bool ok = _db.SetVocalRange(accountId, minMidi, maxMidi);
             if (ok)
             {
                 NotifyChanged();
@@ -563,7 +595,8 @@ namespace YARG.Accounts
             IReadOnlyCollection<Guid> participatingAccountIds,
             bool aborted = false,
             string? abortReason = null,
-            TourDefinition? activeTour = null)
+            TourDefinition? activeTour = null,
+            ForgedPerkContext? explicitPerkContext = null)
         {
             if (_db == null)
             {
@@ -587,7 +620,8 @@ namespace YARG.Accounts
                 participatingAccountIds,
                 aborted,
                 abortReason,
-                resolvedTour);
+                resolvedTour,
+                explicitPerkContext);
             NotifyChanged();
             return result;
         }
@@ -627,6 +661,123 @@ namespace YARG.Accounts
                 NotifyChanged();
             }
             return ok;
+        }
+
+        // ---- Milestone 6: 1-of-1 AI-Forged Signature Gear & Trophy Wall APIs ----
+
+        public static List<ForgedItemRecord> GetForgedItems(Guid accountId)
+        {
+            return _db?.GetForgedItems(accountId) ?? new List<ForgedItemRecord>();
+        }
+
+        public static ForgedItemRecord? GetForgedItem(Guid forgedItemId)
+        {
+            return _db?.GetForgedItem(forgedItemId);
+        }
+
+        public static List<ForgedItemRecord> GetEquippedForgedItems(Guid accountId)
+        {
+            return _db?.GetEquippedForgedItems(accountId) ?? new List<ForgedItemRecord>();
+        }
+
+        public static List<ForgedItemRecord> GetEquippedForgedItemsForAccounts(IEnumerable<Guid> accountIds)
+        {
+            return _db?.GetEquippedForgedItemsForAccounts(accountIds) ?? new List<ForgedItemRecord>();
+        }
+
+        public static bool SetForgedItemEquipped(Guid accountId, Guid forgedItemId, bool equipped)
+        {
+            if (_db == null)
+            {
+                return false;
+            }
+
+            bool ok = _db.SetForgedItemEquipped(accountId, forgedItemId, equipped);
+            if (ok)
+            {
+                NotifyChanged();
+            }
+            return ok;
+        }
+
+        public static int UnequipAllForgedItems(Guid accountId)
+        {
+            if (_db == null)
+            {
+                return 0;
+            }
+
+            int count = _db.UnequipAllForgedItems(accountId);
+            if (count > 0)
+            {
+                NotifyChanged();
+            }
+            return count;
+        }
+
+        public static void SaveLatestForgeProvenance(
+            Guid bandId,
+            IEnumerable<Guid>? accountIds,
+            ForgedGigProvenance provenance)
+        {
+            if (_db == null || provenance == null)
+            {
+                return;
+            }
+
+            AiForgeService.SaveLatestProvenance(_db, bandId, accountIds, provenance);
+        }
+
+        public static ForgedGigProvenance GetLatestForgeProvenance(Guid accountId, Guid? bandId = null)
+        {
+            if (_db == null)
+            {
+                return new ForgedGigProvenance();
+            }
+
+            return AiForgeService.BuildLatestProvenanceForAccount(
+                _db,
+                accountId,
+                bandId,
+                TourSessionManager.TourCatalog);
+        }
+
+        public static ForgeOutcome TryForgeSignatureItem(
+            Guid accountId,
+            Guid bandId,
+            string? requestedItemType = null,
+            ForgedGigProvenance? provenance = null,
+            bool autoEquip = true)
+        {
+            if (_db == null)
+            {
+                return new ForgeOutcome
+                {
+                    Succeeded = false,
+                    ErrorMessage = "Account database is not initialized.",
+                };
+            }
+
+            var resolvedProv = provenance ?? GetLatestForgeProvenance(accountId, bandId != Guid.Empty ? bandId : (Guid?) null);
+            var outcome = AiForgeService.TryForgeSignatureItem(
+                _db,
+                new ForgeRequest
+                {
+                    AccountId = accountId,
+                    BandId = bandId,
+                    RequestedItemType = requestedItemType,
+                    Provenance = resolvedProv,
+                    PersistentDataPath = PathHelper.PersistentDataPath,
+                    TokenCost = 1,
+                    AutoEquip = autoEquip,
+                });
+
+            if (outcome.Succeeded)
+            {
+                NotifyChanged();
+            }
+
+            return outcome;
         }
 
         // ---- Band Hub APIs ----

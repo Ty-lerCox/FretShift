@@ -142,6 +142,7 @@ namespace YARG.Gameplay.Player
             }
 
             // Created here, on the game's thread, so it plays on YARG's output device
+            HookVolumeCallbacks();
             if (_hearGuitar)
             {
                 StartMonitor();
@@ -983,14 +984,64 @@ namespace YARG.Gameplay.Player
             }
         }
 
-        // Hearing yourself: the guitar is played back through YARG's output as it arrives
+        // Hearing yourself: the guitar is played back through YARG's output as it arrives,
+        // scaled cleanly by MasterMusicVolume so Master Volume = 5% lowers monitored guitar to 5% too!
         private static float MonitorVolume => SettingsManager.Settings?.RealGuitarVolume?.Value ?? 0.8f;
+        private static float MasterVolume => Math.Clamp(SettingsManager.Settings?.MasterMusicVolume?.Value ?? 1f, 0f, 1f);
 
         // "Hear My Guitar" (or auto-enabled when runtime transpose shifts the guitar monitor).
         // Read once in the constructor so changing it applies from the next song on.
         private readonly bool _hearGuitar;
+        private bool _volumeCallbacksHooked;
 
         private static string? OutputName => SettingsManager.Settings?.OutputDevice?.Value;
+
+        private void HookVolumeCallbacks()
+        {
+            if (_volumeCallbacksHooked || SettingsManager.Settings == null)
+            {
+                return;
+            }
+
+            SettingsManager.Settings.MasterMusicVolume.OnChange += OnMasterOrGuitarVolumeChanged;
+            SettingsManager.Settings.RealGuitarVolume.OnChange += OnMasterOrGuitarVolumeChanged;
+            _volumeCallbacksHooked = true;
+        }
+
+        private void UnhookVolumeCallbacks()
+        {
+            if (!_volumeCallbacksHooked || SettingsManager.Settings == null)
+            {
+                return;
+            }
+
+            SettingsManager.Settings.MasterMusicVolume.OnChange -= OnMasterOrGuitarVolumeChanged;
+            SettingsManager.Settings.RealGuitarVolume.OnChange -= OnMasterOrGuitarVolumeChanged;
+            _volumeCallbacksHooked = false;
+        }
+
+        private void OnMasterOrGuitarVolumeChanged(float _)
+        {
+            float guitarVol = MonitorVolume;
+            float masterVol = MasterVolume;
+
+            var gm = _guitarMonitor;
+            if (gm != null)
+            {
+                gm.Volume = guitarVol;
+                gm.MasterVolume = masterVol;
+            }
+
+            // _routedMonitor feeds BassOutput.OutputMixerHandle, which is already scaled by MasterMusicVolume
+            _routedMonitor?.SetVolume(guitarVol);
+
+            // _monitorStream is a direct BASS playback stream (already scaled by Bass.GlobalStreamVolume on Shared)
+            int stream = _monitorStream;
+            if (stream != 0)
+            {
+                Bass.ChannelSetAttribute(stream, ChannelAttribute.Volume, guitarVol);
+            }
+        }
 
         private void StartMonitor()
         {
@@ -1092,7 +1143,7 @@ namespace YARG.Gameplay.Player
                 {
                     return;
                 }
-                _guitarMonitor = GuitarMonitor.Open(_openedFrequency, MonitorVolume, OutputName);
+                _guitarMonitor = GuitarMonitor.Open(_openedFrequency, MonitorVolume, OutputName, MasterVolume);
                 if (_guitarMonitor == null)
                 {
                     // Its own connection to the speakers couldn't be opened (for example the speakers are already
@@ -1240,6 +1291,7 @@ namespace YARG.Gameplay.Player
             }
 
             _stop = true;
+            UnhookVolumeCallbacks();
             _check?.Dispose();
             _rateLog?.Dispose();
             CloseDevice();

@@ -350,7 +350,7 @@ namespace YARG.Gameplay
                 return false;
             }
 
-            var candidate = new LocalGlobalVenueCandidate(filePath, BackgroundType.Yarground);
+            var candidate = new LocalGlobalVenueCandidate(filePath, VenueLoader.GetLocalBackgroundType(filePath));
             using var result = VenueLoader.OpenLocalCandidate(candidate);
             if (result == null || !await TryLoadLocalBackgroundAsync(result, VenueSource.Global))
             {

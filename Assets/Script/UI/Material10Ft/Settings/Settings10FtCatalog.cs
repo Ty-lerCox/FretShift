@@ -27,12 +27,14 @@ namespace YARG.UI.Material10Ft.Settings
         HideYargStockSongs,
         RealGuitarStringColorsStrip,
         VocalMicQuickBind,
+        VocalRangeQuickSet,
     }
 
     public enum SettingsButtonSafety
     {
         SafeImmediate,
         MutatesSettings,
+        OpensPopover,
         OpensFileBrowser,
         OpensOsFolder,
         LeavesScene,
@@ -331,7 +333,7 @@ namespace YARG.UI.Material10Ft.Settings
                 SearchHaystack = BuildHaystack("Hide Upstream YARG Stock Songs", "classic custom songs filter hide stock", "HideYargStockSongs", cSongs.Label, scanningSub.Label, "SongManager", "ScanningOptions"),
             }, insertAt: 0);
 
-            //    b) Vocal Microphone Quick-Bind in Sound -> Input & Mic (1-click direct mic assignment!)
+            //    b) Vocal Microphone Quick-Bind & Saved Vocal Range in Sound -> Input & Mic (11C)
             var soundInputSub = cSound.SubTabs[2];
             AddEntry(soundInputSub, new SettingsCatalogEntry
             {
@@ -347,6 +349,21 @@ namespace YARG.UI.Material10Ft.Settings
                 Description = "View bound vocal microphone(s) and assign any connected USB or audio-interface mic in 1 click.",
                 SearchHaystack = BuildHaystack("Vocal Microphone Quick-Bind", "vocals mic input focusrite usb bind microphone", "VocalMicQuickBind", cSound.Label, soundInputSub.Label, "Sound", "Input"),
             }, insertAt: 0);
+
+            AddEntry(soundInputSub, new SettingsCatalogEntry
+            {
+                Key = "FretShift:VocalRange",
+                Kind = SettingsEntryKind.VocalRangeQuickSet,
+                CategoryIndex = CAT_SOUND,
+                SubTabIndex = 2,
+                CategoryLabel = cSound.Label,
+                SubTabLabel = soundInputSub.Label,
+                SourceTabName = "Sound",
+                SourceHeaderName = "Input",
+                DisplayName = "My Vocal Range (Auto-Fit)",
+                Description = "Saved per Player Account for 1-Click Auto-Fit My Voice in Pre-Song Lobby.",
+                SearchHaystack = BuildHaystack("My Vocal Range Auto-Fit", "vocals range singer bass baritone baritenor tenor alto soprano transpose autofit key", "VocalRange", cSound.Label, soundInputSub.Label, "Sound", "Input"),
+            }, insertAt: 1);
 
             //    c) Quick-access Input & Polling references in Devices & Input -> Input & Polling
             var inputQuickSub = cDevices.SubTabs[1];
@@ -595,7 +612,12 @@ namespace YARG.UI.Material10Ft.Settings
                 return localized.Replace('\n', ' ').Trim();
             }
 
-            return SplitPascalCase(fieldName);
+            return fieldName switch
+            {
+                nameof(SettingsManager.Settings.MenuMusicEnabled) => "Main Menu Background Music",
+                nameof(SettingsManager.Settings.RealGuitarSmartCapoSubtraction) => "Smart Capo Auto-Drop",
+                _ => SplitPascalCase(fieldName),
+            };
         }
 
         public static string ResolveSettingDescription(string fieldName, string fallbackTitle)
@@ -606,7 +628,14 @@ namespace YARG.UI.Material10Ft.Settings
                 return localized.Replace('\n', ' ').Trim();
             }
 
-            return $"Configure {fallbackTitle}.";
+            return fieldName switch
+            {
+                nameof(SettingsManager.Settings.MenuMusicEnabled) =>
+                    "Play random library songs in the background while browsing menus (Off by default).",
+                nameof(SettingsManager.Settings.RealGuitarSmartCapoSubtraction) =>
+                    "Off by default (Keep Original Capo / Pure Digital Transpose — keep your capo in place and shift guitar monitoring like a drop pedal). Turn on to automatically lower or remove the physical capo fret on negative key shifts.",
+                _ => $"Configure {fallbackTitle}.",
+            };
         }
 
         public static string FormatDropdownValue(string fieldName, IDropdownSetting dropdown, int index, bool isPreset = false, string? presetTypeName = null)
