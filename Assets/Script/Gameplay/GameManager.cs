@@ -100,6 +100,24 @@ namespace YARG.Gameplay
             YARG.Online.OnlineSessionManager.IsOnline,
             HumanPlayerCount);
 
+        /// <summary>
+        /// True when Local Multiplayer paused the song because one or more track/vocal overshells
+        /// opened with <c>Settings.PauseOnMenuOpen</c> enabled (without pushing the full-screen Pause sheet).
+        /// </summary>
+        public bool IsPausedByTrackOvershell { get; private set; }
+
+        public bool HasAnyPlayerMenuOpen => _players != null && _players.Any(player => player.IsPlayerMenuOpen);
+
+        public bool ShouldPauseOnTrackOvershellOpen => GameplayOvershellRules.ShouldPauseOnOvershellOpen(
+            YARG.Online.OnlineSessionManager.IsOnline,
+            SettingsManager.Settings.PauseOnMenuOpen.Value);
+
+        public bool CanOpenTrackOvershell => !PlayerHasFailed && !IsHudEditing && !_onlineEndSongWaiting &&
+            !DialogManager.Instance.IsDialogShowing &&
+            (!IsPractice || PracticeManager.HasSelectedSection) &&
+            (!Paused || IsPausedByTrackOvershell) &&
+            !_pauseMenu.IsOpen;
+
         public bool IsSongStarted { get; private set; } = false;
 
         private bool _censorshipEnabled;
@@ -109,6 +127,7 @@ namespace YARG.Gameplay
         private float _onlineEndSongDeadlineRealtime;
         private ReplayInfo _pendingOnlineReplayInfo;
         private bool _applyingNetworkPauseState;
+        private bool _suppressOvershellResumeOnClose;
 
         /// <remarks>
         /// This is not initialized on awake, but rather, in
@@ -378,10 +397,33 @@ namespace YARG.Gameplay
             var keyboard = Keyboard.current;
             if (keyboard != null)
             {
-                // Pause/unpause
+                // Pause/unpause (Online Guests open their own non-pausing personal overshell)
                 if (keyboard.escapeKey.wasPressedThisFrame)
                 {
-                    TogglePause();
+                    if (IsPausedByTrackOvershell)
+                    {
+                        CloseAllPlayerMenus(immediate: false);
+                    }
+                    else if (GameplayOvershellRules.ShouldGuestEscapeOpenOvershell(
+                        YARG.Online.OnlineSessionManager.IsOnline,
+                        YARG.Online.OnlineSessionManager.IsClient,
+                        IsReplay,
+                        IsPractice,
+                        PlayerHasFailed))
+                    {
+                        if (HasAnyPlayerMenuOpen)
+                        {
+                            CloseAllPlayerMenus(immediate: false);
+                        }
+                        else
+                        {
+                            TryOpenLocalOvershellFromEscape();
+                        }
+                    }
+                    else
+                    {
+                        TogglePause();
+                    }
                 }
 
                 // Toggle debug text
@@ -567,8 +609,123 @@ namespace YARG.Gameplay
 
         public void HidePauseMenusForNetworkResume()
         {
+            IsPausedByTrackOvershell = false;
             _pauseMenu.PopAllMenus();
-            CloseAllPlayerMenus(immediate: true);
+            CloseAllPlayerMenusSuppressingOvershellResume(immediate: true);
+        }
+
+        public void PauseForTrackOvershell()
+        {
+            if (!ShouldPauseOnTrackOvershellOpen || IsPausedByTrackOvershell || Paused || _pauseMenu.IsOpen)
+            {
+                return;
+            }
+
+            _songRunner.Pause();
+            PauseCore(showMenu: false);
+            IsPausedByTrackOvershell = true;
+        }
+
+        public void NotifyTrackOvershellClosed(bool immediate)
+        {
+            if (_suppressOvershellResumeOnClose || !IsPausedByTrackOvershell || _pauseMenu.IsOpen || HasAnyPlayerMenuOpen)
+            {
+                return;
+            }
+
+            IsPausedByTrackOvershell = false;
+            if (immediate)
+            {
+                if (_songRunner != null && _songRunner.Paused)
+                {
+                    _songRunner.Resume();
+                    ResumeCore();
+                }
+            }
+            else
+            {
+                Resume();
+            }
+        }
+
+        public void EscalateOvershellToStudioPause()
+        {
+            if (!GameplayOvershellRules.CanEscalateToStudioPause(
+                YARG.Online.OnlineSessionManager.IsOnline,
+                IsReplay) ||
+                PlayerHasFailed ||
+                _pauseMenu.IsOpen)
+            {
+                return;
+            }
+
+            bool wasOvershellPaused = IsPausedByTrackOvershell;
+            CloseAllPlayerMenusSuppressingOvershellResume(immediate: true);
+            IsPausedByTrackOvershell = false;
+
+            if (wasOvershellPaused)
+            {
+                PauseCore(showMenu: true, overridePause: true);
+            }
+            else if (CanPause)
+            {
+                Pause(showMenu: true);
+            }
+        }
+
+        public void RequestRestartFromOvershell()
+        {
+            CloseAllPlayerMenusSuppressingOvershellResume(immediate: true);
+            IsPausedByTrackOvershell = false;
+            _pauseMenu.Restart();
+        }
+
+        public void RequestQuitToMenuFromOvershell()
+        {
+            if (TourSessionManager.HasActiveGig)
+            {
+                TourDialogs.ShowForfeitGigConfirmation(() =>
+                {
+                    CloseAllPlayerMenusSuppressingOvershellResume(immediate: true);
+                    IsPausedByTrackOvershell = false;
+                    ForceQuitSong();
+                });
+                return;
+            }
+
+            CloseAllPlayerMenusSuppressingOvershellResume(immediate: true);
+            IsPausedByTrackOvershell = false;
+            ForceQuitSong();
+        }
+
+        private void TryOpenLocalOvershellFromEscape()
+        {
+            if (_players == null || !CanOpenTrackOvershell)
+            {
+                return;
+            }
+
+            for (int i = 0; i < _players.Count; i++)
+            {
+                var p = _players[i];
+                if (p.IsActive && !p.IsBot && !p.Player.IsRemote && p.TryOpenPlayerMenuFromSystem())
+                {
+                    return;
+                }
+            }
+        }
+
+        private void CloseAllPlayerMenusSuppressingOvershellResume(bool immediate)
+        {
+            _suppressOvershellResumeOnClose = true;
+            try
+            {
+                CloseAllPlayerMenus(immediate);
+            }
+            finally
+            {
+                _suppressOvershellResumeOnClose = false;
+            }
         }
 
         public void ExecuteNetworkResume()
@@ -607,7 +764,8 @@ namespace YARG.Gameplay
         {
             if (showMenu)
             {
-                CloseAllPlayerMenus(immediate: true);
+                IsPausedByTrackOvershell = false;
+                CloseAllPlayerMenusSuppressingOvershellResume(immediate: true);
 
                 if (!GlobalVariables.State.PlayingWithReplay && ReplayInfo != null)
                 {
@@ -695,12 +853,13 @@ namespace YARG.Gameplay
             }
 
             // We don't rewind in practice mode or in replay, so we can skip all the BS
+            IsPausedByTrackOvershell = false;
             if (IsPractice || IsReplay)
             {
                 _pauseInputHandledFrame = Time.frameCount;
                 _pauseMenu.PopAllMenus();
                 _songRunner.Resume();
-                CloseAllPlayerMenus(immediate: true);
+                CloseAllPlayerMenusSuppressingOvershellResume(immediate: true);
                 ResumeCore();
                 return;
             }
@@ -733,7 +892,7 @@ namespace YARG.Gameplay
             try
             {
                 _pauseMenu.PopAllMenus();
-                CloseAllPlayerMenus(immediate: true);
+                CloseAllPlayerMenusSuppressingOvershellResume(immediate: true);
                 Time.timeScale = 1f;
 
                 // Update the last PauseInfo with the pause length

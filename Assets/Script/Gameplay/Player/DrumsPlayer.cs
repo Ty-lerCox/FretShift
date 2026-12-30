@@ -311,71 +311,10 @@ namespace YARG.Gameplay.Player
 
         protected override void FinishInitialization()
         {
-            // Get the proper info for four/five lane
-            IFretColorProvider colors = !_fiveLaneMode
-                ? Player.ColorProfile.FourLaneDrums
-                : Player.ColorProfile.FiveLaneDrums;
-
-
-            var kickFretPrefab = _fiveLaneMode ? ThemeManager.Instance.CreateKickFretPrefabFromTheme(Player.ThemePreset, VisualStyle.FiveLaneDrums) :
-                ThemeManager.Instance.CreateKickFretPrefabFromTheme(Player.ThemePreset, VisualStyle.FourLaneDrums);
-
-            MakeHighwayOrdering();
-
-            _fretArray.Initialize(
-                _highwayOrdering,
-                LaneCount,
-                kickFretPrefab,
-                colors,
-                Player.ThemePreset,
-                _fiveLaneMode ? VisualStyle.FiveLaneDrums : VisualStyle.FourLaneDrums
-            );
-
-            // Particle 0 is always kick fret
-            _kickFretFlash.Initialize(colors.GetParticleColor(0).ToUnityColor());
-
             _isCircularTheme = Player.ThemePreset.AssetBundleThemePath == "Themes/Circular";
 
-            // Circular doesn't use the Rectangular-authored kick flash beam at all - that mesh
-            // lives deep inside an unrelated nested prefab whose local space has no reliable
-            // relationship to the button row's, which made correctly positioning/sizing it here
-            // impossible to get right blind (no Editor access to verify). Instead, hide it and
-            // spawn a small ring pulse as a direct child of the Fret Array transform, whose
-            // coordinate frame already IS the buttons' real one (frets themselves are parented
-            // under it with only a local X offset), guaranteeing correct placement with no
-            // guessing.
-            if (_isCircularTheme)
-            {
-                _kickFretFlash.gameObject.SetActive(false);
-
-                var buttonBounds = _fretArray.GetFretButtonWorldBounds();
-                // Shrunk down from the full half-row-width (0.5f) - the back pulse was reading
-                // as too large/noticeable at that reach.
-                _kickRingMaxRadius = buttonBounds.size.x * 0.4f;
-
-                var ringObject = new GameObject("KickRingPulse");
-                ringObject.transform.SetParent(_fretArray.transform, worldPositionStays: false);
-                ringObject.transform.localPosition = Vector3.zero;
-                ringObject.transform.localRotation = Quaternion.identity;
-
-                _kickRingPulse = ringObject.AddComponent<KickRingPulse>();
-                // Dimmed below the side pulses' own default brightness (see KickRingPulse's
-                // brightnessMultiplier param) - this central back pulse was reading as too
-                // prominent on its own.
-                _kickRingPulse.Initialize(_fretArray.GetHitEffectTemplateMaterial(), colors.GetParticleColor(0).ToUnityColor(), brightnessMultiplier: 1.1f);
-
-                // Sized off a single button's own width rather than the whole row (like the main
-                // ring pulse above), so each side pulse reads as a small, local accent beside its
-                // own edge button instead of something as large as the central pulse.
-                var singleButtonWidth = buttonBounds.size.x / LaneCount;
-                _kickSidePulseMaxRadius = singleButtonWidth * 0.6f;
-
-                _kickSidePulses = new[]
-                {
-                    CreateKickSidePulse("KickSidePulseLeft", buttonBounds.min.x, outwardSign: -1f, colors),
-                    CreateKickSidePulse("KickSidePulseRight", buttonBounds.max.x, outwardSign: 1f, colors),
-                };
-            }
+            MakeHighwayOrdering();
+            BuildFretArrayAndKickVisuals();
 
             // Initialize drum activation notes
             NoteTrack.SetDrumActivationFlags(Player.Profile.StarPowerActivationType);
@@ -394,6 +333,121 @@ namespace YARG.Gameplay.Player
 
             base.FinishInitialization();
             LaneElement.DefineLaneScale(Player.Profile.CurrentInstrument, _fiveLaneMode ? 5 : 4);
+        }
+
+        private void BuildFretArrayAndKickVisuals()
+        {
+            IFretColorProvider colors = !_fiveLaneMode
+                ? Player.ColorProfile.FourLaneDrums
+                : Player.ColorProfile.FiveLaneDrums;
+
+            var kickFretPrefab = _fiveLaneMode
+                ? ThemeManager.Instance.CreateKickFretPrefabFromTheme(Player.ThemePreset, VisualStyle.FiveLaneDrums)
+                : ThemeManager.Instance.CreateKickFretPrefabFromTheme(Player.ThemePreset, VisualStyle.FourLaneDrums);
+
+            _fretArray.Initialize(
+                _highwayOrdering,
+                LaneCount,
+                kickFretPrefab,
+                colors,
+                Player.ThemePreset,
+                _fiveLaneMode ? VisualStyle.FiveLaneDrums : VisualStyle.FourLaneDrums
+            );
+
+            // Particle 0 is always kick fret
+            _kickFretFlash.Initialize(colors.GetParticleColor(0).ToUnityColor());
+
+            if (_isCircularTheme)
+            {
+                _kickFretFlash.gameObject.SetActive(false);
+
+                if (_kickRingPulse != null)
+                {
+                    Destroy(_kickRingPulse.gameObject);
+                    _kickRingPulse = null;
+                }
+
+                if (_kickSidePulses != null)
+                {
+                    for (int i = 0; i < _kickSidePulses.Length; i++)
+                    {
+                        if (_kickSidePulses[i] != null)
+                        {
+                            Destroy(_kickSidePulses[i].gameObject);
+                        }
+                    }
+                    _kickSidePulses = null;
+                }
+
+                var buttonBounds = _fretArray.GetFretButtonWorldBounds();
+                _kickRingMaxRadius = buttonBounds.size.x * 0.4f;
+
+                var ringObject = new GameObject("KickRingPulse");
+                ringObject.transform.SetParent(_fretArray.transform, worldPositionStays: false);
+                ringObject.transform.localPosition = Vector3.zero;
+                ringObject.transform.localRotation = Quaternion.identity;
+
+                _kickRingPulse = ringObject.AddComponent<KickRingPulse>();
+                _kickRingPulse.Initialize(_fretArray.GetHitEffectTemplateMaterial(), colors.GetParticleColor(0).ToUnityColor(), brightnessMultiplier: 1.1f);
+
+                var singleButtonWidth = buttonBounds.size.x / LaneCount;
+                _kickSidePulseMaxRadius = singleButtonWidth * 0.6f;
+
+                _kickSidePulses = new[]
+                {
+                    CreateKickSidePulse("KickSidePulseLeft", buttonBounds.min.x, outwardSign: -1f, colors),
+                    CreateKickSidePulse("KickSidePulseRight", buttonBounds.max.x, outwardSign: 1f, colors),
+                };
+            }
+        }
+
+        public override bool CanToggleLeftyFlip => !GameManager.IsReplay;
+
+        public override void ToggleLiveLeftyFlip()
+        {
+            if (!CanToggleLeftyFlip || Player?.Profile == null)
+            {
+                return;
+            }
+
+            Player.Profile.LeftyFlip = !Player.Profile.LeftyFlip;
+
+            if (!Player.IsReplay && !Player.IsRemote && !Player.Profile.IsBot)
+            {
+                if (YARG.Accounts.AccountContainer.IsInitialized)
+                {
+                    YARG.Accounts.AccountContainer.CaptureRigFeelToActivePlayer(Player.Profile);
+                }
+
+                PlayerContainer.SaveProfiles();
+            }
+
+            MakeHighwayOrdering();
+            _fretArray.ClearSpawnedFrets();
+            BuildFretArrayAndKickVisuals();
+            InitializeHitTimes();
+            InitializeAnimTypes();
+            UpdateDrumFillLanePositionsForLeftyFlip();
+            BRELanes = new LaneElement[LaneCount];
+            _fretArray.ResetAll();
+            RefreshVisualsForNoteSpeedChange(GameManager.VisualTime);
+            TrackView?.RefreshPlayerMenu();
+        }
+
+        private void UpdateDrumFillLanePositionsForLeftyFlip()
+        {
+            for (int i = 0; i < _trackEffects.Count; i++)
+            {
+                var effect = _trackEffects[i];
+                if (effect.EffectType is TrackEffectType.DrumFill or TrackEffectType.DrumFillAndUnison or TrackEffectType.SoloAndDrumFill ||
+                    effect.OriginalEffectType is TrackEffectType.DrumFill or TrackEffectType.DrumFillAndUnison or TrackEffectType.SoloAndDrumFill)
+                {
+                    if (effect.FillLanePosition >= 0 && effect.TotalLanes > 0)
+                    {
+                        effect.FillLanePosition = effect.TotalLanes - effect.FillLanePosition - 1;
+                    }
+                }
+            }
         }
 
         protected override void ResetDifficulty(double time)
@@ -1104,6 +1158,11 @@ namespace YARG.Gameplay.Player
 
                 foreach (var (highwayOrderingIndex, breLaneIndex) in _highwayOrderingIndexToBreLaneIndex)
                 {
+                    if (BRELanes == null || highwayOrderingIndex < 0 || highwayOrderingIndex >= BRELanes.Length || BRELanes[highwayOrderingIndex] == null)
+                    {
+                        continue;
+                    }
+
                     var mostRecentTime = _breLaneIndexToMostRecentTime[breLaneIndex];
                     var normalizedTimeSinceLastHit = CodaSection.GetNormalizedTimeSinceLastHit(visualTime, mostRecentTime);
                     BRELanes[highwayOrderingIndex].SetEmissionColor(normalizedTimeSinceLastHit);
@@ -1466,6 +1525,14 @@ namespace YARG.Gameplay.Player
 
         private void MakeHighwayOrdering()
         {
+            _highwayOrdering.Clear();
+            _highwayOrderingIndexToBreLaneIndex.Clear();
+            _actionToBreLaneIndex.Clear();
+            NumberOfDedicatedKickLanes = 0;
+            _yellowCymbalHasLane = false;
+            _blueCymbalHasLane = false;
+            _greenCymbalHasLane = false;
+
             var instrument = Player.Profile.CurrentInstrument;
 
             var ordering = instrument switch

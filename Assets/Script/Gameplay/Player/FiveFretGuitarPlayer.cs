@@ -273,6 +273,40 @@ namespace YARG.Gameplay.Player
             }
         }
 
+        public override bool CanToggleLeftyFlip => !GameManager.IsReplay;
+
+        public override void ToggleLiveLeftyFlip()
+        {
+            if (!CanToggleLeftyFlip || Player?.Profile == null)
+            {
+                return;
+            }
+
+            Player.Profile.LeftyFlip = !Player.Profile.LeftyFlip;
+
+            if (!Player.IsReplay && !Player.IsRemote && !Player.Profile.IsBot)
+            {
+                if (YARG.Accounts.AccountContainer.IsInitialized)
+                {
+                    YARG.Accounts.AccountContainer.CaptureRigFeelToActivePlayer(Player.Profile);
+                }
+
+                PlayerContainer.SaveProfiles();
+            }
+
+            RebuildVisualsForLeftyFlip();
+            TrackView?.RefreshPlayerMenu();
+        }
+
+        protected virtual void RebuildVisualsForLeftyFlip()
+        {
+            MakeHighwayOrdering();
+            _fretArray.ClearSpawnedFrets();
+            InitializeFretArray();
+            _fretArray.ResetAll();
+            RefreshVisualsForNoteSpeedChange(GameManager.VisualTime);
+        }
+
         protected override void ResetDifficulty(double time)
         {
             Engine.ReplaceChart(NoteTrack);
@@ -352,6 +386,11 @@ namespace YARG.Gameplay.Player
         {
             foreach (var (breLaneIndex, highwayOrderingIndex) in HighwayOrdering)
             {
+                if (BRELanes == null || highwayOrderingIndex < 0 || highwayOrderingIndex >= BRELanes.Length || BRELanes[highwayOrderingIndex] == null)
+                {
+                    continue;
+                }
+
                 var mostRecentTime = FretToMostRecentTime[breLaneIndex];
                 var normalizedTimeSinceLastHit = CodaSection.GetNormalizedTimeSinceLastHit(visualTime, mostRecentTime);
                 BRELanes[highwayOrderingIndex].SetEmissionColor(normalizedTimeSinceLastHit);

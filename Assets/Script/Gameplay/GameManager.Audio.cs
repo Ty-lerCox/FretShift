@@ -113,6 +113,14 @@ namespace YARG.Gameplay
             _backgroundStem = _stemStates.Count > 1 ? SongStem.Song : _stemStates.First().Key;
         }
 
+        public bool HasIsolatedStem(SongStem stem)
+        {
+            return _mixer != null &&
+                _mixer[stem] != null &&
+                _stemStates.ContainsKey(stem) &&
+                stem != _backgroundStem;
+        }
+
         public void RegisterRemoteInstrumentStems(YARG.Core.Instrument instrument)
         {
             bool hasStem = false;

@@ -111,6 +111,8 @@ namespace YARG.Gameplay.HUD
                     topOffsetPx: 10f,
                     widthPx: 268f);
             }
+
+            _playerMenu.Closed += immediate => gameManager?.NotifyTrackOvershellClosed(immediate);
         }
 
         public void ApplyDualVocalistIdentity(int vocalIndex, int totalVocalists)
@@ -159,6 +161,11 @@ namespace YARG.Gameplay.HUD
         public void RefreshPlayerMenu() => _playerMenu?.Refresh();
 
         public void SetPlayerMenuItems(IReadOnlyList<PlayerMenuItem> items) => _playerMenu?.SetItems(items);
+
+        public void PushPlayerSubMenu(IReadOnlyList<PlayerMenuItem> items, Func<string> badgeTextGetter = null) =>
+            _playerMenu?.PushSubMenu(items, badgeTextGetter);
+
+        public bool PopPlayerSubMenu() => _playerMenu != null && _playerMenu.PopSubMenu();
 
         public void HideVocalStripContainerIfPresent()
         {

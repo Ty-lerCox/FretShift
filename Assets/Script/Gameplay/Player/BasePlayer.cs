@@ -439,6 +439,8 @@ namespace YARG.Gameplay.Player
         {
         }
 
+        public virtual bool TryOpenPlayerMenuFromSystem() => false;
+
         protected virtual bool IsMenuOpen => IsPlayerMenuOpen;
 
         protected virtual void OnMenuInput(YargPlayer player, ref GameInput input)

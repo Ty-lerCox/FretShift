@@ -150,6 +150,8 @@ namespace YARG.Gameplay.Player
         private SongStem _stem;
         private int _sustainCount;
 
+        public SongStem ResolvedBackingStem => _stem;
+
         public override void Initialize(int index, YargPlayer player, SongChart chart, TrackView trackView,
             StemMixer mixer, int? currentHighScore)
         {
@@ -359,6 +361,127 @@ namespace YARG.Gameplay.Player
 
         /// <summary>Updates live guitar monitor preamp/tone preset immediately mid-song with zero song restart.</summary>
         public void SetMonitorTone(RealGuitarMonitorTone tone) => _listener?.SetMonitorTone(tone);
+
+        protected override IReadOnlyList<PlayerMenuItem> BuildInstrumentOptionsItems(Action popSubMenu)
+        {
+            string stemLabel = IsBassPart ? "Bass Track" : "Guitar Track";
+            return new List<PlayerMenuItem>(4)
+            {
+                new(
+                    label: "Guitar Monitor",
+                    onConfirm: ToggleLiveGuitarMonitorFromOvershell,
+                    onStep: StepLiveGuitarMonitorVolumeFromOvershell,
+                    labelGetter: FormatLiveGuitarMonitorLabel),
+                new(
+                    label: "Amp Tone",
+                    onConfirm: () => CycleLiveGuitarMonitorToneFromOvershell(1),
+                    onStep: CycleLiveGuitarMonitorToneFromOvershell,
+                    labelGetter: FormatLiveGuitarMonitorToneLabel),
+                GameplayOvershellMenuBuilder.BuildIsolatedStemVolumeItem(GameManager, _stem, stemLabel),
+                new(
+                    label: "Back",
+                    onConfirm: popSubMenu),
+            };
+        }
+
+        private string FormatLiveGuitarMonitorLabel()
+        {
+            bool hear = IsHearingGuitar;
+            float vol = SettingsManager.Settings?.RealGuitarVolume?.Value ?? 0.8f;
+            if (!hear || vol <= 0.005f)
+            {
+                return "Guitar Monitor: Off";
+            }
+
+            return $"Guitar Monitor: {GameplayOvershellRules.FormatPercent(vol)}";
+        }
+
+        private void ToggleLiveGuitarMonitorFromOvershell()
+        {
+            var settings = SettingsManager.Settings;
+            if (settings == null)
+            {
+                return;
+            }
+
+            bool nextHear = !IsHearingGuitar;
+            float curVol = settings.RealGuitarVolume.Value;
+            if (nextHear && curVol <= 0.01f)
+            {
+                curVol = 0.8f;
+            }
+
+            settings.RealGuitarHearGuitar.Value = nextHear;
+            settings.RealGuitarVolume.Value = curVol;
+            SetMonitorVolume(curVol);
+            SetHearGuitar(nextHear);
+            SettingsManager.SaveSettings();
+        }
+
+        private void StepLiveGuitarMonitorVolumeFromOvershell(int delta)
+        {
+            var settings = SettingsManager.Settings;
+            if (settings == null || delta == 0)
+            {
+                return;
+            }
+
+            float baseVol = IsHearingGuitar ? settings.RealGuitarVolume.Value : 0f;
+            float nextVol = GameplayOvershellRules.StepVolume(
+                baseVol,
+                delta,
+                max: LiveGuitarMonitorState.MAX_VOLUME,
+                step: 0.10f);
+            bool nextHear = nextVol > 0.01f;
+
+            settings.RealGuitarVolume.Value = nextVol;
+            settings.RealGuitarHearGuitar.Value = nextHear;
+            SetMonitorVolume(nextVol);
+            SetHearGuitar(nextHear);
+            SettingsManager.SaveSettings();
+        }
+
+        private static string FormatLiveGuitarMonitorToneLabel()
+        {
+            var tone = SettingsManager.Settings?.RealGuitarMonitorTone?.Value ?? RealGuitarMonitorTone.CleanAmp;
+            string name = tone switch
+            {
+                RealGuitarMonitorTone.Dry      => "Dry",
+                RealGuitarMonitorTone.Crunch   => "Crunch",
+                RealGuitarMonitorTone.Acoustic => "Acoustic",
+                _                              => "Clean Amp",
+            };
+            return $"Amp Tone: {name}";
+        }
+
+        private void CycleLiveGuitarMonitorToneFromOvershell(int delta)
+        {
+            var settings = SettingsManager.Settings;
+            if (settings == null || delta == 0)
+            {
+                return;
+            }
+
+            RealGuitarMonitorTone[] order =
+            {
+                RealGuitarMonitorTone.Dry,
+                RealGuitarMonitorTone.CleanAmp,
+                RealGuitarMonitorTone.Crunch,
+                RealGuitarMonitorTone.Acoustic,
+            };
+
+            var cur = settings.RealGuitarMonitorTone.Value;
+            int idx = Array.IndexOf(order, cur);
+            if (idx < 0)
+            {
+                idx = 1;
+            }
+
+            var next = order[(idx + (delta < 0 ? -1 : 1) + order.Length) % order.Length];
+            settings.RealGuitarMonitorTone.Value = next;
+            SetMonitorTone(next);
+            SettingsManager.SaveSettings();
+        }
 
         /// <summary>The audio input the guitar is heard on (for remembering what it was last tuned to).</summary>
         public string InputName => _listener?.DeviceName ?? string.Empty;

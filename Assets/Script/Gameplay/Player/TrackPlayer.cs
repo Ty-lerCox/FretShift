@@ -47,7 +47,33 @@ namespace YARG.Gameplay.Player
 
         public virtual bool CanAdjustNoteSpeed => !GameManager.IsReplay;
 
-        public void OpenPlayerMenu() => TrackView.OpenPlayerMenu(GetPlayerMenuItems());
+        public virtual bool CanToggleLeftyFlip => false;
+
+        public virtual void ToggleLiveLeftyFlip()
+        {
+        }
+
+        public void OpenPlayerMenu()
+        {
+            if (!CanOpenPlayerMenu)
+            {
+                return;
+            }
+
+            GameManager.PauseForTrackOvershell();
+            TrackView.OpenPlayerMenu(GetPlayerMenuItems());
+        }
+
+        public override bool TryOpenPlayerMenuFromSystem()
+        {
+            if (!IsActive || IsPlayerMenuOpen || !CanOpenPlayerMenu)
+            {
+                return false;
+            }
+
+            OpenPlayerMenu();
+            return true;
+        }
 
         public override void ClosePlayerMenu(bool immediate = false)
         {
@@ -86,14 +112,19 @@ namespace YARG.Gameplay.Player
                 return;
             }
 
-            if (!GameManager.CanPause)
+            if (GameManager.IsMultiplayerOvershellActive && CanOpenPlayerMenu)
             {
+                if (!GameManager.CanOpenTrackOvershell)
+                {
+                    return;
+                }
+
+                OpenPlayerMenu();
                 return;
             }
 
-            if (GameManager.IsMultiplayerOvershellActive && CanOpenPlayerMenu)
+            if (!GameManager.CanPause)
             {
-                OpenPlayerMenu();
                 return;
             }
 
@@ -107,7 +138,7 @@ namespace YARG.Gameplay.Player
             GameManager.IsPractice,
             GameManager.PlayingAShow);
 
-        private bool CanChangeDifficulty => GameplayOvershellRules.CanChangeDifficultyInOvershell(
+        public bool CanChangeDifficulty => GameplayOvershellRules.CanChangeDifficultyInOvershell(
             YARG.Online.OnlineSessionManager.IsOnline,
             GameManager.IsReplay,
             GameManager.IsPractice);
@@ -116,11 +147,7 @@ namespace YARG.Gameplay.Player
 
         private void PauseSongFromOvershell()
         {
-            ClosePlayerMenu(immediate: true);
-            if (GameManager.CanPause)
-            {
-                GameManager.Pause(showMenu: true);
-            }
+            GameManager.EscalateOvershellToStudioPause();
         }
 
         private void LeaveOnlineBandFromOvershell()
@@ -229,7 +256,7 @@ namespace YARG.Gameplay.Player
                 badgeTextGetter: () => GameplayOvershellRules.FormatNoteSpeedValue(Player.Profile.NoteSpeed));
         }
 
-        private void StepLiveNoteSpeed(int stepDelta)
+        public void StepLiveNoteSpeed(int stepDelta)
         {
             float next = GameplayOvershellRules.StepNoteSpeed(Player.Profile.NoteSpeed, stepDelta);
             ApplyLiveNoteSpeed(next);
@@ -268,7 +295,7 @@ namespace YARG.Gameplay.Player
         {
         }
 
-        private bool CanSwitchTo(Difficulty difficulty)
+        public bool CanSwitchTo(Difficulty difficulty)
         {
             var instrument = Player.Profile.CurrentInstrument;
             if (!GameManager.Song.HasDifficultyForInstrument(instrument, difficulty))
@@ -287,33 +314,40 @@ namespace YARG.Gameplay.Player
             return remainingPlayableSongs.All(song => song.HasDifficultyForInstrument(instrument, difficulty));
         }
 
+        public IReadOnlyList<Difficulty> GetSwitchableDifficulties()
+        {
+            var result = new List<Difficulty>(5);
+            Difficulty[] ordered =
+            {
+                Difficulty.Easy,
+                Difficulty.Medium,
+                Difficulty.Hard,
+                Difficulty.Expert,
+                Difficulty.ExpertPlus,
+            };
+
+            for (int i = 0; i < ordered.Length; i++)
+            {
+                if (CanSwitchTo(ordered[i]))
+                {
+                    result.Add(ordered[i]);
+                }
+            }
+
+            return result;
+        }
+
         public abstract void ChangeDifficulty(Difficulty difficulty);
 
         protected override bool IsMenuOpen => IsPlayerMenuOpen;
 
-        private IReadOnlyList<PlayerMenuItem> GetPlayerMenuItems()
+        protected virtual IReadOnlyList<PlayerMenuItem> BuildInstrumentOptionsItems(Action popSubMenu)
         {
-            var playerMenuItems = new List<PlayerMenuItem>(5)
-            {
-                new(
-                    label: "Resume",
-                    onConfirm: () => ClosePlayerMenu()),
-                new(
-                    label: GameplayOvershellRules.ResolvePauseActionLabel(YARG.Online.OnlineSessionManager.IsClient),
-                    onConfirm: PauseSongFromOvershell),
-            };
-
-            if (CanChangeDifficulty)
-            {
-                playerMenuItems.Add(new PlayerMenuItem(
-                    label: "Change Difficulty",
-                    onConfirm: ShowDifficulties,
-                    opensSubMenu: true));
-            }
+            var items = new List<PlayerMenuItem>(4);
 
             if (CanAdjustNoteSpeed)
             {
-                playerMenuItems.Add(new PlayerMenuItem(
+                items.Add(new PlayerMenuItem(
                     label: GameplayOvershellRules.FormatNoteSpeedLabel(Player.Profile.NoteSpeed),
                     onConfirm: ShowNoteSpeedMenu,
                     onStep: StepLiveNoteSpeed,
@@ -321,19 +355,37 @@ namespace YARG.Gameplay.Player
                     opensSubMenu: true));
             }
 
-            string dropOrLeaveLabel = GameplayOvershellRules.ResolveDropOutOrLeaveLabel(
-                CanDropOut,
-                YARG.Online.OnlineSessionManager.IsClient);
-            if (!string.IsNullOrEmpty(dropOrLeaveLabel))
+            if (CanToggleLeftyFlip)
             {
-                playerMenuItems.Add(new PlayerMenuItem(
-                    label: dropOrLeaveLabel,
-                    onConfirm: YARG.Online.OnlineSessionManager.IsClient
-                        ? LeaveOnlineBandFromOvershell
-                        : DropOut));
+                items.Add(new PlayerMenuItem(
+                    label: "Lefty Flip",
+                    onConfirm: ToggleLiveLeftyFlip,
+                    onStep: _ => ToggleLiveLeftyFlip(),
+                    labelGetter: () => $"Lefty Flip: {(Player.Profile.LeftyFlip ? "On" : "Off")}"));
             }
 
-            return playerMenuItems;
+            items.Add(new PlayerMenuItem(
+                label: "Back",
+                onConfirm: popSubMenu));
+
+            return items;
+        }
+
+        private IReadOnlyList<PlayerMenuItem> GetPlayerMenuItems()
+        {
+            return GameplayOvershellMenuBuilder.BuildRootMenu(
+                gameManager: GameManager,
+                player: Player,
+                canChangeDifficulty: CanChangeDifficulty,
+                canDropOutLocal: CanDropOut,
+                closeMenu: () => ClosePlayerMenu(),
+                pauseSongLocal: PauseSongFromOvershell,
+                showDifficulties: ShowDifficulties,
+                pushSubMenu: (items, badge) => TrackView.PushPlayerSubMenu(items, badge),
+                popSubMenu: () => TrackView.PopPlayerSubMenu(),
+                buildInstrumentOptions: BuildInstrumentOptionsItems,
+                dropOutLocal: DropOut,
+                leaveOnlineBand: LeaveOnlineBandFromOvershell);
         }
 
         [field: Header("Visuals")]
@@ -483,7 +535,7 @@ namespace YARG.Gameplay.Player
 
         protected int NoteIndex { get; private set; }
 
-        public InstrumentDifficulty<TNote> NoteTrack { get; private set; }
+        public InstrumentDifficulty<TNote> NoteTrack { get; protected set; }
 
         private InstrumentDifficulty<TNote> OriginalNoteTrack { get; set; }
 

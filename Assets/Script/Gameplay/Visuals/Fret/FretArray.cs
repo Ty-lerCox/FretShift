@@ -46,6 +46,38 @@ namespace YARG.Gameplay.Visuals
 
         private readonly HashSet<int> _usedFretIndexes = new();
 
+        /// <summary>
+        /// Destroys all instantiated fret and kick-fret visuals and resets lookup tables so
+        /// <see cref="Initialize(Dictionary{int, int}, int, GameObject?, IFretColorProvider, ThemePreset, VisualStyle, bool)"/>
+        /// can safely rebuild the strikeline live mid-song (e.g. live Lefty Flip).
+        /// </summary>
+        public void ClearSpawnedFrets()
+        {
+            var destroyedFrets = new HashSet<Fret>();
+            foreach (var fret in _frets.Values)
+            {
+                if (fret != null && destroyedFrets.Add(fret))
+                {
+                    Destroy(fret.gameObject);
+                }
+            }
+
+            foreach (var kickFret in _kickFrets)
+            {
+                if (kickFret != null)
+                {
+                    Destroy(kickFret.gameObject);
+                }
+            }
+
+            _frets.Clear();
+            _kickFrets.Clear();
+            _colorBindings.Clear();
+            _activeFrets.Clear();
+            _pulsingFrets.Clear();
+            _usedFretIndexes.Clear();
+        }
+
         /*
          * Overload for instruments where lefty flip does not affect color (e.g. a lefty-flipped Green Fret on 5F Guitar is still green, just laterally shifted).
          * Acts as a convenience so that you can just pass in a mapping of note type to lateral position, and it will create HighwayOrderingInfos that use the note

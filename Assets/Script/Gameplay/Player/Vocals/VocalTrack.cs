@@ -198,6 +198,7 @@ namespace YARG.Gameplay.Player
         private int _nextRangeIndex = 1;
         private double _changeStartTime;
         private double _changeEndTime;
+        private bool _staticHoldTextInitialized;
 
         private static int _totalHarms;
 
@@ -489,33 +490,23 @@ namespace YARG.Gameplay.Player
                 _ => throw new Exception("Unreachable.")
             };
 
-            if (SettingsManager.Settings.StaticVocalsMode.Value)
+            if (!_staticHoldTextInitialized)
             {
                 foreach (var heldPhraseEl in _staticLyricHoldText)
                 {
                     heldPhraseEl.Initialize();
                 }
 
-                switch (LyricLaneCount)
+                if (LyricLaneCount == 2)
                 {
-                    case 1:
-                        _staticLyricHoldText[1].gameObject.SetActive(false);
-                        _staticLyricHoldText[2].gameObject.SetActive(false);
-                        break;
-                    case 2:
-                        _staticLyricHoldText[2].gameObject.SetActive(false);
-                        _staticLyricHoldText[1].transform.localPosition =
-                            _staticLyricHoldText[2].transform.localPosition;
-                        break;
+                    _staticLyricHoldText[1].transform.localPosition =
+                        _staticLyricHoldText[2].transform.localPosition;
                 }
+
+                _staticHoldTextInitialized = true;
             }
-            else
-            {
-                foreach (var heldPhraseEl in _staticLyricHoldText)
-                {
-                    heldPhraseEl.gameObject.SetActive(false);
-                }
-            }
+
+            ApplyStaticHoldTextVisibility(SettingsManager.Settings.StaticVocalsMode.Value);
 
             // this should never happen, yell in the logs if it does
             if (_vocalsTrack.RangeShifts.Count < 1)
@@ -766,6 +757,79 @@ namespace YARG.Gameplay.Player
             float rangePercent = Mathf.InverseLerp(_viewRange.Min, _viewRange.Max, pitch);
             var trackPosition = Mathf.Lerp(TRACK_BOTTOM, _currentTrackTop, rangePercent);
             return Mathf.Clamp(trackPosition, TRACK_BOTTOM, _currentTrackTop);
+        }
+
+        private void ApplyStaticHoldTextVisibility(bool staticMode)
+        {
+            if (_staticLyricHoldText == null || _staticLyricHoldText.Length == 0)
+            {
+                return;
+            }
+
+            if (!staticMode)
+            {
+                for (int i = 0; i < _staticLyricHoldText.Length; i++)
+                {
+                    _staticLyricHoldText[i].gameObject.SetActive(false);
+                }
+                return;
+            }
+
+            for (int i = 0; i < _staticLyricHoldText.Length; i++)
+            {
+                _staticLyricHoldText[i].gameObject.SetActive(i < LyricLaneCount);
+            }
+        }
+
+        /// <summary>
+        /// Switches between Static Lyrics and Scrolling Lyrics live mid-song without touching
+        /// pitch note pools, active vocal needles, or scoring state.
+        /// </summary>
+        public void SetStaticVocalsModeLive(bool staticMode, double visualTime)
+        {
+            if (SettingsManager.Settings != null)
+            {
+                SettingsManager.Settings.StaticVocalsMode.Value = staticMode;
+                SettingsManager.SaveSettings();
+            }
+
+            if (_vocalsTrack == null || !gameObject.activeSelf || _scrollingLyricTrackers == null)
+            {
+                return;
+            }
+
+            ApplyStaticHoldTextVisibility(staticMode);
+            _lyricContainer.ResetVisuals();
+
+            for (int i = 0; i < _scrollingLyricTrackers.Length; i++)
+            {
+                _scrollingLyricTrackers[i]?.SkipToLyric(visualTime);
+                int leftmostStaticPhraseIndex = _staticPhraseTrackers[i]?.SkipTo(visualTime) ?? 0;
+                _staticPhraseQueues[i]?.Clear();
+                _highestEnqueuedPhrasePairIndices[i] = leftmostStaticPhraseIndex - 1;
+                _rightEdges[i] = DEFAULT_STATIC_LYRICS_RIGHT_EDGE;
+                _noMoreStaticPhrases[i] = false;
+                if (i < _staticLyricHoldText.Length && _staticHoldTextInitialized)
+                {
+                    _staticLyricHoldText[i].Reset();
+                }
+            }
+
+            // Spawn visible lyrics immediately so the change is reflected even while paused.
+            if (!staticMode)
+            {
+                for (int i = 0; i < _vocalsTrack.Parts.Count; i++)
+                {
+                    SpawnScrollingLyrics(_scrollingLyricTrackers[i], i);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < LyricLaneCount; i++)
+                {
+                    SpawnStaticLyrics(_staticPhraseTrackers[i], i);
+                }
+            }
         }
 
         public void ResetPracticeSection() => SkipTo(double.MinValue);

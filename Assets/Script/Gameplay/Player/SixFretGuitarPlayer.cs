@@ -221,6 +221,11 @@ namespace YARG.Gameplay.Player
 
             for (int laneIndex = 0; laneIndex < LaneCount; laneIndex++)
             {
+                if (BRELanes == null || laneIndex >= BRELanes.Length || BRELanes[laneIndex] == null)
+                {
+                    continue;
+                }
+
                 double mostRecentTime = 0;
                 foreach (var (fret, lanePosition) in HighwayOrdering)
                 {
@@ -427,6 +432,22 @@ namespace YARG.Gameplay.Player
             {
                 (note as SixFretGuitarNoteElement)?.OnStarPowerUpdated();
             }
+        }
+
+        protected override void RebuildVisualsForLeftyFlip()
+        {
+            // Six-fret lefty flip also swaps the Black and White pad rows in the playable chart.
+            double spliceTime = GameManager.SongTime + HitWindow.MaxWindow;
+            var targetDifficulty = GetNotes(Chart);
+            Player.Profile.ApplyModifiers(targetDifficulty, SyncTrack);
+            NoteTrack = NoteTrack.Splice(targetDifficulty, spliceTime);
+            Notes = NoteTrack.Notes;
+            Engine.ReplaceChart(NoteTrack);
+
+            Player.IsScoreValid = false;
+            GameManager.ReplaySaveInhibited = true;
+
+            base.RebuildVisualsForLeftyFlip();
         }
 
         protected override void MakeHighwayOrdering()

@@ -7,6 +7,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using YARG.Accounts;
+using YARG.Assets.Script.Gameplay.Player;
 using YARG.Core;
 using YARG.Core.Audio;
 using YARG.Core.Chart.RealGuitar;
@@ -75,6 +76,15 @@ namespace YARG.Gameplay.HUD
         private TextMeshProUGUI _muteSingerBtnTxt = null!;
         private RectTransform _onlineLiveAudioRow = null!;
         private RectTransform _onlineLiveAudioGroupHost = null!;
+        private TextMeshProUGUI _audioOffsetValTxt = null!;
+        private TextMeshProUGUI _videoOffsetValTxt = null!;
+
+        // Right Column: 3B. Stage & Instrument Options Card (No-Fail + Live Instrument Controls)
+        private RectTransform _stageOptionsCard = null!;
+        private TextMeshProUGUI _stageOptionsTitleTxt = null!;
+        private SdfRoundedImage _noFailPillBg = null!;
+        private TextMeshProUGUI _noFailPillTxt = null!;
+        private RectTransform _instrumentControlsRow = null!;
 
         // Right Column: 3. Live Real Guitar Monitor, 0 ms Amp Tone & Live Pitch/Capo Intonation Card
         private RectTransform _guitarMonitorCard = null!;
@@ -295,14 +305,14 @@ namespace YARG.Gameplay.HUD
         {
             var rightCol = MaterialLayout.CreateChild(twoCol, "RightStudioControls");
             MaterialLayout.SetLayout(rightCol, flexW: 1f, flexH: 1f, minW: 540f, minH: 0f);
-            MaterialLayout.AddVLayout(rightCol, spacing: 14f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(rightCol, spacing: 11f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
             // -----------------------------------------------------------------
             // Card 1: Runtime Key Shift & Real Guitar Smart Capo
             // -----------------------------------------------------------------
             var keyCard = MaterialLayout.CreateSdfSurface(rightCol, "KeyShiftCard", MaterialTokens.SurfaceContainer, radius: 24f).rectTransform;
             MaterialLayout.SetLayout(keyCard, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(keyCard, spacing: 10f, padding: new RectOffset(22, 22, 16, 16), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(keyCard, spacing: 8f, padding: new RectOffset(22, 22, 13, 13), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
             var keyTopRow = MaterialLayout.CreateChild(keyCard, "KeyTopRow");
             MaterialLayout.SetLayout(keyTopRow, height: 42f, flexW: 1f, flexH: 0f);
@@ -370,11 +380,11 @@ namespace YARG.Gameplay.HUD
             _applyKeyRestartBtn.SetVisible(false);
 
             // -----------------------------------------------------------------
-            // Card 2: Live Studio Mix (Tactile M3 SDF Sliders, Zero Song Restart!)
+            // Card 2: Live Studio Mix & Calibration (Tactile M3 Sliders + Offset Steppers)
             // -----------------------------------------------------------------
             var mixCard = MaterialLayout.CreateSdfSurface(rightCol, "LiveAudioMixCard", MaterialTokens.SurfaceContainer, radius: 24f).rectTransform;
             MaterialLayout.SetLayout(mixCard, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(mixCard, spacing: 12f, padding: new RectOffset(22, 22, 16, 16), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(mixCard, spacing: 10f, padding: new RectOffset(22, 22, 13, 13), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
             // Row A: Master Volume M3 Slider
             var mstRow = MaterialLayout.CreateChild(mixCard, "MasterVolRow");
@@ -422,12 +432,29 @@ namespace YARG.Gameplay.HUD
             MaterialLayout.AddHLayout(_onlineLiveAudioGroupHost, align: TextAnchor.MiddleRight);
             _onlineLiveAudioRow.gameObject.SetActive(false);
 
+            // Row D: Live Audio & Video Calibration Steppers (+/-5 ms, Zero Restart!)
+            var calRow = MaterialLayout.CreateChild(mixCard, "LiveCalibrationRow");
+            MaterialLayout.SetLayout(calRow, height: 36f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(calRow, spacing: 14f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+
+            _audioOffsetValTxt = MountCompactOffsetStepper(
+                calRow,
+                "AudioOffsetStepper",
+                "Audio Offset",
+                delta => StepLiveAudioOffset(delta));
+
+            _videoOffsetValTxt = MountCompactOffsetStepper(
+                calRow,
+                "VideoOffsetStepper",
+                "Video Offset",
+                delta => StepLiveVideoOffset(delta));
+
             // -----------------------------------------------------------------
             // Card 3: Live Real Guitar Monitor & 0 ms Amp Tone Connected Group
             // -----------------------------------------------------------------
             _guitarMonitorCard = MaterialLayout.CreateSdfSurface(rightCol, "GuitarMonitorCard", MaterialTokens.SurfaceContainer, radius: 24f).rectTransform;
             MaterialLayout.SetLayout(_guitarMonitorCard, flexW: 1f, flexH: 0f);
-            MaterialLayout.AddVLayout(_guitarMonitorCard, spacing: 12f, padding: new RectOffset(22, 22, 16, 16), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(_guitarMonitorCard, spacing: 9f, padding: new RectOffset(22, 22, 13, 13), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
             var gtrVolRow = MaterialLayout.CreateChild(_guitarMonitorCard, "GuitarVolRow");
             MaterialLayout.SetLayout(gtrVolRow, height: 36f, flexW: 1f, flexH: 0f);
@@ -481,10 +508,36 @@ namespace YARG.Gameplay.HUD
             _guitarMonitorCard.gameObject.SetActive(false);
 
             // -----------------------------------------------------------------
+            // Card 3B: Stage & Instrument Quick Options (No-Fail + Soloist Live Controls)
+            // -----------------------------------------------------------------
+            _stageOptionsCard = MaterialLayout.CreateSdfSurface(rightCol, "StageInstrumentOptionsCard", MaterialTokens.SurfaceContainer, radius: 24f).rectTransform;
+            MaterialLayout.SetLayout(_stageOptionsCard, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(_stageOptionsCard, spacing: 8f, padding: new RectOffset(22, 22, 12, 12), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+            var stageTopRow = MaterialLayout.CreateChild(_stageOptionsCard, "StageOptionsTopRow");
+            MaterialLayout.SetLayout(stageTopRow, height: 34f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(stageTopRow, spacing: 10f, align: TextAnchor.MiddleLeft);
+
+            MaterialLayout.CreateIcon(stageTopRow, "tune", 18f, MaterialTokens.Primary);
+            _stageOptionsTitleTxt = MaterialLayout.CreateText(stageTopRow, "Stage & Instrument Options", 15f, MaterialTokens.OnSurface, FontWeight.Bold);
+            MaterialLayout.SetLayout(_stageOptionsTitleTxt, height: 20f, flexW: 1f, flexH: 0f);
+
+            _noFailPillBg = MaterialLayout.CreateSdfPill(stageTopRow, "NoFailModePill", MaterialTokens.SurfaceContainerHigh, raycastTarget: true);
+            MaterialLayout.SetLayout(_noFailPillBg, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_noFailPillBg, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+            _noFailPillTxt = MaterialLayout.CreateText(_noFailPillBg.rectTransform, "No-Fail: Off", 13f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(_noFailPillTxt, height: 18f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(_noFailPillBg.rectTransform, CycleLiveNoFailMode);
+
+            _instrumentControlsRow = MaterialLayout.CreateChild(_stageOptionsCard, "InstrumentControlsRow");
+            MaterialLayout.SetLayout(_instrumentControlsRow, height: 36f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(_instrumentControlsRow, spacing: 8f, align: TextAnchor.MiddleLeft, expandWidth: false, expandHeight: false);
+
+            // -----------------------------------------------------------------
             // Card 4: Playback Speed Connected Group (Solo / Practice)
             // -----------------------------------------------------------------
             _speedCard = MaterialLayout.CreateSdfSurface(rightCol, "SpeedCard", MaterialTokens.SurfaceContainer, radius: 24f).rectTransform;
-            MaterialLayout.SetLayout(_speedCard, height: 64f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(_speedCard, height: 56f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(_speedCard, spacing: 14f, padding: new RectOffset(22, 22, 0, 0), align: TextAnchor.MiddleLeft);
 
             var spdLbl = MaterialLayout.CreateText(_speedCard, "Playback Speed (Pitch-Locked)", 15.5f, MaterialTokens.OnSurface, FontWeight.SemiBold);
@@ -628,7 +681,7 @@ namespace YARG.Gameplay.HUD
                     iconName: "replay"));
             }
 
-            // Card 2: Live Audio Mix Sliders
+            // Card 2: Live Audio Mix Sliders & Live Calibration
             float mstVol = SettingsManager.Settings.MasterMusicVolume.Value;
             float vocVol = SettingsManager.Settings.VocalsVolume.Value;
             bool vocMuted = LiveVocalMixerState.IsMuted(vocVol);
@@ -645,6 +698,16 @@ namespace YARG.Gameplay.HUD
             _muteSingerBtnTxt.text = vocMuted ? "Unmute Singer" : "Mute Singer";
             _muteSingerBtnTxt.color = vocMuted ? MaterialTokens.OnPrimary : MaterialTokens.OnSurface;
             _muteSingerBtnBg.color = vocMuted ? MaterialTokens.Primary : MaterialTokens.SurfaceContainerHigh;
+
+            if (_audioOffsetValTxt != null)
+            {
+                _audioOffsetValTxt.text = GameplayOvershellRules.FormatOffsetMs(audioCal);
+            }
+            if (_videoOffsetValTxt != null)
+            {
+                int videoCal = SettingsManager.Settings.VideoCalibration.Value;
+                _videoOffsetValTxt.text = GameplayOvershellRules.FormatOffsetMs(videoCal);
+            }
 
             // Online Live Audio Connected Group
             _onlineLiveAudioRow.gameObject.SetActive(isOnline);
@@ -669,6 +732,9 @@ namespace YARG.Gameplay.HUD
 
             // Card 3: Live Real Guitar Monitor & 0 ms Amp Tone Connected Group
             BindLiveGuitarMonitorCard();
+
+            // Card 3B: Stage & Instrument Options (No-Fail + Soloist Live Instrument Controls)
+            BindStageAndInstrumentOptionsCard(isOnline);
 
             // Card 4: Playback Speed Connected Group (shown in Solo / Practice when not Online)
             _speedCard.gameObject.SetActive(!isOnline);
@@ -1298,6 +1364,360 @@ namespace YARG.Gameplay.HUD
 
             SettingsManager.SaveSettings();
             RefreshScreen();
+        }
+
+        private TextMeshProUGUI MountCompactOffsetStepper(
+            Transform parent,
+            string name,
+            string title,
+            Action<int> onStep)
+        {
+            var container = MaterialLayout.CreateChild(parent, name);
+            MaterialLayout.SetLayout(container, height: 36f, flexW: 1f, flexH: 0f, minW: 0f);
+            MaterialLayout.AddHLayout(container, spacing: 8f, align: TextAnchor.MiddleLeft);
+
+            var lbl = MaterialLayout.CreateText(container, title, 14f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold);
+            MaterialLayout.SetLayout(lbl, height: 20f, flexW: 1f, flexH: 0f, minW: 0f);
+
+            var pill = MaterialLayout.CreateSdfPill(container, $"{name}_Pill", MaterialTokens.SurfaceContainerHigh).rectTransform;
+            MaterialLayout.SetLayout(pill, height: 34f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(pill, spacing: 4f, padding: new RectOffset(6, 6, 0, 0), align: TextAnchor.MiddleCenter);
+
+            var minusBtn = MaterialLayout.CreateSdfPill(pill, "Minus", Color.clear, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(minusBtn, width: 28f, height: 28f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(minusBtn, align: TextAnchor.MiddleCenter);
+            var minusTxt = MaterialLayout.CreateDisplayText(minusBtn, "-", 18f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(minusTxt, width: 22f, height: 22f);
+            MaterialLayout.MakeInteractive(minusBtn, () => onStep(-1));
+
+            var valTxt = MaterialLayout.CreateDisplayText(pill, "0 ms", 13.5f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(valTxt, width: 66f, height: 20f, flexW: 0f, flexH: 0f);
+
+            var plusBtn = MaterialLayout.CreateSdfPill(pill, "Plus", Color.clear, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(plusBtn, width: 28f, height: 28f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(plusBtn, align: TextAnchor.MiddleCenter);
+            var plusTxt = MaterialLayout.CreateDisplayText(plusBtn, "+", 18f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(plusTxt, width: 22f, height: 22f);
+            MaterialLayout.MakeInteractive(plusBtn, () => onStep(1));
+
+            return valTxt;
+        }
+
+        private void StepLiveAudioOffset(int delta)
+        {
+            if (SettingsManager.Settings == null || delta == 0)
+            {
+                return;
+            }
+
+            int next = GameplayOvershellRules.StepCalibrationMs(SettingsManager.Settings.AudioCalibration.Value, delta);
+            SettingsManager.Settings.AudioCalibration.Value = next;
+            GameplayManager?.UpdateCalibration();
+            SettingsManager.SaveSettings();
+            RefreshScreen();
+        }
+
+        private void StepLiveVideoOffset(int delta)
+        {
+            if (SettingsManager.Settings == null || delta == 0)
+            {
+                return;
+            }
+
+            int next = GameplayOvershellRules.StepCalibrationMs(SettingsManager.Settings.VideoCalibration.Value, delta);
+            SettingsManager.Settings.VideoCalibration.Value = next;
+            GameplayManager?.UpdateCalibration();
+            SettingsManager.SaveSettings();
+            RefreshScreen();
+        }
+
+        private void CycleLiveNoFailMode()
+        {
+            if (GameplayManager == null)
+            {
+                return;
+            }
+
+            GameplayOvershellMenuBuilder.StepNoFailLive(GameplayManager, 1);
+            RefreshScreen();
+        }
+
+        private BasePlayer? FindPrimaryLocalPlayer()
+        {
+            if (GameplayManager?.Players == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < GameplayManager.Players.Count; i++)
+            {
+                var p = GameplayManager.Players[i];
+                if (p.IsActive && !p.IsBot && !p.Player.IsRemote)
+                {
+                    return p;
+                }
+            }
+
+            return null;
+        }
+
+        private void BindStageAndInstrumentOptionsCard(bool isOnline)
+        {
+            if (_stageOptionsCard == null || SettingsManager.Settings == null)
+            {
+                return;
+            }
+
+            var primaryPlayer = FindPrimaryLocalPlayer();
+            bool isReplay = GameplayManager?.IsReplay == true;
+            bool isPractice = GameplayManager?.IsPractice == true;
+
+            if (isReplay)
+            {
+                _stageOptionsCard.gameObject.SetActive(false);
+                return;
+            }
+
+            _stageOptionsCard.gameObject.SetActive(true);
+
+            // Card Title
+            if (primaryPlayer != null)
+            {
+                string instTitle = GameplayOvershellRules.ResolveInstrumentOptionsLabel(
+                    primaryPlayer.Player.Profile.GameMode,
+                    primaryPlayer.Player.Profile.CurrentInstrument);
+                _stageOptionsTitleTxt.text = $"Stage & {instTitle}";
+            }
+            else
+            {
+                _stageOptionsTitleTxt.text = "Stage Options";
+            }
+
+            // No-Fail Pill
+            bool canToggleNoFail = GameplayOvershellRules.CanToggleNoFailInOvershell(
+                isOnline,
+                isReplay,
+                isPractice,
+                TourSessionManager.IsActiveGigForcingFail);
+            int noFailMode = isOnline && YARG.Online.OnlineSessionManager.ActiveRunCommand != null
+                ? YARG.Online.OnlineSessionManager.ActiveRunCommand.NoFailMode
+                : (int) SettingsManager.Settings.NoFail.Value;
+            _noFailPillTxt.text = GameplayOvershellMenuBuilder.FormatLiveNoFailLabel(isOnline);
+            bool noFailOn = noFailMode != GameplayOvershellRules.NO_FAIL_OFF && !TourSessionManager.IsActiveGigForcingFail;
+            _noFailPillBg.color = !canToggleNoFail
+                ? MaterialTokens.SurfaceContainerLow
+                : (noFailOn ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainerHigh);
+            _noFailPillTxt.color = !canToggleNoFail
+                ? MaterialTokens.OnSurfaceVariant
+                : (noFailOn ? MaterialTokens.Primary : MaterialTokens.OnSurface);
+
+            // Dynamic Instrument-Specific Controls Row
+            _instrumentControlsRow.DestroyChildren();
+            int added = 0;
+
+            if (primaryPlayer is TrackPlayer tp)
+            {
+                if (tp.CanAdjustNoteSpeed)
+                {
+                    MountInlineStepperPill(
+                        _instrumentControlsRow,
+                        "Speed",
+                        GameplayOvershellRules.FormatNoteSpeedValue(tp.Player.Profile.NoteSpeed),
+                        delta =>
+                        {
+                            tp.StepLiveNoteSpeed(delta);
+                            RefreshScreen();
+                        });
+                    added++;
+                }
+
+                if (tp.CanToggleLeftyFlip)
+                {
+                    bool lefty = tp.Player.Profile.LeftyFlip;
+                    MountInlineTogglePill(
+                        _instrumentControlsRow,
+                        $"Lefty Flip: {(lefty ? "On" : "Off")}",
+                        active: lefty,
+                        enabled: true,
+                        onClick: () =>
+                        {
+                            tp.ToggleLiveLeftyFlip();
+                            RefreshScreen();
+                        });
+                    added++;
+                }
+
+                if (tp.CanChangeDifficulty)
+                {
+                    var diffs = tp.GetSwitchableDifficulties();
+                    if (diffs.Count > 1)
+                    {
+                        var curDiff = tp.Player.Profile.CurrentDifficulty;
+                        string diffLabel = curDiff == Difficulty.ExpertPlus ? "Expert+" : curDiff.ToString();
+                        MountInlineTogglePill(
+                            _instrumentControlsRow,
+                            $"Diff: {diffLabel}",
+                            active: false,
+                            enabled: true,
+                            onClick: () =>
+                            {
+                                int idx = -1;
+                                for (int i = 0; i < diffs.Count; i++)
+                                {
+                                    if (diffs[i] == curDiff)
+                                    {
+                                        idx = i;
+                                        break;
+                                    }
+                                }
+                                var nextDiff = diffs[(idx + 1) % diffs.Count];
+                                tp.ChangeDifficulty(nextDiff);
+                                RefreshScreen();
+                            });
+                        added++;
+                    }
+                }
+
+                if ((tp is ProKeysPlayer || tp is FiveLaneKeysPlayer) && GameplayManager != null)
+                {
+                    bool hasKeysStem = GameplayManager.HasIsolatedStem(SongStem.Keys);
+                    if (hasKeysStem)
+                    {
+                        MountInlineStepperPill(
+                            _instrumentControlsRow,
+                            "Keys",
+                            GameplayOvershellRules.FormatPercent(SettingsManager.Settings.KeysVolume.Value),
+                            delta =>
+                            {
+                                GameplayOvershellMenuBuilder.StepStemVolume(GameplayManager, SongStem.Keys, delta);
+                                RefreshScreen();
+                            });
+                    }
+                    else
+                    {
+                        MountInlineTogglePill(_instrumentControlsRow, "Keys Stem: In Mix", active: false, enabled: false, onClick: null);
+                    }
+                    added++;
+                }
+                else if (tp is ProGuitarPlayer pg && GameplayManager != null)
+                {
+                    string stemTitle = pg.IsBassPart ? "Bass Stem" : "Guitar Stem";
+                    if (GameplayManager.HasIsolatedStem(pg.ResolvedBackingStem))
+                    {
+                        float vol = GameplayOvershellMenuBuilder.GetStemVolumeSetting(pg.ResolvedBackingStem);
+                        MountInlineStepperPill(
+                            _instrumentControlsRow,
+                            stemTitle,
+                            GameplayOvershellRules.FormatPercent(vol),
+                            delta =>
+                            {
+                                GameplayOvershellMenuBuilder.StepStemVolume(GameplayManager, pg.ResolvedBackingStem, delta);
+                                RefreshScreen();
+                            });
+                    }
+                    else
+                    {
+                        MountInlineTogglePill(_instrumentControlsRow, $"{stemTitle}: In Mix", active: false, enabled: false, onClick: null);
+                    }
+                    added++;
+                }
+            }
+            else if (primaryPlayer is VocalsPlayer vp)
+            {
+                bool staticLyrics = SettingsManager.Settings.StaticVocalsMode.Value;
+                MountInlineTogglePill(
+                    _instrumentControlsRow,
+                    $"Static Lyrics: {(staticLyrics ? "On" : "Off")}",
+                    active: staticLyrics,
+                    enabled: true,
+                    onClick: () =>
+                    {
+                        GameplayManager?.VocalTrack?.SetStaticVocalsModeLive(!staticLyrics, GameplayManager.VisualTime);
+                        RefreshScreen();
+                    });
+                added++;
+
+                MountInlineStepperPill(
+                    _instrumentControlsRow,
+                    "Mic Monitor",
+                    GameplayOvershellRules.FormatPercent(SettingsManager.Settings.VocalMonitoring.Value),
+                    delta =>
+                    {
+                        VocalsPlayer.StepLiveMicMonitor(delta);
+                        RefreshScreen();
+                    });
+                added++;
+
+                MountInlineStepperPill(
+                    _instrumentControlsRow,
+                    "Bleed Guard",
+                    vp.FormatLiveBleedGuard(),
+                    delta =>
+                    {
+                        vp.StepLiveBleedGuard(delta);
+                        RefreshScreen();
+                    });
+                added++;
+            }
+
+            _instrumentControlsRow.gameObject.SetActive(added > 0);
+        }
+
+        private static void MountInlineTogglePill(
+            Transform parent,
+            string label,
+            bool active,
+            bool enabled,
+            Action? onClick)
+        {
+            Color bg = !enabled
+                ? MaterialTokens.SurfaceContainerLow
+                : (active ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainerHigh);
+            Color fg = !enabled
+                ? MaterialTokens.OnSurfaceVariant
+                : (active ? MaterialTokens.Primary : MaterialTokens.OnSurface);
+
+            var pill = MaterialLayout.CreateSdfPill(parent, $"InlineToggle_{label}", bg, raycastTarget: enabled);
+            MaterialLayout.SetLayout(pill, height: 34f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(pill, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+            var txt = MaterialLayout.CreateText(pill.rectTransform, label, 13f, fg, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(txt, height: 18f, flexW: 0f, flexH: 0f);
+
+            if (enabled && onClick != null)
+            {
+                MaterialLayout.MakeInteractive(pill.rectTransform, onClick);
+            }
+        }
+
+        private static void MountInlineStepperPill(
+            Transform parent,
+            string title,
+            string valueText,
+            Action<int> onStep)
+        {
+            var pill = MaterialLayout.CreateSdfPill(parent, $"InlineStep_{title}", MaterialTokens.SurfaceContainerHigh).rectTransform;
+            MaterialLayout.SetLayout(pill, height: 34f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(pill, spacing: 5f, padding: new RectOffset(10, 8, 0, 0), align: TextAnchor.MiddleCenter);
+
+            var titleTxt = MaterialLayout.CreateText(pill, title, 12.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold, allowOverflow: true);
+            MaterialLayout.SetLayout(titleTxt, height: 18f, flexW: 0f, flexH: 0f);
+
+            var minusBtn = MaterialLayout.CreateSdfPill(pill, "Minus", Color.clear, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(minusBtn, width: 24f, height: 24f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(minusBtn, align: TextAnchor.MiddleCenter);
+            var minusTxt = MaterialLayout.CreateDisplayText(minusBtn, "-", 17f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(minusTxt, width: 20f, height: 20f);
+            MaterialLayout.MakeInteractive(minusBtn, () => onStep(-1));
+
+            var valTxt = MaterialLayout.CreateDisplayText(pill, valueText, 13f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(valTxt, height: 18f, flexW: 0f, flexH: 0f);
+
+            var plusBtn = MaterialLayout.CreateSdfPill(pill, "Plus", Color.clear, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(plusBtn, width: 24f, height: 24f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(plusBtn, align: TextAnchor.MiddleCenter);
+            var plusTxt = MaterialLayout.CreateDisplayText(plusBtn, "+", 17f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.SetLayout(plusTxt, width: 20f, height: 20f);
+            MaterialLayout.MakeInteractive(plusBtn, () => onStep(1));
         }
 
         private void OnPauseOptionConfirmed(int index)

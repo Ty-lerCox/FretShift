@@ -241,6 +241,32 @@ namespace YARG.Assets.Script.Gameplay.Player
             }
         }
 
+        protected override IReadOnlyList<PlayerMenuItem> BuildInstrumentOptionsItems(Action popSubMenu)
+        {
+            var items = new List<PlayerMenuItem>(3);
+
+            if (CanAdjustNoteSpeed)
+            {
+                items.Add(new PlayerMenuItem(
+                    label: GameplayOvershellRules.FormatNoteSpeedLabel(Player.Profile.NoteSpeed),
+                    onConfirm: ShowNoteSpeedMenu,
+                    onStep: StepLiveNoteSpeed,
+                    labelGetter: () => GameplayOvershellRules.FormatNoteSpeedLabel(Player.Profile.NoteSpeed),
+                    opensSubMenu: true));
+            }
+
+            items.Add(GameplayOvershellMenuBuilder.BuildIsolatedStemVolumeItem(
+                GameManager,
+                SongStem.Keys,
+                "Keys Track"));
+
+            items.Add(new PlayerMenuItem(
+                label: "Back",
+                onConfirm: popSubMenu));
+
+            return items;
+        }
+
         protected override void ResetDifficulty(double time)
         {
             Engine.ReplaceChart(NoteTrack);

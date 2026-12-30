@@ -340,6 +340,7 @@ namespace YARG.Gameplay.HUD
         {
             _playerMenu = Instantiate(_playerMenuPrefab, transform);
             _playerMenu.Initialize(player, gameManager);
+            _playerMenu.Closed += immediate => gameManager?.NotifyTrackOvershellClosed(immediate);
             _playerMenu.HideImmediate();
         }
 

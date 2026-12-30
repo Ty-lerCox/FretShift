@@ -331,7 +331,27 @@ namespace YARG.Gameplay.Player
 
         private bool CanOpenPlayerMenu => _hud != null && GetPlayerMenuItems().HasUsable();
 
-        public void OpenPlayerMenu() => _hud?.OpenPlayerMenu(GetPlayerMenuItems());
+        public void OpenPlayerMenu()
+        {
+            if (!CanOpenPlayerMenu)
+            {
+                return;
+            }
+
+            GameManager.PauseForTrackOvershell();
+            _hud?.OpenPlayerMenu(GetPlayerMenuItems());
+        }
+
+        public override bool TryOpenPlayerMenuFromSystem()
+        {
+            if (!IsActive || IsPlayerMenuOpen || !CanOpenPlayerMenu)
+            {
+                return false;
+            }
+
+            OpenPlayerMenu();
+            return true;
+        }
 
         public override void ClosePlayerMenu(bool immediate = false)
         {
@@ -359,11 +379,7 @@ namespace YARG.Gameplay.Player
 
         private void PauseSongFromOvershell()
         {
-            ClosePlayerMenu(immediate: true);
-            if (GameManager.CanPause)
-            {
-                GameManager.Pause(showMenu: true);
-            }
+            GameManager.EscalateOvershellToStudioPause();
         }
 
         private void LeaveOnlineBandFromOvershell()
@@ -459,14 +475,14 @@ namespace YARG.Gameplay.Player
             GameManager.RefreshAllPlayerMenus();
         }
 
-        private string FormatLiveBleedGuard()
+        public string FormatLiveBleedGuard()
         {
             var (hasCustom, curGate) = YARG.Accounts.AccountContainer.GetRigMicGate(Player.Profile.Id);
             float globalSens = SettingsManager.Settings?.MicrophoneSensitivity?.Value ?? 2f;
             return YARG.Accounts.DualVocalsRules.FormatBleedGuardLabel(hasCustom, curGate, globalSens);
         }
 
-        private void StepLiveBleedGuard(int direction)
+        public void StepLiveBleedGuard(int direction)
         {
             if (direction == 0) return;
             float globalSens = SettingsManager.Settings?.MicrophoneSensitivity?.Value ?? 2f;
@@ -494,67 +510,96 @@ namespace YARG.Gameplay.Player
             YARG.Accounts.InstrumentRigService.SyncVocalMicGateIfNeeded(Player.Profile);
         }
 
-        private static void StepLiveMicMonitor(int direction)
+        public static void StepLiveMicMonitor(int direction)
         {
             var settings = SettingsManager.Settings;
             if (settings == null || direction == 0) return;
             float cur = settings.VocalMonitoring.Value;
-            float next = Mathf.Clamp(Mathf.Round((cur + direction * 0.10f) * 20f) * 0.05f, 0f, 1f);
+            float next = GameplayOvershellRules.StepVolume(cur, direction, max: 1f, step: 0.10f);
             settings.VocalMonitoring.Value = next;
             SettingsManager.SaveSettings();
         }
 
-        private static void StepLiveGuideVocals(int direction)
+        public static void StepLiveGuideVocals(int direction)
         {
             var settings = SettingsManager.Settings;
             if (settings == null || direction == 0) return;
             float cur = settings.VocalsVolume.Value;
-            float next = Mathf.Clamp(Mathf.Round((cur + direction * 0.10f) * 20f) * 0.05f, 0f, 1f);
+            float next = GameplayOvershellRules.StepVolume(cur, direction, max: 1f, step: 0.10f);
             settings.VocalsVolume.Value = next;
             GlobalAudioHandler.SetVolumeSetting(SongStem.Vocals, next);
             SettingsManager.SaveSettings();
         }
 
-        private IReadOnlyList<PlayerMenuItem> GetPlayerMenuItems()
+        private void ToggleLiveStaticLyrics()
         {
-            var items = new List<PlayerMenuItem>(6)
+            bool cur = SettingsManager.Settings?.StaticVocalsMode?.Value ?? false;
+            GameManager.VocalTrack?.SetStaticVocalsModeLive(!cur, GameManager.VisualTime);
+        }
+
+        private void ToggleLiveGuideVocalsMute()
+        {
+            var settings = SettingsManager.Settings;
+            if (settings == null || !GameManager.HasIsolatedStem(SongStem.Vocals))
+            {
+                return;
+            }
+
+            float cur = settings.VocalsVolume.Value;
+            float next = YARG.Tour.LiveVocalMixerState.IsMuted(cur) ? 1.0f : 0.0f;
+            settings.VocalsVolume.Value = next;
+            GlobalAudioHandler.SetVolumeSetting(SongStem.Vocals, next);
+            SettingsManager.SaveSettings();
+        }
+
+        private IReadOnlyList<PlayerMenuItem> BuildVocalOptionsItems(System.Action popSubMenu)
+        {
+            return new List<PlayerMenuItem>(5)
             {
                 new(
-                    label: "Resume",
-                    onConfirm: () => ClosePlayerMenu()),
+                    label: "Static Lyrics",
+                    onConfirm: ToggleLiveStaticLyrics,
+                    onStep: _ => ToggleLiveStaticLyrics(),
+                    labelGetter: () => $"Static Lyrics: {((SettingsManager.Settings?.StaticVocalsMode?.Value ?? false) ? "On" : "Off")}"),
+                new(
+                    label: "Mic Monitor",
+                    onConfirm: () => StepLiveMicMonitor(1),
+                    onStep: StepLiveMicMonitor,
+                    labelGetter: () => $"Mic Monitor: {GameplayOvershellRules.FormatPercent(SettingsManager.Settings?.VocalMonitoring?.Value ?? 0f)}"),
+                new(
+                    label: "Guide Vocals",
+                    onConfirm: ToggleLiveGuideVocalsMute,
+                    isEnabled: () => GameManager.HasIsolatedStem(SongStem.Vocals),
+                    onStep: StepLiveGuideVocals,
+                    labelGetter: () => GameManager.HasIsolatedStem(SongStem.Vocals)
+                        ? $"Guide Stem: {YARG.Tour.LiveVocalMixerState.FormatPercentOrMuted(SettingsManager.Settings?.VocalsVolume?.Value ?? 1f)}"
+                        : "Guide Stem: In Mix"),
                 new(
                     label: "Bleed Guard",
                     onConfirm: () => StepLiveBleedGuard(1),
                     onStep: StepLiveBleedGuard,
                     labelGetter: () => $"Bleed Guard: {FormatLiveBleedGuard()}"),
                 new(
-                    label: "Mic Monitor",
-                    onConfirm: () => StepLiveMicMonitor(1),
-                    onStep: StepLiveMicMonitor,
-                    labelGetter: () => $"Mic Monitor: {Mathf.RoundToInt((SettingsManager.Settings?.VocalMonitoring?.Value ?? 0f) * 100f)}%"),
-                new(
-                    label: "Guide Vocals",
-                    onConfirm: () => StepLiveGuideVocals(1),
-                    onStep: StepLiveGuideVocals,
-                    labelGetter: () => $"Guide Stem: {YARG.Tour.LiveVocalMixerState.FormatPercentOrMuted(SettingsManager.Settings?.VocalsVolume?.Value ?? 1f)}"),
-                new(
-                    label: GameplayOvershellRules.ResolvePauseActionLabel(YARG.Online.OnlineSessionManager.IsClient),
-                    onConfirm: PauseSongFromOvershell),
+                    label: "Back",
+                    onConfirm: popSubMenu),
             };
+        }
 
-            string dropOrLeaveLabel = GameplayOvershellRules.ResolveDropOutOrLeaveLabel(
-                CanDropOut,
-                YARG.Online.OnlineSessionManager.IsClient);
-            if (!string.IsNullOrEmpty(dropOrLeaveLabel))
-            {
-                items.Add(new PlayerMenuItem(
-                    label: dropOrLeaveLabel,
-                    onConfirm: YARG.Online.OnlineSessionManager.IsClient
-                        ? LeaveOnlineBandFromOvershell
-                        : DropOut));
-            }
-
-            return items;
+        private IReadOnlyList<PlayerMenuItem> GetPlayerMenuItems()
+        {
+            return GameplayOvershellMenuBuilder.BuildRootMenu(
+                gameManager: GameManager,
+                player: Player,
+                canChangeDifficulty: false,
+                canDropOutLocal: CanDropOut,
+                closeMenu: () => ClosePlayerMenu(),
+                pauseSongLocal: PauseSongFromOvershell,
+                showDifficulties: null,
+                pushSubMenu: (items, badge) => _hud?.PushPlayerSubMenu(items, badge),
+                popSubMenu: () => _hud?.PopPlayerSubMenu(),
+                buildInstrumentOptions: BuildVocalOptionsItems,
+                dropOutLocal: DropOut,
+                leaveOnlineBand: LeaveOnlineBandFromOvershell);
         }
 
         protected override void OnMenuInput(YargPlayer _, ref GameInput input)
@@ -575,14 +620,19 @@ namespace YARG.Gameplay.Player
                 return;
             }
 
-            if (!GameManager.CanPause)
+            if (GameManager.IsMultiplayerOvershellActive && CanOpenPlayerMenu)
             {
+                if (!GameManager.CanOpenTrackOvershell)
+                {
+                    return;
+                }
+
+                OpenPlayerMenu();
                 return;
             }
 
-            if (GameManager.IsMultiplayerOvershellActive && CanOpenPlayerMenu)
+            if (!GameManager.CanPause)
             {
-                OpenPlayerMenu();
                 return;
             }
 
