@@ -154,3 +154,7 @@ __pycache__/
 *.py[cod]
 *$py.class
 /_removed-cdlc/
+
+# MkDocs generated static site output
+/site/
+
