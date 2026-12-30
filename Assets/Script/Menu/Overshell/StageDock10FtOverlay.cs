@@ -175,10 +175,32 @@ namespace YARG.Menu.Overshell
             var scrim = MaterialLayout.CreatePanel(
                 host,
                 "StageDockDimScrim",
-                new Color(14f / 255f, 12f / 255f, 11f / 255f, 0.96f),
+                new Color(6f / 255f, 5f / 255f, 5f / 255f, 0.985f),
                 radius: 0,
                 raycastTarget: true);
             MaterialLayout.Stretch(scrim);
+
+            var topEdgeScrim = MaterialLayout.CreatePanel(
+                host,
+                "StageDockTopEdgeScrim",
+                new Color(5f / 255f, 4f / 255f, 4f / 255f, 0.99f),
+                radius: 0,
+                raycastTarget: false);
+            topEdgeScrim.anchorMin = new Vector2(0f, 0.87f);
+            topEdgeScrim.anchorMax = new Vector2(1f, 1f);
+            topEdgeScrim.offsetMin = Vector2.zero;
+            topEdgeScrim.offsetMax = Vector2.zero;
+
+            var bottomEdgeScrim = MaterialLayout.CreatePanel(
+                host,
+                "StageDockBottomEdgeScrim",
+                new Color(5f / 255f, 4f / 255f, 4f / 255f, 0.99f),
+                radius: 0,
+                raycastTarget: false);
+            bottomEdgeScrim.anchorMin = new Vector2(0f, 0f);
+            bottomEdgeScrim.anchorMax = new Vector2(1f, 0.10f);
+            bottomEdgeScrim.offsetMin = Vector2.zero;
+            bottomEdgeScrim.offsetMax = Vector2.zero;
 
             _shell = new MaterialScreenShell(new MaterialScreenShellOptions
             {
@@ -440,12 +462,12 @@ namespace YARG.Menu.Overshell
             var card = MaterialLayout.CreateSdfSurface(
                 parent,
                 $"SeatDrawer_{seatIdx + 1}",
-                new Color(26f / 255f, 24f / 255f, 22f / 255f, 0.96f),
+                new Color(26f / 255f, 24f / 255f, 22f / 255f, 0.97f),
                 radius: 30f,
                 borderColor: isAlert
-                    ? MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.72f)
-                    : (seatIdx == 0 ? MaterialTokens.PrimarySubtleRing : MaterialTokens.OutlineVariant),
-                borderThickness: isAlert || seatIdx == 0 ? 1.5f : 1f).rectTransform;
+                    ? MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.78f)
+                    : MaterialTokens.WithAlpha(MaterialTokens.StageSage, 0.72f),
+                borderThickness: 1.5f).rectTransform;
             MaterialLayout.SetLayout(card, width: 200f, flexW: 1f, flexH: 1f);
             MaterialLayout.AddVLayout(card, spacing: 9f, padding: new RectOffset(18, 18, 18, 16), expandWidth: true, expandHeight: false);
 
@@ -454,10 +476,17 @@ namespace YARG.Menu.Overshell
             MaterialLayout.SetLayout(head, height: 48f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(head, spacing: 10f, align: TextAnchor.MiddleLeft);
 
-            var av = MaterialLayout.CreateSdfSurface(head, "Av", seatIdx == 0 ? MaterialTokens.Primary : MaterialTokens.SurfaceContainerHigh, radius: 13f).rectTransform;
+            Color seatChipBg = isAlert
+                ? MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.22f)
+                : MaterialTokens.TertiaryContainer;
+            Color seatChipFg = isAlert
+                ? MaterialTokens.ErrorWarmCrimson
+                : MaterialTokens.StageSage;
+
+            var av = MaterialLayout.CreateSdfSurface(head, "Av", seatChipBg, radius: 13f).rectTransform;
             MaterialLayout.SetLayout(av, width: 42f, height: 42f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(av, align: TextAnchor.MiddleCenter);
-            var avTxt = MaterialLayout.CreateDisplayText(av, MaterialTokens.BuildMonogram(displayPlayer), 17f, seatIdx == 0 ? MaterialTokens.OnPrimary : MaterialTokens.Primary, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            var avTxt = MaterialLayout.CreateDisplayText(av, MaterialTokens.BuildMonogram(displayPlayer), 17f, seatChipFg, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(avTxt, flexW: 1f, flexH: 1f);
 
             var hCol = MaterialLayout.CreateChild(head, "HCol");
@@ -466,10 +495,10 @@ namespace YARG.Menu.Overshell
             MaterialLayout.SetLayout(MaterialLayout.CreateDisplayText(hCol, displayPlayer, 20f, MaterialTokens.OnSurface, FontWeight.Heavy), height: 25f, flexW: 1f, flexH: 0f);
             MaterialLayout.SetLayout(MaterialLayout.CreateText(hCol, $"{rigStatus.RigName} · {prof.CurrentInstrument}", 11.8f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium), height: 16f, flexW: 1f, flexH: 0f);
 
-            var seatPill = MaterialLayout.CreateSdfPill(head, "SeatTag", seatIdx == 0 ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainerHigh).rectTransform;
+            var seatPill = MaterialLayout.CreateSdfPill(head, "SeatTag", seatChipBg).rectTransform;
             MaterialLayout.SetLayout(seatPill, height: 24f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(seatPill, padding: new RectOffset(10, 10, 0, 0), align: TextAnchor.MiddleCenter);
-            MaterialLayout.SetLayout(MaterialLayout.CreateText(seatPill, $"Seat {seatIdx + 1}", 11.2f, seatIdx == 0 ? MaterialTokens.Primary : MaterialTokens.OnSurfaceVariant, FontWeight.Bold, allowOverflow: true), height: 16f);
+            MaterialLayout.SetLayout(MaterialLayout.CreateText(seatPill, $"Seat {seatIdx + 1}", 11.2f, seatChipFg, FontWeight.Bold, allowOverflow: true), height: 16f);
 
             // 1-Click Swap Player row
             string walletLine = rigStatus.IsExplicitGuest
@@ -597,9 +626,9 @@ namespace YARG.Menu.Overshell
                 ? MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainer, 0.92f)
                 : MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerLow, 0.78f);
             Color borderCol = isStandby
-                ? MaterialTokens.PrimarySubtleRing
+                ? MaterialTokens.WithAlpha(MaterialTokens.Primary, 0.65f)
                 : isNeedsSetup
-                    ? MaterialTokens.WithAlpha(MaterialTokens.Primary, 0.35f)
+                    ? MaterialTokens.WithAlpha(MaterialTokens.OutlineVariant, 0.55f)
                     : MaterialTokens.EmptySeatDashedBorder;
 
             var card = MaterialLayout.CreateSdfSurface(
@@ -613,20 +642,16 @@ namespace YARG.Menu.Overshell
             MaterialLayout.SetLayout(card, width: 200f, flexW: 1f, flexH: 1f);
             if (isUnplugged)
             {
-                card.gameObject.AddComponent<CanvasGroup>().alpha = 0.72f;
+                card.gameObject.AddComponent<CanvasGroup>().alpha = 0.60f;
             }
             MaterialLayout.AddHLayout(card, spacing: 12f, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleLeft);
 
             Color iconBg = isStandby
-                ? MaterialTokens.TertiaryContainer
-                : isNeedsSetup
-                    ? MaterialTokens.PrimaryContainer
-                    : MaterialTokens.SurfaceContainerHigh;
+                ? MaterialTokens.PrimaryContainer
+                : MaterialTokens.SurfaceContainerHigh;
             Color iconTint = isStandby
-                ? MaterialTokens.StageSage
-                : isNeedsSetup
-                    ? MaterialTokens.Primary
-                    : MaterialTokens.OnSurfaceVariant;
+                ? MaterialTokens.Primary
+                : MaterialTokens.OnSurfaceVariant;
 
             var iconTile = MaterialLayout.CreateSdfSurface(card, "Icon", iconBg, radius: 14f).rectTransform;
             MaterialLayout.SetLayout(iconTile, width: 44f, height: 44f, flexW: 0f, flexH: 0f);
@@ -646,17 +671,15 @@ namespace YARG.Menu.Overshell
                     ? "Needs Setup · Click to Configure"
                     : $"Unplugged · {rigStatus.LastAccountName}";
             Color subCol = isStandby
-                ? MaterialTokens.StageSage
+                ? MaterialTokens.Primary
                 : isNeedsSetup
-                    ? MaterialTokens.Primary
+                    ? MaterialTokens.WithAlpha(MaterialTokens.Primary, 0.72f)
                     : MaterialTokens.OnSurfaceMuted;
             MaterialLayout.SetLayout(MaterialLayout.CreateText(col, subLine, 12.2f, subCol, FontWeight.Medium), height: 17f, flexW: 1f, flexH: 0f);
 
             Color dotCol = isStandby
-                ? MaterialTokens.StageSage
-                : isNeedsSetup
-                    ? MaterialTokens.Primary
-                    : MaterialTokens.OnSurfaceMuted;
+                ? MaterialTokens.Primary
+                : MaterialTokens.OnSurfaceMuted;
             MaterialLayout.CreateStatusDot(card, dotCol, size: 9f);
 
             MaterialLayout.MakeInteractive(card, () =>

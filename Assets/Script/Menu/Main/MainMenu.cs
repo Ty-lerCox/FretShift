@@ -831,19 +831,22 @@ namespace YARG.Menu.Main
                         ? "music_note"
                         : "album";
 
+                bool isNeedsSetup = rigStatus.ConnectionState == RigConnectionState.NeedsSetup;
                 Color cardBg = isSeated
-                    ? (i == 0 ? MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerHigh, 0.94f) : MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainer, 0.90f))
+                    ? MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerHigh, 0.92f)
                     : isStandby
-                        ? MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainer, 0.86f)
+                        ? MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainer, 0.88f)
                         : MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerLow, 0.72f);
 
                 Color? borderCol = isAlert
-                    ? MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.72f)
+                    ? MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.78f)
                     : isSeated
-                        ? MaterialTokens.WithAlpha(MaterialTokens.StageSage, 0.55f)
+                        ? MaterialTokens.WithAlpha(MaterialTokens.StageSage, 0.72f)
                         : isStandby
-                            ? MaterialTokens.PrimarySubtleRing
-                            : MaterialTokens.EmptySeatDashedBorder;
+                            ? MaterialTokens.WithAlpha(MaterialTokens.Primary, 0.65f)
+                            : isNeedsSetup
+                                ? MaterialTokens.WithAlpha(MaterialTokens.OutlineVariant, 0.55f)
+                                : MaterialTokens.EmptySeatDashedBorder;
 
                 var seatCard = MaterialLayout.CreateSdfSurface(
                     _seatsRowHost,
@@ -856,7 +859,7 @@ namespace YARG.Menu.Main
                 MaterialLayout.SetLayout(seatCard, width: 120f, flexW: 1f, flexH: 1f);
                 if (isUnplugged && !isSeated)
                 {
-                    seatCard.gameObject.AddComponent<CanvasGroup>().alpha = 0.62f;
+                    seatCard.gameObject.AddComponent<CanvasGroup>().alpha = 0.60f;
                 }
                 MaterialLayout.AddHLayout(seatCard, spacing: 12f, padding: new RectOffset(14, 16, 0, 0), align: TextAnchor.MiddleLeft);
 
@@ -907,10 +910,12 @@ namespace YARG.Menu.Main
                 else
                 {
                     topLine = rigStatus.RigName;
-                    subLine = rigStatus.ConnectionState == RigConnectionState.NeedsSetup
+                    subLine = isNeedsSetup
                         ? $"Needs Setup {dot} Click to Assign"
                         : $"Unplugged {dot} Check USB / Audio";
-                    subColor = MaterialTokens.OnSurfaceMuted;
+                    subColor = isNeedsSetup
+                        ? MaterialTokens.WithAlpha(MaterialTokens.Primary, 0.72f)
+                        : MaterialTokens.OnSurfaceMuted;
                 }
 
                 var nm = MaterialLayout.CreateText(col, topLine, 15.5f, MaterialTokens.OnSurface, FontWeight.Bold);
