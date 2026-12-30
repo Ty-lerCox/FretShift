@@ -1829,16 +1829,14 @@ namespace YARG.Tour.UI
         {
             var band = CouchSessionService.GetActiveBand();
             if (band == null || _activeTour == null) return;
-            if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing) return;
+            if (V3ModalSheet.IsOpen) return;
 
-            var btn = PresetSubTab.ShowCompactConfirmation(
+            V3ModalSheet.ShowConfirm(
                 "Abandon Active Tour?",
                 $"Drop '{_activeTour.Name}' and return to the Tour Catalog?\nCleared gigs, earned Cash, Fans, and already-owned Gear stay saved.",
-                "Menu.Common.Confirm",
-                MenuData.Colors.CancelButton,
-                () =>
+                confirmLabel: "Abandon Tour",
+                onConfirm: () =>
                 {
-                    DialogManager.Instance?.ClearDialog();
                     if (AccountContainer.AbandonBandActiveTour(band.Id))
                     {
                         ToastManager.ToastInformation($"Left '{_activeTour.Name}'. Choose your next tour in the Tour Catalog!");
@@ -1848,12 +1846,8 @@ namespace YARG.Tour.UI
                         RefreshScreen();
                     }
                 },
-                cancelColor: MenuData.Colors.BrightButton);
-
-            if (btn != null && btn.Text != null)
-            {
-                btn.Text.text = "Abandon Tour";
-            }
+                cancelLabel: "Keep Touring",
+                isDanger: true);
         }
 
         private void EnsureLibraryPoolsFresh()

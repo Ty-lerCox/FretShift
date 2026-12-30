@@ -20,6 +20,7 @@ using YARG.Menu.Persistent;
 using YARG.Menu.ProfileList;
 using YARG.Player;
 using YARG.Settings;
+using YARG.UI.Material10Ft;
 
 namespace YARG.Accounts
 {
@@ -730,8 +731,7 @@ namespace YARG.Accounts
                 isNonBluetoothMic: false);
 
             if (policy == UnclaimedDevicePolicy.PromptGamepadOnStart &&
-                DialogManager.Instance != null &&
-                !DialogManager.Instance.IsDialogShowing &&
+                !V3ModalSheet.IsOpen &&
                 !_gamepadDialogShowing)
             {
                 ShowGamepadOnboardingDialog(device);
@@ -744,35 +744,49 @@ namespace YARG.Accounts
         private static void ShowGamepadOnboardingDialog(InputDevice device)
         {
             _gamepadDialogShowing = true;
-            var dialog = DialogManager.Instance.ShowList($"Controller Detected · {device.displayName}");
-            dialog.AddListButton("Use as Menu Controller Only", () =>
+            var options = new List<V3ModalOption>
             {
-                _menuOnlySessionDeviceIds.Add(device.deviceId);
-                _gamepadDialogShowing = false;
-                DialogManager.Instance?.ClearDialog();
-                ToastManager.ToastInformation($"{device.displayName} set to Menu Navigation only.");
-            });
-            dialog.AddListButton("Set Up as 5-Fret / Instrument Rig", () =>
-            {
-                _gamepadDialogShowing = false;
-                DialogManager.Instance?.ClearDialog();
-                var primary = ResolvePrimaryAccount();
-                var prof = CreateAndLinkRig(device.displayName, GameMode.FiveFretGuitar, primary?.Id, device: device, seatImmediately: true);
-                ToastManager.ToastSuccess($"Created & seated '{prof.Name}'");
-                MenuManager.Instance?.Overshell?.OpenStageDock();
-            });
-            dialog.AddListButton("Open Instruments & Audio", () =>
-            {
-                _gamepadDialogShowing = false;
-                DialogManager.Instance?.ClearDialog();
-                MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.ProfileList);
-            });
-            // Reset guard if dialog closes externally
-            UniTask.Void(async () =>
-            {
-                await UniTask.WaitUntil(() => DialogManager.Instance == null || !DialogManager.Instance.IsDialogShowing);
-                _gamepadDialogShowing = false;
-            });
+                new(
+                    "Use as Menu Controller Only",
+                    subtitle: "Keep this gamepad out of the Instrument Rig strip for this session.",
+                    iconName: "sports_esports",
+                    onSelect: () =>
+                    {
+                        _menuOnlySessionDeviceIds.Add(device.deviceId);
+                        _gamepadDialogShowing = false;
+                        ToastManager.ToastInformation($"{device.displayName} set to Menu Navigation only.");
+                    }),
+                new(
+                    "Set Up as 5-Fret / Instrument Rig",
+                    subtitle: "Create and immediately seat a playable rig linked to this controller.",
+                    iconName: "album",
+                    badgeText: "Seat Now",
+                    isHighlighted: true,
+                    onSelect: () =>
+                    {
+                        _gamepadDialogShowing = false;
+                        var primary = ResolvePrimaryAccount();
+                        var prof = CreateAndLinkRig(device.displayName, GameMode.FiveFretGuitar, primary?.Id, device: device, seatImmediately: true);
+                        var rigName = BuildRigStatus(prof).RigName;
+                        ToastManager.ToastSuccess($"Created & seated '{rigName}'");
+                        MenuManager.Instance?.Overshell?.OpenStageDock();
+                    }),
+                new(
+                    "Open Instruments & Audio",
+                    subtitle: "Configure instrument type, calibration, and button bindings manually.",
+                    iconName: "tune",
+                    onSelect: () =>
+                    {
+                        _gamepadDialogShowing = false;
+                        MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.ProfileList);
+                    }),
+            };
+
+            V3ModalSheet.ShowList(
+                $"Controller Detected: {device.displayName}",
+                "How should FretShift use this controller?",
+                options,
+                onCancel: () => _gamepadDialogShowing = false);
         }
 
         // =========================================================================

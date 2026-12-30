@@ -791,7 +791,7 @@ namespace YARG.Gameplay.HUD
                 }
 #endif
                 _bandmatesTitleTxt.text = $"Online Session ({peers.Count} Connected)";
-                foreach (var peer in peers.Take(4))
+                foreach (var peer in peers)
                 {
                     var chip = MaterialLayout.CreateSdfPill(_bandmatesListHost, $"Peer_{peer.PeerId}", MaterialTokens.SurfaceContainerHigh).rectTransform;
                     MaterialLayout.SetLayout(chip, height: 32f, flexW: 0f, flexH: 0f);
@@ -804,7 +804,7 @@ namespace YARG.Gameplay.HUD
             }
             else
             {
-                var seated = PlayerContainer.Players.Where(p => !p.Profile.IsBot).Take(4).ToList();
+                var seated = PlayerContainer.Players.Where(p => !p.Profile.IsBot).ToList();
                 _bandmatesTitleTxt.text = $"Seated Couch Lineup ({seated.Count} Players)";
                 foreach (var p in seated)
                 {

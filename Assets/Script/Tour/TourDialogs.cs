@@ -3,42 +3,29 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Cysharp.Threading.Tasks;
-using UnityEngine;
 using YARG.Accounts;
 using YARG.Core.Song;
 using YARG.Menu;
-using YARG.Menu.Data;
 using YARG.Menu.Persistent;
 using YARG.Tour.UI;
+using YARG.UI.Material10Ft;
 
 namespace YARG.Tour
 {
     /// <summary>
-    /// Native <see cref="DialogManager"/> dialogs for Milestone 4 (Era Tour Mode, Dynamic Gig Contracts,
+    /// AAA UI v3 modal sheets (<see cref="V3ModalSheet"/>) for Milestone 4 (Era Tour Mode, Dynamic Gig Contracts,
     /// Player's Choice Song Picker, Reroll, and Gig History) and Milestone 5 (Gear Shop, Cosmetics Locker,
     /// and Promoter Wager Gigs).
     /// </summary>
     public static class TourDialogs
     {
-        private static readonly Color SUMMARY_COLOR = new(0.16f, 0.24f, 0.38f, 1f);
-        private static readonly Color CLEARED_COLOR = new(0.14f, 0.42f, 0.24f, 1f);
-        private static readonly Color ACTION_COLOR = new(0.22f, 0.32f, 0.52f, 1f);
-        private static readonly Color WAGER_COLOR = new(0.48f, 0.20f, 0.14f, 1f);
-        private static readonly Color PRESTIGE_COLOR = new(0.48f, 0.36f, 0.10f, 1f);
-
         /// <summary>
         /// Displays an explicit Full-Gig Commitment confirmation before forfeiting an in-progress Tour Gig.
-        /// Never clears the band's committed <c>ActiveTourId</c> — only forfeits the current gig attempt.
+        /// Never clears the band's committed <c>ActiveTourId</c>: only forfeits the current gig attempt.
         /// </summary>
         public static void ShowForfeitGigConfirmation(Action onForfeit)
         {
-            if (DialogManager.Instance == null)
-            {
-                onForfeit();
-                return;
-            }
-
-            if (DialogManager.Instance.IsDialogShowing)
+            if (V3ModalSheet.IsOpen)
             {
                 return;
             }
@@ -48,22 +35,13 @@ namespace YARG.Tour
                 ? $" Your ${session.Gig.WagerBuyIn:N0} wager buy-in will also be forfeited."
                 : string.Empty;
 
-            var btn = YARG.Settings.Metadata.PresetSubTab.ShowCompactConfirmation(
+            V3ModalSheet.ShowConfirm(
                 "Forfeit Tour Gig?",
-                $"You're in the middle of a Tour Gig — quitting early forfeits gig rewards!{wagerWarning}\nFinish the set or confirm Forfeit Gig.",
-                "Menu.Common.Confirm",
-                MenuData.Colors.CancelButton,
-                () =>
-                {
-                    DialogManager.Instance?.ClearDialog();
-                    onForfeit();
-                },
-                cancelColor: MenuData.Colors.BrightButton);
-
-            if (btn != null && btn.Text != null)
-            {
-                btn.Text.text = "Forfeit Gig";
-            }
+                $"You're in the middle of a Tour Gig. Quitting early forfeits gig rewards!{wagerWarning}\nFinish the set or confirm Forfeit Gig.",
+                confirmLabel: "Forfeit Gig",
+                onConfirm: onForfeit,
+                cancelLabel: "Keep Playing",
+                isDanger: true);
         }
 
         // ---- Milestone 4: Tour Mode Hub ----
@@ -76,7 +54,7 @@ namespace YARG.Tour
                 return;
             }
 
-            if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
+            if (V3ModalSheet.IsOpen)
             {
                 return;
             }
@@ -93,28 +71,32 @@ namespace YARG.Tour
             var primaryAccount = AccountContainer.GetAccount(TourSessionManager.ResolvePrimarySeatedAccountId());
             int forgeTokens = primaryAccount?.ForgeTokens ?? 0;
 
-            var dialog = DialogManager.Instance.ShowList(
-                $"Tour Mode — {band.BandName} (Era {era.EraNumber}: {era.EraName})");
-
             string fanText = era.IsMaxEra
-                ? $"{band.TotalFans:N0} Fans (MAX ERA)"
+                ? $"{band.TotalFans:N0} Fans (Max Era)"
                 : $"{band.TotalFans:N0} / {era.NextEraMinFans:N0} Fans to Era {era.EraNumber + 1}";
-            var statusRow = dialog.AddListButton(
-                $"Transport: {era.TransportName}  |  {fanText}  |  Gigs Cleared: {band.TotalGigsCompleted}  |  Forge Tokens: {forgeTokens}",
-                closeOnClick: false);
-            statusRow.SetBackgroundAndTextColor(SUMMARY_COLOR);
+
+            var options = new List<V3ModalOption>
+            {
+                new(
+                    $"Transport: {era.TransportName} · {band.TotalGigsCompleted} Gigs Cleared",
+                    subtitle: $"{fanText} · Forge Tokens: {forgeTokens}",
+                    iconName: "stadium",
+                    isDisabled: true),
+            };
 
             var last = TourSessionManager.LastCompletedResult;
             if (last != null)
             {
-                string outcomeTag = last.Passed ? "LAST GIG CLEARED" : "LAST GIG FAILED";
-                var lastRow = dialog.AddListButton(
-                    $"{outcomeTag}: {last.GigName} ({last.AverageStars:0.0}* avg, {last.AveragePercent * 100f:0}%)",
-                    closeOnClick: false);
-                lastRow.SetBackgroundAndTextColor(last.Passed ? CLEARED_COLOR : WAGER_COLOR);
+                string outcomeTag = last.Passed ? "Cleared" : "Failed";
+                options.Add(new V3ModalOption(
+                    $"Last Gig ({outcomeTag}): {last.GigName}",
+                    subtitle: $"{last.AverageStars:0.0}* avg · {last.AveragePercent * 100f:0}%",
+                    iconName: last.Passed ? "check_circle" : "error",
+                    isHighlighted: last.Passed,
+                    isDanger: !last.Passed,
+                    isDisabled: true));
             }
 
-            // Classic Rock Band & Guitar Hero Tour Campaigns
             var campaigns = TourSessionManager.TourCatalog.GetCampaigns(includeWagers: false);
             foreach (var campaign in campaigns)
             {
@@ -123,62 +105,50 @@ namespace YARG.Tour
                 int cleared = campaignGigs.Count(g => passedIds.Contains(g.Id));
                 int unlockedCount = campaignGigs.Count(g => band.CurrentEra >= g.RequiredEra);
 
-                var btn = dialog.AddListButton(
-                    $"{campaign.Name} [{campaign.BandFormat}]  —  {cleared}/{campaignGigs.Count} Gigs Cleared ({unlockedCount} Unlocked) ->",
-                    () =>
-                    {
-                        DialogManager.Instance.ClearDialog();
-                        ShowCampaignGigsDialog(band, capturedCampaign, onChanged);
-                    },
-                    closeOnClick: false);
-                btn.SetBackgroundAndTextColor(cleared == campaignGigs.Count && campaignGigs.Count > 0 ? CLEARED_COLOR : ACTION_COLOR);
+                options.Add(new V3ModalOption(
+                    $"{campaign.Name} [{campaign.BandFormat}]",
+                    subtitle: $"{cleared}/{campaignGigs.Count} Gigs Cleared ({unlockedCount} Unlocked)",
+                    iconName: "tour",
+                    badgeText: $"{cleared}/{campaignGigs.Count}",
+                    isHighlighted: cleared == campaignGigs.Count && campaignGigs.Count > 0,
+                    onSelect: () => ShowCampaignGigsDialog(band, capturedCampaign, onChanged)));
             }
 
-            // Milestone 5: Promoter Wager Gigs
             var wagerGigs = TourSessionManager.TourCatalog.GetWagerGigs();
-            var wagerBtn = dialog.AddListButton(
-                $"Promoter Wager Gigs ({wagerGigs.Count} High-Stakes Contracts — Win Big Cash, Fans & Forge Tokens) ->",
-                () =>
-                {
-                    DialogManager.Instance.ClearDialog();
-                    ShowWagerGigsDialog(band, onChanged);
-                },
-                closeOnClick: false);
-            wagerBtn.SetBackgroundAndTextColor(WAGER_COLOR);
+            options.Add(new V3ModalOption(
+                "Promoter Wager Gigs",
+                subtitle: $"{wagerGigs.Count} high-stakes contracts for Cash, Fans & Forge Tokens",
+                iconName: "local_fire_department",
+                badgeText: "Wager",
+                isDanger: true,
+                onSelect: () => ShowWagerGigsDialog(band, onChanged)));
 
-            // Gear Shop & Band Hub shortcuts
             if (primaryAccount != null)
             {
-                var shopBtn = dialog.AddListButton(
-                    $"Gear Shop & Cosmetics ({primaryAccount.DisplayName}: ${primaryAccount.CurrencyBalance:N0}) ->",
-                    () =>
-                    {
-                        DialogManager.Instance.ClearDialog();
-                        ShowGearShopDialog(primaryAccount, categoryFilter: null, onChanged: onChanged, returnToTour: true);
-                    },
-                    closeOnClick: false);
-                shopBtn.SetBackgroundAndTextColor(PRESTIGE_COLOR);
+                options.Add(new V3ModalOption(
+                    "Gear Shop & Cosmetics",
+                    subtitle: $"{primaryAccount.DisplayName}: ${primaryAccount.CurrencyBalance:N0}",
+                    iconName: "storefront",
+                    badgeText: "Shop",
+                    onSelect: () => ShowGearShopDialog(primaryAccount, categoryFilter: null, onChanged: onChanged, returnToTour: true)));
             }
 
-            var bandBtn = dialog.AddListButton(
-                "Band Hub (Split Career Ranks, Roster & Switch Band) ->",
-                () =>
-                {
-                    DialogManager.Instance.ClearDialog();
-                    AccountDialogs.ShowBandHubDialog(onChanged);
-                },
-                closeOnClick: false);
-            bandBtn.SetBackgroundAndTextColor(SUMMARY_COLOR);
+            options.Add(new V3ModalOption(
+                "Band Hub",
+                subtitle: "Split Career Ranks, Roster & Switch Band",
+                iconName: "groups",
+                onSelect: () => AccountDialogs.ShowBandHubDialog(onChanged)));
+
+            V3ModalSheet.ShowList(
+                $"Tour Mode: {band.BandName}",
+                $"Era {era.EraNumber}: {era.EraName}",
+                options);
         }
 
         private static async UniTaskVoid OpenFullScreenTourFlowAsync(Action? onChanged)
         {
-            // Defer one frame so callers inside Overshell or Dialog callbacks finish cleanly before switching menus
             await UniTask.Yield();
-            if (DialogManager.Instance != null && DialogManager.Instance.IsDialogShowing)
-            {
-                DialogManager.Instance.ClearDialog();
-            }
+            V3ModalSheet.Close();
 
             if (MenuManager.Instance == null)
             {
@@ -194,10 +164,7 @@ namespace YARG.Tour
         private static async UniTaskVoid OpenFullScreenGearShopAsync(Action? onChanged)
         {
             await UniTask.Yield();
-            if (DialogManager.Instance != null && DialogManager.Instance.IsDialogShowing)
-            {
-                DialogManager.Instance.ClearDialog();
-            }
+            V3ModalSheet.Close();
 
             if (MenuManager.Instance != null)
             {
@@ -216,7 +183,7 @@ namespace YARG.Tour
                 return;
             }
 
-            if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
+            if (V3ModalSheet.IsOpen)
             {
                 return;
             }
@@ -226,18 +193,10 @@ namespace YARG.Tour
             var playablePool = TourSessionManager.BuildSongCandidates(out _);
             var fullPool = TourSessionManager.BuildFullLibraryCandidates(out _);
 
-            var dialog = DialogManager.Instance.ShowList(
-                $"{campaign.Name} [{campaign.BandFormat}] — {band.BandName} (Era {band.CurrentEra})");
-
-            var backBtn = dialog.AddListButton(
-                "<- Back to Tour Hub",
-                () =>
-                {
-                    DialogManager.Instance.ClearDialog();
-                    ShowTourHubDialog(onChanged);
-                },
-                closeOnClick: false);
-            backBtn.SetBackgroundAndTextColor(SUMMARY_COLOR);
+            var options = new List<V3ModalOption>
+            {
+                new("Back to Tour Hub", iconName: "arrow_back", onSelect: () => ShowTourHubDialog(onChanged)),
+            };
 
             foreach (var gig in gigs)
             {
@@ -246,19 +205,11 @@ namespace YARG.Tour
                 bool cleared = passedIds.Contains(gig.Id);
                 var readiness = TourSlotMatcher.EvaluateGigReadiness(gig, playablePool, fullPool);
 
-                string readyTag;
-                if (readiness.RequiredSlots == 0 || readiness.IsFullyReady)
-                {
-                    readyTag = "[READY]";
-                }
-                else if (readiness.MissingRequired > 0)
-                {
-                    readyTag = $"[{readiness.MissingRequired} MISSING]";
-                }
-                else
-                {
-                    readyTag = $"[SWITCH INSTRUMENTS {readiness.InstalledPlayable}/{readiness.RequiredSlots}]";
-                }
+                string readyTag = readiness.RequiredSlots == 0 || readiness.IsFullyReady
+                    ? "Ready"
+                    : readiness.MissingRequired > 0
+                        ? $"{readiness.MissingRequired} Missing"
+                        : $"{readiness.InstalledPlayable}/{readiness.RequiredSlots}";
 
                 if (!unlocked)
                 {
@@ -269,41 +220,40 @@ namespace YARG.Tour
                         4 => 10_000L,
                         _ => 0L,
                     };
-                    var locked = dialog.AddListButton(
-                        $"[ERA {gig.RequiredEra} — {reqFans:N0} FANS] {gig.Name} ({gig.VenueName}, {gig.Slots.Count} songs) {readyTag}",
-                        closeOnClick: false);
-                    locked.DisableButton();
+                    options.Add(new V3ModalOption(
+                        $"{gig.Name} ({gig.VenueName})",
+                        subtitle: $"Era {gig.RequiredEra} required ({reqFans:N0} Fans) · {gig.Slots.Count} songs · {readyTag}",
+                        iconName: "lock",
+                        badgeText: $"Era {gig.RequiredEra}",
+                        isDisabled: true));
                     continue;
                 }
 
-                string prefix = cleared ? "[CLEARED] " : gig.IsHeadliner ? "[HEADLINER] " : string.Empty;
-                string tokenPart = gig.ForgeTokenReward > 0 ? $" | +{gig.ForgeTokenReward} Forge Token" : string.Empty;
+                string tokenPart = gig.ForgeTokenReward > 0 ? $" · +{gig.ForgeTokenReward} Forge Token" : string.Empty;
                 string modPart = TourCatalog.FormatModifierSummary(gig);
 
-                var btn = dialog.AddListButton(
-                    $"{prefix}[Era {gig.RequiredEra}] {gig.Name} ({gig.VenueName}) {readyTag}  |  +${gig.BonusCash:N0}, +{gig.BonusFans:N0} Fans{tokenPart}  [{modPart}]",
-                    () =>
+                options.Add(new V3ModalOption(
+                    gig.Name,
+                    subtitle: $"{gig.VenueName} · +${gig.BonusCash:N0}, +{gig.BonusFans:N0} Fans{tokenPart} · {modPart}",
+                    iconName: cleared ? "check_circle" : gig.IsHeadliner ? "star" : "music_note",
+                    badgeText: cleared ? "Cleared" : readyTag,
+                    isHighlighted: cleared || gig.IsHeadliner,
+                    onSelect: () =>
                     {
-                        DialogManager.Instance.ClearDialog();
                         var rolled = TourSessionManager.RollSlotsForGig(capturedGig, out var byHash);
                         ShowGigContractDialog(band, capturedGig, rolled, byHash, rerollUsed: false, onChanged: onChanged);
-                    },
-                    closeOnClick: false);
-
-                if (cleared)
-                {
-                    btn.SetBackgroundAndTextColor(CLEARED_COLOR);
-                }
-                else if (gig.IsHeadliner)
-                {
-                    btn.SetBackgroundAndTextColor(PRESTIGE_COLOR);
-                }
+                    }));
             }
+
+            V3ModalSheet.ShowList(
+                $"{campaign.Name} [{campaign.BandFormat}]",
+                $"{band.BandName} (Era {band.CurrentEra})",
+                options);
         }
 
         public static void ShowEraGigsDialog(BandRecord band, int eraNumber, string eraTitle, Action? onChanged = null)
         {
-            if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
+            if (V3ModalSheet.IsOpen)
             {
                 return;
             }
@@ -311,50 +261,40 @@ namespace YARG.Tour
             var gigs = TourSessionManager.TourCatalog.GetStandardGigsForEra(eraNumber);
             var passedIds = AccountContainer.GetPassedGigIds(band.Id);
 
-            var dialog = DialogManager.Instance.ShowList($"{band.BandName} — {eraTitle}");
-
-            var backBtn = dialog.AddListButton(
-                "<- Back to Tour Hub",
-                () =>
-                {
-                    DialogManager.Instance.ClearDialog();
-                    ShowTourHubDialog(onChanged);
-                },
-                closeOnClick: false);
-            backBtn.SetBackgroundAndTextColor(SUMMARY_COLOR);
+            var options = new List<V3ModalOption>
+            {
+                new("Back to Tour Hub", iconName: "arrow_back", onSelect: () => ShowTourHubDialog(onChanged)),
+            };
 
             foreach (var gig in gigs)
             {
                 var capturedGig = gig;
                 bool cleared = passedIds.Contains(gig.Id);
-                string prefix = cleared ? "[CLEARED] " : gig.IsHeadliner ? "[HEADLINER] " : string.Empty;
-                string tokenPart = gig.ForgeTokenReward > 0 ? $" | +{gig.ForgeTokenReward} Forge Token" : string.Empty;
+                string tokenPart = gig.ForgeTokenReward > 0 ? $" · +{gig.ForgeTokenReward} Forge Token" : string.Empty;
                 string modPart = TourCatalog.FormatModifierSummary(gig);
 
-                var btn = dialog.AddListButton(
-                    $"{prefix}{gig.Name} ({gig.VenueName}, {gig.Slots.Count} songs)  |  +${gig.BonusCash:N0}, +{gig.BonusFans:N0} Fans{tokenPart}  [{modPart}]",
-                    () =>
+                options.Add(new V3ModalOption(
+                    gig.Name,
+                    subtitle: $"{gig.VenueName} · {gig.Slots.Count} songs · +${gig.BonusCash:N0}, +{gig.BonusFans:N0} Fans{tokenPart} · {modPart}",
+                    iconName: cleared ? "check_circle" : gig.IsHeadliner ? "star" : "music_note",
+                    badgeText: cleared ? "Cleared" : gig.IsHeadliner ? "Headliner" : "Play",
+                    isHighlighted: cleared || gig.IsHeadliner,
+                    onSelect: () =>
                     {
-                        DialogManager.Instance.ClearDialog();
                         var rolled = TourSessionManager.RollSlotsForGig(capturedGig, out var byHash);
                         ShowGigContractDialog(band, capturedGig, rolled, byHash, rerollUsed: false, onChanged: onChanged);
-                    },
-                    closeOnClick: false);
-
-                if (cleared)
-                {
-                    btn.SetBackgroundAndTextColor(CLEARED_COLOR);
-                }
-                else if (gig.IsHeadliner)
-                {
-                    btn.SetBackgroundAndTextColor(PRESTIGE_COLOR);
-                }
+                    }));
             }
+
+            V3ModalSheet.ShowList(
+                $"{band.BandName}: {eraTitle}",
+                "Select a gig contract.",
+                options);
         }
 
         public static void ShowWagerGigsDialog(BandRecord band, Action? onChanged = null)
         {
-            if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
+            if (V3ModalSheet.IsOpen)
             {
                 return;
             }
@@ -363,23 +303,16 @@ namespace YARG.Tour
             long wallet = payer?.CurrencyBalance ?? 0;
             var wagers = TourSessionManager.TourCatalog.GetWagerGigs();
 
-            var dialog = DialogManager.Instance.ShowList(
-                $"Promoter Wager Circuit — {payer?.DisplayName ?? "No Account"} (${wallet:N0})");
-
-            var backBtn = dialog.AddListButton(
-                "<- Back to Tour Hub",
-                () =>
-                {
-                    DialogManager.Instance.ClearDialog();
-                    ShowTourHubDialog(onChanged);
-                },
-                closeOnClick: false);
-            backBtn.SetBackgroundAndTextColor(SUMMARY_COLOR);
-
-            var infoRow = dialog.AddListButton(
-                "High-risk cash sinks: Pay the Buy-In upfront. Pass all conditions to win huge Cash, Fans & AI Forge Tokens — fail or quit early and forfeit your buy-in!",
-                closeOnClick: false);
-            infoRow.SetBackgroundAndTextColor(WAGER_COLOR);
+            var options = new List<V3ModalOption>
+            {
+                new("Back to Tour Hub", iconName: "arrow_back", onSelect: () => ShowTourHubDialog(onChanged)),
+                new(
+                    "High-Risk Promoter Contracts",
+                    subtitle: "Pay the buy-in upfront. Pass all conditions to win huge Cash, Fans & Forge Tokens. Fail or quit early and forfeit your buy-in!",
+                    iconName: "warning",
+                    isDanger: true,
+                    isDisabled: true),
+            };
 
             foreach (var gig in wagers)
             {
@@ -390,34 +323,33 @@ namespace YARG.Tour
 
                 if (!eraOk)
                 {
-                    var locked = dialog.AddListButton(
-                        $"[ERA {gig.RequiredEra} REQUIRED] {gig.Name} — Buy-In: ${gig.WagerBuyIn:N0} -> Win: ${gig.BonusCash:N0} + {gig.ForgeTokenReward} Forge Tokens",
-                        closeOnClick: false);
-                    locked.DisableButton();
+                    options.Add(new V3ModalOption(
+                        gig.Name,
+                        subtitle: $"Era {gig.RequiredEra} required · Buy-In: ${gig.WagerBuyIn:N0} · Win: ${gig.BonusCash:N0} + {gig.ForgeTokenReward} Forge Tokens",
+                        iconName: "lock",
+                        badgeText: $"Era {gig.RequiredEra}",
+                        isDisabled: true));
                     continue;
                 }
 
-                string status = canAfford ? $"[BUY-IN ${gig.WagerBuyIn:N0}]" : $"[NEED ${gig.WagerBuyIn:N0}]";
-                var btn = dialog.AddListButton(
-                    $"{status} {gig.Name} ({gig.Slots.Count} songs) -> Win +${gig.BonusCash:N0}, +{gig.BonusFans:N0} Fans, +{gig.ForgeTokenReward} Forge Tokens [{modPart}]",
-                    () =>
+                options.Add(new V3ModalOption(
+                    gig.Name,
+                    subtitle: $"{gig.Slots.Count} songs · Win +${gig.BonusCash:N0}, +{gig.BonusFans:N0} Fans, +{gig.ForgeTokenReward} Forge Tokens · {modPart}",
+                    iconName: "local_fire_department",
+                    badgeText: canAfford ? $"Buy-In ${gig.WagerBuyIn:N0}" : $"Need ${gig.WagerBuyIn:N0}",
+                    isDanger: canAfford,
+                    isDisabled: !canAfford,
+                    onSelect: () =>
                     {
-                        if (!canAfford)
-                        {
-                            ToastManager.ToastWarning($"Need ${capturedGig.WagerBuyIn:N0} in {payer?.DisplayName ?? "account"}'s wallet (Current: ${wallet:N0}).");
-                            return;
-                        }
-
-                        DialogManager.Instance.ClearDialog();
                         var rolled = TourSessionManager.RollSlotsForGig(capturedGig, out var byHash);
                         ShowGigContractDialog(band, capturedGig, rolled, byHash, rerollUsed: false, onChanged: onChanged);
-                    },
-                    closeOnClick: false);
-                if (canAfford)
-                {
-                    btn.SetBackgroundAndTextColor(WAGER_COLOR);
-                }
+                    }));
             }
+
+            V3ModalSheet.ShowList(
+                "Promoter Wager Circuit",
+                $"{payer?.DisplayName ?? "No Account"} (${wallet:N0})",
+                options);
         }
 
         public static void ShowGigContractDialog(
@@ -428,7 +360,7 @@ namespace YARG.Tour
             bool rerollUsed,
             Action? onChanged = null)
         {
-            if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
+            if (V3ModalSheet.IsOpen)
             {
                 return;
             }
@@ -436,21 +368,20 @@ namespace YARG.Tour
             var payerId = TourSessionManager.ResolvePrimarySeatedAccountId();
             var payer = AccountContainer.GetAccount(payerId);
 
-            var dialog = DialogManager.Instance.ShowList(
-                $"{gig.Name} — {gig.VenueName} ({gig.Slots.Count} Songs)");
-
-            var descRow = dialog.AddListButton(gig.Description, closeOnClick: false);
-            descRow.SetBackgroundAndTextColor(SUMMARY_COLOR);
-
             string rewardLine = gig.IsWager
-                ? $"BUY-IN: ${gig.WagerBuyIn:N0} ({payer?.DisplayName ?? "None"})  |  WIN: +${gig.BonusCash:N0}, +{gig.BonusFans:N0} Fans, +{gig.ForgeTokenReward} Forge Tokens"
-                : $"REWARD: +${gig.BonusCash:N0} Cash, +{gig.BonusFans:N0} Fans{(gig.ForgeTokenReward > 0 ? $", +{gig.ForgeTokenReward} Forge Token(s)" : string.Empty)}";
-            var rewardRow = dialog.AddListButton(
-                $"{rewardLine}  |  {TourCatalog.FormatModifierSummary(gig)}",
-                closeOnClick: false);
-            rewardRow.SetBackgroundAndTextColor(gig.IsWager ? WAGER_COLOR : SUMMARY_COLOR);
+                ? $"Buy-In: ${gig.WagerBuyIn:N0} ({payer?.DisplayName ?? "None"}) · Win: +${gig.BonusCash:N0}, +{gig.BonusFans:N0} Fans, +{gig.ForgeTokenReward} Forge Tokens"
+                : $"Reward: +${gig.BonusCash:N0} Cash, +{gig.BonusFans:N0} Fans{(gig.ForgeTokenReward > 0 ? $", +{gig.ForgeTokenReward} Forge Token(s)" : string.Empty)}";
 
-            // Rolled setlist slots
+            var options = new List<V3ModalOption>
+            {
+                new(
+                    rewardLine,
+                    subtitle: $"{gig.Description} · {TourCatalog.FormatModifierSummary(gig)}",
+                    iconName: gig.IsWager ? "local_fire_department" : "emoji_events",
+                    isDanger: gig.IsWager,
+                    isDisabled: true),
+            };
+
             for (int i = 0; i < rolledSlots.Count; i++)
             {
                 var slot = rolledSlots[i];
@@ -458,98 +389,95 @@ namespace YARG.Tour
 
                 if (slot.Rule.Kind == GigSlotKind.RequiredSong)
                 {
-                    string expectedLabel = $"{slot.Rule.RequiredTitle} — {slot.Rule.RequiredArtist}";
+                    string expectedLabel = $"{slot.Rule.RequiredTitle} ({slot.Rule.RequiredArtist})";
                     string packTag = !string.IsNullOrWhiteSpace(slot.Rule.RequiredSourceHint)
                         ? slot.Rule.RequiredSourceHint!.ToUpperInvariant()
                         : "CLASSIC";
 
                     if (slot.AssignedSong != null && !slot.IsSubstituted)
                     {
-                        var okBtn = dialog.AddListButton(
-                            $"Song {i + 1} [INSTALLED — {packTag}]: {slot.AssignedSong.Name} — {slot.AssignedSong.Artist}",
-                            closeOnClick: false);
-                        okBtn.SetBackgroundAndTextColor(CLEARED_COLOR);
+                        options.Add(new V3ModalOption(
+                            $"Song {i + 1}: {slot.AssignedSong.Name}",
+                            subtitle: $"{slot.AssignedSong.Artist} · Installed ({packTag})",
+                            iconName: "check_circle",
+                            badgeText: "Ready",
+                            isHighlighted: true,
+                            isDisabled: true));
                     }
                     else if (slot.AssignedSong != null && slot.IsSubstituted)
                     {
-                        var subBtn = dialog.AddListButton(
-                            $"Song {i + 1} [SUBSTITUTE — Click to Change]: {slot.AssignedSong.Name} — {slot.AssignedSong.Artist}",
-                            () =>
-                            {
-                                DialogManager.Instance.ClearDialog();
-                                ShowPlayerChoiceSongPicker(band, gig, rolledSlots, songsByHash, slotIdx, rerollUsed, onChanged, isSubstitute: true);
-                            },
-                            closeOnClick: false);
-                        subBtn.SetBackgroundAndTextColor(ACTION_COLOR);
+                        options.Add(new V3ModalOption(
+                            $"Song {i + 1}: {slot.AssignedSong.Name}",
+                            subtitle: $"{slot.AssignedSong.Artist} · Substituted (click to change)",
+                            iconName: "swap_horiz",
+                            badgeText: "Sub",
+                            onSelect: () => ShowPlayerChoiceSongPicker(band, gig, rolledSlots, songsByHash, slotIdx, rerollUsed, onChanged, isSubstitute: true)));
                     }
                     else if (slot.InstalledButUnplayableForBand)
                     {
-                        var switchBtn = dialog.AddListButton(
-                            $"Song {i + 1} [SWITCH INSTRUMENTS or Click to Substitute]: {slot.InstalledUnplayableLabel ?? expectedLabel} ({gig.BandFormat})",
-                            () =>
-                            {
-                                DialogManager.Instance.ClearDialog();
-                                ShowPlayerChoiceSongPicker(band, gig, rolledSlots, songsByHash, slotIdx, rerollUsed, onChanged, isSubstitute: true);
-                            },
-                            closeOnClick: false);
-                        switchBtn.SetBackgroundAndTextColor(PRESTIGE_COLOR);
+                        options.Add(new V3ModalOption(
+                            $"Song {i + 1}: {slot.InstalledUnplayableLabel ?? expectedLabel}",
+                            subtitle: $"Switch instruments for {gig.BandFormat} or click to substitute",
+                            iconName: "warning",
+                            badgeText: "Swap",
+                            onSelect: () => ShowPlayerChoiceSongPicker(band, gig, rolledSlots, songsByHash, slotIdx, rerollUsed, onChanged, isSubstitute: true)));
                     }
                     else
                     {
-                        var missingBtn = dialog.AddListButton(
-                            $"Song {i + 1} [MISSING — Needs {packTag} Import | Click to Substitute]: {expectedLabel}",
-                            () =>
-                            {
-                                DialogManager.Instance.ClearDialog();
-                                ShowPlayerChoiceSongPicker(band, gig, rolledSlots, songsByHash, slotIdx, rerollUsed, onChanged, isSubstitute: true);
-                            },
-                            closeOnClick: false);
-                        missingBtn.SetBackgroundAndTextColor(WAGER_COLOR);
+                        options.Add(new V3ModalOption(
+                            $"Song {i + 1}: {expectedLabel}",
+                            subtitle: $"Missing {packTag} track · Click to substitute a local song",
+                            iconName: "error",
+                            badgeText: "Missing",
+                            isDanger: true,
+                            onSelect: () => ShowPlayerChoiceSongPicker(band, gig, rolledSlots, songsByHash, slotIdx, rerollUsed, onChanged, isSubstitute: true)));
                     }
-
                     continue;
                 }
 
                 string songTitle = slot.AssignedSong != null
-                    ? $"{slot.AssignedSong.Name} — {slot.AssignedSong.Artist}"
-                    : "(No playable songs found!)";
+                    ? $"{slot.AssignedSong.Name} ({slot.AssignedSong.Artist})"
+                    : "(No playable songs found)";
 
                 if (slot.Rule.Kind == GigSlotKind.PlayerChoice)
                 {
-                    var pickBtn = dialog.AddListButton(
-                        $"Song {i + 1} [PLAYER'S CHOICE — Click to Change]: {songTitle}",
-                        () =>
-                        {
-                            DialogManager.Instance.ClearDialog();
-                            ShowPlayerChoiceSongPicker(band, gig, rolledSlots, songsByHash, slotIdx, rerollUsed, onChanged, isSubstitute: false);
-                        },
-                        closeOnClick: false);
-                    pickBtn.SetBackgroundAndTextColor(ACTION_COLOR);
+                    options.Add(new V3ModalOption(
+                        $"Song {i + 1}: {songTitle}",
+                        subtitle: "Player's Choice · Click to swap song",
+                        iconName: "library_music",
+                        badgeText: "Pick",
+                        onSelect: () => ShowPlayerChoiceSongPicker(band, gig, rolledSlots, songsByHash, slotIdx, rerollUsed, onChanged, isSubstitute: false)));
                 }
                 else
                 {
-                    string kindTag = slot.Rule.Kind == GigSlotKind.BlindAudition ? "BLIND" : slot.Rule.Label;
-                    dialog.AddListButton($"Song {i + 1} [{kindTag}]: {songTitle}", closeOnClick: false);
+                    string kindTag = slot.Rule.Kind == GigSlotKind.BlindAudition ? "Blind" : slot.Rule.Label;
+                    options.Add(new V3ModalOption(
+                        $"Song {i + 1}: {songTitle}",
+                        subtitle: kindTag,
+                        iconName: "music_note",
+                        badgeText: kindTag,
+                        isDisabled: true));
                 }
             }
 
-            // 1 Free Reroll button (only shown when the gig includes dynamic or blind slots)
             bool hasDynamicSlots = rolledSlots.Any(s =>
                 s.Rule.Kind == GigSlotKind.DynamicRule || s.Rule.Kind == GigSlotKind.BlindAudition);
             if (hasDynamicSlots)
             {
                 if (!rerollUsed)
                 {
-                    var rerollBtn = dialog.AddListButton(
-                        "Reroll Dynamic Slots (1 Free Reroll)",
-                        () =>
+                    options.Add(new V3ModalOption(
+                        "Reroll Dynamic Slots",
+                        subtitle: "1 free reroll for this contract",
+                        iconName: "casino",
+                        badgeText: "Free",
+                        onSelect: () =>
                         {
                             var prevHashes = rolledSlots
                                 .Where(s => s.AssignedSong != null)
                                 .Select(s => s.AssignedSong!.SongHash)
                                 .ToList();
                             var newRoll = TourSessionManager.RollSlotsForGig(gig, out var newMap, prevHashes);
-                            // Preserve any PlayerChoice or substituted songs the user already picked
                             for (int idx = 0; idx < Math.Min(newRoll.Count, rolledSlots.Count); idx++)
                             {
                                 if ((rolledSlots[idx].Rule.Kind == GigSlotKind.PlayerChoice || rolledSlots[idx].IsSubstituted) &&
@@ -562,20 +490,18 @@ namespace YARG.Tour
                                 }
                             }
 
-                            DialogManager.Instance.ClearDialog();
                             ShowGigContractDialog(band, gig, newRoll, newMap, rerollUsed: true, onChanged: onChanged);
-                        },
-                        closeOnClick: false);
-                    rerollBtn.SetBackgroundAndTextColor(ACTION_COLOR);
+                        }));
                 }
                 else
                 {
-                    var spent = dialog.AddListButton("Free Reroll Used for This Contract", closeOnClick: false);
-                    spent.DisableButton();
+                    options.Add(new V3ModalOption(
+                        "Free Reroll Used",
+                        iconName: "casino",
+                        isDisabled: true));
                 }
             }
 
-            // START GIG button
             var resolvedSongs = new List<SongEntry>();
             int unresolvedCount = 0;
             foreach (var slot in rolledSlots)
@@ -591,13 +517,17 @@ namespace YARG.Tour
             }
 
             string startLabel = unresolvedCount > 0
-                ? $"MISSING {unresolvedCount} SONG(S) — Import Required Track or Click Slot to Substitute"
+                ? $"Missing {unresolvedCount} Song(s): Substitute First"
                 : gig.IsWager
-                    ? $"PAY ${gig.WagerBuyIn:N0} BUY-IN & START WAGER GIG! ({resolvedSongs.Count} Songs)"
-                    : $"START GIG! ({resolvedSongs.Count} Songs)";
-            var startBtn = dialog.AddListButton(
+                    ? $"Pay ${gig.WagerBuyIn:N0} Buy-In & Start Wager Gig"
+                    : $"Start Gig ({resolvedSongs.Count} Songs)";
+            options.Add(new V3ModalOption(
                 startLabel,
-                () =>
+                iconName: "play_arrow",
+                badgeText: unresolvedCount > 0 ? "Blocked" : "Play",
+                isHighlighted: unresolvedCount == 0 && !gig.IsWager,
+                isDanger: unresolvedCount > 0 || gig.IsWager,
+                onSelect: () =>
                 {
                     if (unresolvedCount > 0)
                     {
@@ -612,7 +542,6 @@ namespace YARG.Tour
                         return;
                     }
 
-                    DialogManager.Instance.ClearDialog();
                     if (!TourSessionManager.TryLaunchGig(band, gig, resolvedSongs, payerId, out string err))
                     {
                         ToastManager.ToastWarning(err);
@@ -621,19 +550,17 @@ namespace YARG.Tour
                     {
                         onChanged?.Invoke();
                     }
-                },
-                closeOnClick: false);
-            startBtn.SetBackgroundAndTextColor(unresolvedCount > 0 ? WAGER_COLOR : MenuData.Colors.ConfirmButton);
+                }));
 
-            var backBtn = dialog.AddListButton(
-                "<- Back to Tour Hub",
-                () =>
-                {
-                    DialogManager.Instance.ClearDialog();
-                    ShowTourHubDialog(onChanged);
-                },
-                closeOnClick: false);
-            backBtn.SetBackgroundAndTextColor(SUMMARY_COLOR);
+            options.Add(new V3ModalOption(
+                "Back to Tour Hub",
+                iconName: "arrow_back",
+                onSelect: () => ShowTourHubDialog(onChanged)));
+
+            V3ModalSheet.ShowList(
+                $"{gig.Name}: {gig.VenueName}",
+                $"{gig.Slots.Count} Songs",
+                options);
         }
 
         private static void ShowPlayerChoiceSongPicker(
@@ -646,7 +573,7 @@ namespace YARG.Tour
             Action? onChanged,
             bool isSubstitute = false)
         {
-            if (DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
+            if (V3ModalSheet.IsOpen)
             {
                 return;
             }
@@ -666,20 +593,13 @@ namespace YARG.Tour
                 .Take(80)
                 .ToList();
 
-            string pickerTitle = isSubstitute
-                ? $"Substitute Local Song (Slot {slotIndex + 1})"
-                : $"Pick Player's Choice Song (Slot {slotIndex + 1})";
-            var dialog = DialogManager.Instance.ShowList(pickerTitle);
-
-            var backBtn = dialog.AddListButton(
-                "<- Back to Gig Contract",
-                () =>
-                {
-                    DialogManager.Instance.ClearDialog();
-                    ShowGigContractDialog(band, gig, rolledSlots, songsByHash, rerollUsed, onChanged);
-                },
-                closeOnClick: false);
-            backBtn.SetBackgroundAndTextColor(SUMMARY_COLOR);
+            var options = new List<V3ModalOption>
+            {
+                new(
+                    "Back to Gig Contract",
+                    iconName: "arrow_back",
+                    onSelect: () => ShowGigContractDialog(band, gig, rolledSlots, songsByHash, rerollUsed, onChanged)),
+            };
 
             foreach (var cand in candidates)
             {
@@ -689,10 +609,14 @@ namespace YARG.Tour
                 }
 
                 var captured = cand;
-                string rgTag = cand.HasRealGuitar ? "[RG] " : string.Empty;
-                var btn = dialog.AddListButton(
-                    $"{rgTag}{cand.Name} — {cand.Artist}",
-                    () =>
+                bool isCurrent = rolledSlots[slotIndex].AssignedSong?.SongHash == cand.SongHash;
+                options.Add(new V3ModalOption(
+                    cand.Name,
+                    subtitle: cand.Artist,
+                    iconName: cand.HasRealGuitar ? "music_note" : "album",
+                    badgeText: isCurrent ? "Selected" : (cand.HasRealGuitar ? "Real Guitar" : null),
+                    isHighlighted: isCurrent,
+                    onSelect: () =>
                     {
                         rolledSlots[slotIndex].AssignedSong = captured;
                         if (isSubstitute)
@@ -707,16 +631,14 @@ namespace YARG.Tour
                             songsByHash[captured.SongHash] = entry;
                         }
 
-                        DialogManager.Instance.ClearDialog();
                         ShowGigContractDialog(band, gig, rolledSlots, songsByHash, rerollUsed, onChanged);
-                    },
-                    closeOnClick: false);
-
-                if (rolledSlots[slotIndex].AssignedSong?.SongHash == cand.SongHash)
-                {
-                    btn.SetBackgroundAndTextColor(CLEARED_COLOR);
-                }
+                    }));
             }
+
+            string pickerTitle = isSubstitute
+                ? $"Substitute Song (Slot {slotIndex + 1})"
+                : $"Pick Player's Choice Song (Slot {slotIndex + 1})";
+            V3ModalSheet.ShowList(pickerTitle, "Select a song from your local library.", options);
         }
 
         // ---- Milestone 5: Gear Shop & Cosmetics Locker ----
@@ -729,12 +651,12 @@ namespace YARG.Tour
         {
             if (account != null && MenuManager.Instance != null)
             {
-                YARG.UI.Material10Ft.CouchSessionService.SetActiveAccount(account.Id);
+                CouchSessionService.SetActiveAccount(account.Id);
                 OpenFullScreenGearShopAsync(onChanged).Forget();
                 return;
             }
 
-            if (account == null || DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
+            if (account == null || V3ModalSheet.IsOpen)
             {
                 return;
             }
@@ -746,28 +668,21 @@ namespace YARG.Tour
             var items = TourSessionManager.ShopCatalog.GetItemsByCategory(categoryFilter);
             string filterTitle = string.IsNullOrWhiteSpace(categoryFilter) ? "All Items" : categoryFilter!;
 
-            var dialog = DialogManager.Instance.ShowList(
-                $"Gear Shop — {latest.DisplayName} (${latest.CurrencyBalance:N0} | Band Era {bandEra}) [{filterTitle}]");
-
+            var options = new List<V3ModalOption>();
             if (returnToTour)
             {
-                var backBtn = dialog.AddListButton(
-                    "<- Back to Tour Hub",
-                    () =>
-                    {
-                        DialogManager.Instance.ClearDialog();
-                        ShowTourHubDialog(onChanged);
-                    },
-                    closeOnClick: false);
-                backBtn.SetBackgroundAndTextColor(SUMMARY_COLOR);
+                options.Add(new V3ModalOption(
+                    "Back to Tour Hub",
+                    iconName: "arrow_back",
+                    onSelect: () => ShowTourHubDialog(onChanged)));
             }
 
-            var walletRow = dialog.AddListButton(
-                $"Wallet: ${latest.CurrencyBalance:N0}  |  AI Forge Tokens: {latest.ForgeTokens}  |  Active Band: {band?.BandName ?? "None"} (Era {bandEra})",
-                closeOnClick: false);
-            walletRow.SetBackgroundAndTextColor(SUMMARY_COLOR);
+            options.Add(new V3ModalOption(
+                $"Wallet: ${latest.CurrencyBalance:N0} · Forge Tokens: {latest.ForgeTokens}",
+                subtitle: $"Active Band: {band?.BandName ?? "None"} (Era {bandEra})",
+                iconName: "payments",
+                isDisabled: true));
 
-            // Category filter switchers
             var categories = new (string? Id, string Label)[]
             {
                 (null, "Show: All Shop Items"),
@@ -782,65 +697,66 @@ namespace YARG.Tour
                 if (isSelected) continue;
 
                 string? capturedCat = catId;
-                var catBtn = dialog.AddListButton(
+                options.Add(new V3ModalOption(
                     catLabel,
-                    () =>
-                    {
-                        DialogManager.Instance.ClearDialog();
-                        ShowGearShopDialog(latest, capturedCat, onChanged, returnToTour);
-                    },
-                    closeOnClick: false);
-                catBtn.SetBackgroundAndTextColor(ACTION_COLOR);
+                    iconName: "filter_list",
+                    onSelect: () => ShowGearShopDialog(latest, capturedCat, onChanged, returnToTour)));
             }
 
-            var resetBtn = dialog.AddListButton(
+            options.Add(new V3ModalOption(
                 "Reset Highway & Gem Colors to Default",
-                () =>
+                iconName: "restart_alt",
+                onSelect: () =>
                 {
                     ShopCosmeticApplier.ResetAccountCosmeticsToDefault(latest.Id);
                     ToastManager.ToastInformation($"Reset highway & gem colors to default for {latest.DisplayName}.");
                     onChanged?.Invoke();
-                },
-                closeOnClick: false);
-            resetBtn.SetBackgroundAndTextColor(SUMMARY_COLOR);
+                }));
 
-            // Shop items
             foreach (var item in items)
             {
                 var captured = item;
                 bool owned = AccountContainer.OwnsUnlock(latest.Id, item.Category, item.Id);
                 bool eraUnlocked = bandEra >= item.RequiredEra;
                 bool canAfford = latest.CurrencyBalance >= item.Price;
-                string prestigeTag = item.IsPrestige ? "[PRESTIGE] " : string.Empty;
+                string prestigeTag = item.IsPrestige ? "[Prestige] " : string.Empty;
 
                 if (owned)
                 {
-                    var btn = dialog.AddListButton(
-                        $"[OWNED — CLICK TO EQUIP] {prestigeTag}{item.Name} ({item.Category}) — {item.Description}",
-                        () =>
+                    options.Add(new V3ModalOption(
+                        $"{prestigeTag}{item.Name}",
+                        subtitle: $"{item.Category} · {item.Description}",
+                        iconName: "check_circle",
+                        badgeText: "Equip",
+                        isHighlighted: true,
+                        onSelect: () =>
                         {
                             if (ShopCosmeticApplier.ApplyItemToAccount(latest.Id, captured, out string msg))
                             {
                                 ToastManager.ToastSuccess(msg);
                                 onChanged?.Invoke();
                             }
-                        },
-                        closeOnClick: false);
-                    btn.SetBackgroundAndTextColor(CLEARED_COLOR);
+                        }));
                 }
                 else if (!eraUnlocked)
                 {
-                    var locked = dialog.AddListButton(
-                        $"[ERA {item.RequiredEra} REQUIRED] {prestigeTag}{item.Name} (${item.Price:N0}) — {item.Description}",
-                        closeOnClick: false);
-                    locked.DisableButton();
+                    options.Add(new V3ModalOption(
+                        $"{prestigeTag}{item.Name} (${item.Price:N0})",
+                        subtitle: $"{item.Description}",
+                        iconName: "lock",
+                        badgeText: $"Era {item.RequiredEra}",
+                        isDisabled: true));
                 }
                 else
                 {
-                    string pricePrefix = canAfford ? $"[BUY ${item.Price:N0}]" : $"[NEED ${item.Price:N0}]";
-                    var btn = dialog.AddListButton(
-                        $"{pricePrefix} {prestigeTag}{item.Name} ({item.Category}) — {item.Description}",
-                        () =>
+                    options.Add(new V3ModalOption(
+                        $"{prestigeTag}{item.Name}",
+                        subtitle: $"{item.Category} · {item.Description}",
+                        iconName: "shopping_bag",
+                        badgeText: canAfford ? $"Buy ${item.Price:N0}" : $"Need ${item.Price:N0}",
+                        isHighlighted: canAfford && item.IsPrestige,
+                        isDisabled: !canAfford,
+                        onSelect: () =>
                         {
                             if (AccountContainer.PurchaseShopItem(latest.Id, bandEra, captured, out string err, out var unlockedAchs))
                             {
@@ -853,22 +769,20 @@ namespace YARG.Tour
                                 }
 
                                 onChanged?.Invoke();
-                                DialogManager.Instance.ClearDialog();
                                 ShowGearShopDialog(latest, categoryFilter, onChanged, returnToTour);
                             }
                             else
                             {
                                 ToastManager.ToastWarning(err);
                             }
-                        },
-                        closeOnClick: false);
-
-                    if (canAfford && item.IsPrestige)
-                    {
-                        btn.SetBackgroundAndTextColor(PRESTIGE_COLOR);
-                    }
+                        }));
                 }
             }
+
+            V3ModalSheet.ShowList(
+                $"Gear Shop: {filterTitle}",
+                $"{latest.DisplayName} (${latest.CurrencyBalance:N0} · Era {bandEra})",
+                options);
         }
     }
 }

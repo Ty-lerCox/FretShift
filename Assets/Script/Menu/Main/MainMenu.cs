@@ -1107,33 +1107,18 @@ namespace YARG.Menu.Main
 
         private void ConfirmExit()
         {
-            if (DialogManager.Instance == null)
-            {
-                Exit();
-                return;
-            }
-
-            if (DialogManager.Instance.IsDialogShowing)
+            if (V3ModalSheet.IsOpen)
             {
                 return;
             }
 
-            var btn = YARG.Settings.Metadata.PresetSubTab.ShowCompactConfirmation(
+            V3ModalSheet.ShowConfirm(
                 "Exit FretShift?",
                 "Are you sure you want to exit the game?",
-                "Menu.Common.Confirm",
-                YARG.Menu.Data.MenuData.Colors.CancelButton,
-                () =>
-                {
-                    DialogManager.Instance?.ClearDialog();
-                    Exit();
-                },
-                cancelColor: YARG.Menu.Data.MenuData.Colors.BrightButton);
-
-            if (btn != null && btn.Text != null)
-            {
-                btn.Text.text = "Exit";
-            }
+                confirmLabel: "Exit",
+                onConfirm: Exit,
+                cancelLabel: "Cancel",
+                isDanger: true);
         }
 
         protected override void OnFretYellow() => MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.BandSelect);

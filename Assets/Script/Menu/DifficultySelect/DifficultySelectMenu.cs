@@ -88,8 +88,11 @@ namespace YARG.Menu.DifficultySelect
         private RealGuitarCapoStripWidget _capoNeckStrip = null!;
         private RectTransform _firstTimeCapoLabBanner = null!;
 
-        // 4-Column Seat Grid
+        // Responsive Seat Columns Strip (stretches evenly for <=4 seats, scrolls horizontally for 5+)
+        private ScrollRect _columnsScroll = null!;
         private RectTransform _columnsHost = null!;
+        private ContentSizeFitter _columnsCsf = null!;
+        private HorizontalLayoutGroup _columnsLayout = null!;
 
         // Bottom Launch Bar
         private TextMeshProUGUI _launchReadyTxt = null!;
@@ -254,9 +257,37 @@ namespace YARG.Menu.DifficultySelect
             _capoNeckStrip.Mount(_shell.BodySlot);
             _capoNeckStrip.SetVisible(false);
 
-            _columnsHost = MaterialLayout.CreateChild(_shell.BodySlot, "SeatColumnsGrid");
-            MaterialLayout.SetLayout(_columnsHost, flexW: 1f, flexH: 1f, minH: 0f);
-            MaterialLayout.AddHLayout(_columnsHost, spacing: 18f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
+            var scrollRt = MaterialLayout.CreateChild(_shell.BodySlot, "SeatColumnsScroll");
+            MaterialLayout.SetLayout(scrollRt, flexW: 1f, flexH: 1f, minH: 0f);
+            var scrollImg = scrollRt.gameObject.AddComponent<Image>();
+            scrollImg.color = Color.clear;
+            scrollImg.raycastTarget = true;
+
+            var viewport = MaterialLayout.CreateChild(scrollRt, "Viewport");
+            MaterialLayout.Stretch(viewport);
+            viewport.gameObject.AddComponent<RectMask2D>();
+            var vpImg = viewport.gameObject.AddComponent<Image>();
+            vpImg.color = Color.clear;
+            vpImg.raycastTarget = true;
+
+            _columnsHost = MaterialLayout.CreateChild(viewport, "SeatColumnsGrid");
+            _columnsHost.anchorMin = new Vector2(0f, 0f);
+            _columnsHost.anchorMax = new Vector2(1f, 1f);
+            _columnsHost.pivot = new Vector2(0f, 0.5f);
+            _columnsHost.offsetMin = Vector2.zero;
+            _columnsHost.offsetMax = Vector2.zero;
+            _columnsLayout = MaterialLayout.AddHLayout(_columnsHost, spacing: 18f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
+            _columnsCsf = _columnsHost.gameObject.AddComponent<ContentSizeFitter>();
+            _columnsCsf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            _columnsCsf.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
+
+            _columnsScroll = scrollRt.gameObject.AddComponent<ScrollRect>();
+            _columnsScroll.viewport = viewport;
+            _columnsScroll.content = _columnsHost;
+            _columnsScroll.horizontal = false;
+            _columnsScroll.vertical = false;
+            _columnsScroll.movementType = ScrollRect.MovementType.Clamped;
+            _columnsScroll.scrollSensitivity = 36f;
 
             BuildBottomLaunchBar(_shell.BodySlot);
         }
@@ -639,17 +670,49 @@ namespace YARG.Menu.DifficultySelect
 
             if (_humanPlayers.Count == 0)
             {
+                _columnsScroll.horizontal = false;
+                _columnsCsf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+                _columnsHost.anchorMin = Vector2.zero;
+                _columnsHost.anchorMax = Vector2.one;
+                _columnsHost.offsetMin = Vector2.zero;
+                _columnsHost.offsetMax = Vector2.zero;
+                _columnsLayout.childForceExpandWidth = true;
+
                 var empty = MaterialLayout.CreateSdfSurface(_columnsHost, "NoSeatedPlayers", MaterialTokens.SurfaceContainerLow, radius: 32f).rectTransform;
                 MaterialLayout.SetLayout(empty, flexW: 1f, flexH: 1f);
                 MaterialLayout.AddVLayout(empty, spacing: 16f, padding: new RectOffset(48, 48, 40, 40), align: TextAnchor.MiddleCenter, expandWidth: false, expandHeight: false);
 
-                MaterialLayout.CreateDisplayText(empty, "No Players Seated Yet", 34f, MaterialTokens.OnSurface, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
-                MaterialLayout.CreateText(empty, "Press Start at Main Menu or open Profiles & Bindings to seat a controller before launching.", 17f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, TextAlignmentOptions.Center, wrap: true);
+                MaterialLayout.CreateDisplayText(empty, "No Instruments Seated Yet", 34f, MaterialTokens.OnSurface, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+                MaterialLayout.CreateText(empty, "Open the Stage Dock or Instruments & Audio to seat a controller before launching.", 17f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, TextAlignmentOptions.Center, wrap: true);
 
                 var joinBtn = new FretActionButton(height: 58f, fontSize: 21f, padX: 30);
                 joinBtn.Mount(empty);
-                joinBtn.Bind(new FretActionButtonProps("Open Profiles & Lineup", FretButtonVariant.PrimaryCyan, null, () => MenuManager.Instance.PushMenu(MenuManager.Menu.ProfileList)));
+                joinBtn.Bind(new FretActionButtonProps("Open Instruments & Audio", FretButtonVariant.PrimaryCyan, null, () => MenuManager.Instance.PushMenu(MenuManager.Menu.ProfileList)));
                 return;
+            }
+
+            int remoteCount = YARG.Online.OnlineSessionManager.IsOnline
+                ? YARG.Online.OnlineSessionManager.GetRemoteSeats().Count
+                : 0;
+            bool scrollHorizontally = (_humanPlayers.Count + remoteCount) > 4;
+            _columnsScroll.horizontal = scrollHorizontally;
+            _columnsCsf.horizontalFit = scrollHorizontally ? ContentSizeFitter.FitMode.PreferredSize : ContentSizeFitter.FitMode.Unconstrained;
+            _columnsLayout.childForceExpandWidth = !scrollHorizontally;
+            if (scrollHorizontally)
+            {
+                _columnsHost.anchorMin = new Vector2(0f, 0f);
+                _columnsHost.anchorMax = new Vector2(0f, 1f);
+                _columnsHost.pivot = new Vector2(0f, 0.5f);
+                _columnsHost.offsetMin = Vector2.zero;
+                _columnsHost.offsetMax = Vector2.zero;
+            }
+            else
+            {
+                _columnsHost.anchorMin = Vector2.zero;
+                _columnsHost.anchorMax = Vector2.one;
+                _columnsHost.pivot = new Vector2(0.5f, 0.5f);
+                _columnsHost.offsetMin = Vector2.zero;
+                _columnsHost.offsetMax = Vector2.zero;
             }
 
             var standardDiffs = new (Difficulty Diff, string Label, string Sub)[]
@@ -699,7 +762,7 @@ namespace YARG.Menu.DifficultySelect
                     shadowOffsetY: -10f,
                     shadowAlpha: isFocusedCol ? 0.45f : 0.25f,
                     raycastTarget: true).rectTransform;
-                MaterialLayout.SetLayout(colCard, width: 100f, flexW: 1f, flexH: 1f);
+                MaterialLayout.SetLayout(colCard, width: scrollHorizontally ? 416f : 100f, flexW: scrollHorizontally ? 0f : 1f, flexH: 1f, minW: scrollHorizontally ? 416f : 0f);
                 var cg = colCard.gameObject.AddComponent<CanvasGroup>();
                 cg.alpha = sittingOut ? 0.58f : 1f;
 
@@ -932,7 +995,7 @@ namespace YARG.Menu.DifficultySelect
             if (YARG.Online.OnlineSessionManager.IsOnline)
             {
                 var remoteSeats = YARG.Online.OnlineSessionManager.GetRemoteSeats();
-                for (int r = 0; r < remoteSeats.Count && renderedCols < 4; r++)
+                for (int r = 0; r < remoteSeats.Count; r++)
                 {
                     renderedCols++;
                     var rs = remoteSeats[r];
@@ -945,7 +1008,7 @@ namespace YARG.Menu.DifficultySelect
                         radius: 32f,
                         borderColor: MaterialTokens.WithAlpha(MaterialTokens.StageSage, 0.34f),
                         borderThickness: 1.5f).rectTransform;
-                    MaterialLayout.SetLayout(rCard, width: 100f, flexW: 1f, flexH: 1f);
+                    MaterialLayout.SetLayout(rCard, width: scrollHorizontally ? 416f : 100f, flexW: scrollHorizontally ? 0f : 1f, flexH: 1f, minW: scrollHorizontally ? 416f : 0f);
                     MaterialLayout.AddVLayout(rCard, spacing: 10f, padding: new RectOffset(24, 24, 22, 20), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
 
                     var rHead = MaterialLayout.CreateChild(rCard, "RemoteHead");
@@ -1021,7 +1084,7 @@ namespace YARG.Menu.DifficultySelect
                 var ot = MaterialLayout.CreateDisplayText(openCol, $"Open Seat {seatNum}", 22f, MaterialTokens.WithAlpha(MaterialTokens.OnSurface, 0.80f), FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
                 MaterialLayout.SetLayout(ot, height: 28f, flexW: 1f, flexH: 0f);
 
-                var os = MaterialLayout.CreateText(openCol, "Click to open Profiles & Lineup or press Start on another controller.", 14f, MaterialTokens.OnSurfaceVariant, FontWeight.Regular, TextAlignmentOptions.Center, wrap: true);
+                var os = MaterialLayout.CreateText(openCol, "Click to open Instruments & Audio or press Start on another controller.", 14f, MaterialTokens.OnSurfaceVariant, FontWeight.Regular, TextAlignmentOptions.Center, wrap: true);
                 MaterialLayout.SetLayout(os, flexW: 1f, flexH: 0f, minH: 40f);
                 MaterialLayout.CreateSpacer(openCol, flexH: true);
 

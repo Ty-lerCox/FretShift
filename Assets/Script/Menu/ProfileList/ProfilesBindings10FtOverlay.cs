@@ -2290,46 +2290,65 @@ namespace YARG.Menu.ProfileList
         private void CreateNewProfileAndEdit()
         {
             var unconfigured = InstrumentRigService.GetUnconfiguredDetectedDevices();
-            if (unconfigured.Count > 0 && DialogManager.Instance != null && !DialogManager.Instance.IsDialogShowing)
+            if (unconfigured.Count > 0 && !V3ModalSheet.IsOpen)
             {
-                var dlg = DialogManager.Instance.ShowList("Add Instrument Rig");
+                var options = new List<V3ModalOption>();
                 foreach (var dev in unconfigured)
                 {
                     var captured = dev;
-                    dlg.AddListButton($"Set Up: {captured.DisplayName} ({captured.Detail})", () =>
-                    {
-                        DialogManager.Instance?.ClearDialog();
-                        var created = InstrumentRigService.CreateAndLinkRig(
-                            captured.DisplayName,
-                            captured.SuggestedGameMode,
-                            accountId: null,
-                            device: captured.Controller,
-                            realGuitarInput: captured.RealGuitarInputValue,
-                            seatImmediately: false);
-                        if (captured.Microphone.HasValue)
+                    string icon = captured.Kind == InstrumentHardwareKind.Microphone
+                        ? "mic"
+                        : captured.Kind == InstrumentHardwareKind.RealGuitarAudio
+                            ? "music_note"
+                            : "sports_esports";
+                    options.Add(new V3ModalOption(
+                        captured.DisplayName,
+                        subtitle: $"{captured.Detail} · Suggested: {FormatInstrumentTypeLabel(captured.SuggestedGameMode)}",
+                        iconName: icon,
+                        badgeText: "Detected",
+                        isHighlighted: true,
+                        onSelect: () =>
                         {
-                            InstrumentRigService.ClearSuppressionForDevice(null, micDisplayName: captured.Microphone.Value.DisplayName);
-                            BindingsContainer.GetDeviceInfoForProfile(created)?.RememberMicrophone(captured.Microphone.Value);
-                            BindingsContainer.SaveBindings();
-                        }
-                        _activeEditProfile = created;
-                        _subView = ProfileSubView.Editor;
-                        ToastManager.ToastSuccess($"Added Instrument '{captured.DisplayName}'");
-                        if (isActiveAndEnabled) RefreshScreen();
-                    });
+                            var created = InstrumentRigService.CreateAndLinkRig(
+                                captured.DisplayName,
+                                captured.SuggestedGameMode,
+                                accountId: null,
+                                device: captured.Controller,
+                                realGuitarInput: captured.RealGuitarInputValue,
+                                seatImmediately: false);
+                            if (captured.Microphone.HasValue)
+                            {
+                                InstrumentRigService.ClearSuppressionForDevice(null, micDisplayName: captured.Microphone.Value.DisplayName);
+                                BindingsContainer.GetDeviceInfoForProfile(created)?.RememberMicrophone(captured.Microphone.Value);
+                                BindingsContainer.SaveBindings();
+                            }
+                            _activeEditProfile = created;
+                            _subView = ProfileSubView.Editor;
+                            ToastManager.ToastSuccess($"Added Instrument '{captured.DisplayName}'");
+                            if (isActiveAndEnabled) RefreshScreen();
+                        }));
                 }
-                dlg.AddListButton("Create Blank 5-Fret Guitar Rig", () =>
-                {
-                    DialogManager.Instance?.ClearDialog();
-                    var blank = InstrumentRigService.CreateAndLinkRig(
-                        PlayerContainer.GetUniqueProfileName("5-Fret Rig"),
-                        GameMode.FiveFretGuitar,
-                        accountId: null,
-                        seatImmediately: false);
-                    _activeEditProfile = blank;
-                    _subView = ProfileSubView.Editor;
-                    if (isActiveAndEnabled) RefreshScreen();
-                });
+
+                options.Add(new V3ModalOption(
+                    "Create Blank 5-Fret Guitar Rig",
+                    subtitle: "Add an unassigned rig and pick hardware later.",
+                    iconName: "add",
+                    onSelect: () =>
+                    {
+                        var blank = InstrumentRigService.CreateAndLinkRig(
+                            PlayerContainer.GetUniqueProfileName("5-Fret Rig"),
+                            GameMode.FiveFretGuitar,
+                            accountId: null,
+                            seatImmediately: false);
+                        _activeEditProfile = blank;
+                        _subView = ProfileSubView.Editor;
+                        if (isActiveAndEnabled) RefreshScreen();
+                    }));
+
+                V3ModalSheet.ShowList(
+                    "Add Instrument Rig",
+                    "Select a detected device or create a blank hardware rig.",
+                    options);
                 return;
             }
 
@@ -2340,7 +2359,7 @@ namespace YARG.Menu.ProfileList
                 seatImmediately: false);
             _activeEditProfile = prof;
             _subView = ProfileSubView.Editor;
-            ToastManager.ToastSuccess($"Added Instrument '{prof.Name}'");
+            ToastManager.ToastSuccess($"Added Instrument '{InstrumentRigService.BuildRigStatus(prof).RigName}'");
             RefreshScreen();
         }
 
@@ -2365,16 +2384,14 @@ namespace YARG.Menu.ProfileList
         private void ConfirmDeleteActiveProfile()
         {
             var prof = _activeEditProfile ?? FocusedProfile;
-            if (prof == null || DialogManager.Instance == null) return;
+            if (prof == null || V3ModalSheet.IsOpen) return;
             string rigName = InstrumentRigService.BuildRigStatus(prof).RigName;
-            YARG.Settings.Metadata.PresetSubTab.ShowCompactConfirmation(
+            V3ModalSheet.ShowConfirm(
                 $"Remove Instrument '{rigName}'?",
                 "Removes this hardware rig and its bindings only. Player Accounts, wallets, scores, and unlocked gear are never deleted.",
-                "Menu.Common.Delete",
-                MenuData.Colors.CancelButton,
-                () =>
+                confirmLabel: "Remove Instrument",
+                onConfirm: () =>
                 {
-                    DialogManager.Instance?.ClearDialog();
                     var devInfo = BindingsContainer.GetDeviceInfoForProfile(prof);
                     var rigRec = AccountContainer.GetInstrumentRig(prof.Id);
 
@@ -2408,7 +2425,8 @@ namespace YARG.Menu.ProfileList
                     ToastManager.ToastWarning($"Removed instrument '{rigName}'");
                     RefreshScreen();
                 },
-                cancelColor: MenuData.Colors.BrightButton);
+                cancelLabel: "Cancel",
+                isDanger: true);
         }
 
         private void PromptRenameProfile()
@@ -2583,7 +2601,7 @@ namespace YARG.Menu.ProfileList
         private void OpenControllerPicker()
         {
             var prof = FocusedProfile;
-            if (prof == null || DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing) return;
+            if (prof == null || V3ModalSheet.IsOpen) return;
 
             var detected = InputSystem.devices
                 .Where(d => d != null && d is not Mouse && !IgnoredDevices.IsIgnored(d))
@@ -2596,24 +2614,37 @@ namespace YARG.Menu.ProfileList
 
             var devInfo = BindingsContainer.GetDeviceInfoForProfile(prof);
             string rigName = InstrumentRigService.BuildRigStatus(prof).RigName;
-            var dialog = DialogManager.Instance.ShowList($"Bind Controller - {rigName}");
+            var options = new List<V3ModalOption>(detected.Count);
             foreach (var dev in detected)
             {
                 var captured = dev;
                 bool isBound = devInfo != null && devInfo.ContainsController(captured);
                 var otherOwner = PlayerContainer.GetControllerUser(captured);
-                string ownerNote = isBound
-                    ? " [Bound]"
-                    : (otherOwner != null && otherOwner.Profile != prof ? $" [In use by {InstrumentRigService.BuildRigStatus(otherOwner.Profile).RigName}]" : string.Empty);
+                string? badge = isBound
+                    ? "Bound"
+                    : (otherOwner != null && otherOwner.Profile != prof ? "In Use" : null);
+                string sub = otherOwner != null && otherOwner.Profile != prof
+                    ? $"{captured.layout} · Currently assigned to {InstrumentRigService.BuildRigStatus(otherOwner.Profile).RigName}"
+                    : captured.layout;
 
-                dialog.AddListButton($"{captured.displayName}{ownerNote}", () =>
-                {
-                    DialogManager.Instance?.ClearDialog();
-                    if (isBound) UnbindControllerFromProfile(prof, captured);
-                    else BindControllerToProfile(prof, captured);
-                    if (isActiveAndEnabled) RefreshScreen();
-                });
+                options.Add(new V3ModalOption(
+                    captured.displayName,
+                    subtitle: sub,
+                    iconName: captured is Keyboard ? "keyboard" : "sports_esports",
+                    badgeText: badge,
+                    isHighlighted: isBound,
+                    onSelect: () =>
+                    {
+                        if (isBound) UnbindControllerFromProfile(prof, captured);
+                        else BindControllerToProfile(prof, captured);
+                        if (isActiveAndEnabled) RefreshScreen();
+                    }));
             }
+
+            V3ModalSheet.ShowList(
+                $"Pick Controller for {rigName}",
+                "Click a connected device to bind or unbind it.",
+                options);
         }
 
         private void BindControllerToProfile(YargProfile prof, InputDevice dev, bool silent = false)
@@ -2654,7 +2685,7 @@ namespace YARG.Menu.ProfileList
         private void OpenQuickVocalMicPicker()
         {
             var prof = FocusedProfile;
-            if (prof == null || DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing) return;
+            if (prof == null || V3ModalSheet.IsOpen) return;
 
             var connected = MicrophoneWatcher.Connected
                 .OrderBy(info => MicrophoneClaim.IsBluetoothHandsFreeDevice(info.DisplayName) ? 1 : 0)
@@ -2666,19 +2697,27 @@ namespace YARG.Menu.ProfileList
                 return;
             }
 
+            var devInfo = BindingsContainer.GetDeviceInfoForProfile(prof);
             string rigName = InstrumentRigService.BuildRigStatus(prof).RigName;
-            var dialog = DialogManager.Instance.ShowList($"Bind Vocal Mic - {rigName}");
+            var options = new List<V3ModalOption>(connected.Count);
             foreach (var mic in connected)
             {
                 var captured = mic;
                 bool isBt = MicrophoneClaim.IsBluetoothHandsFreeDevice(captured.DisplayName);
-                string label = isBt ? $"{captured.DisplayName} [Bluetooth HFP]" : captured.DisplayName;
-                dialog.AddListButton(label, () =>
-                {
-                    DialogManager.Instance?.ClearDialog();
-                    BindVocalMicToProfileAsync(prof, captured).Forget();
-                });
+                bool isBound = devInfo != null && devInfo.Microphones.Any(m => m.DisplayName == captured.DisplayName);
+                options.Add(new V3ModalOption(
+                    captured.DisplayName,
+                    subtitle: isBt ? "Bluetooth HFP (higher latency)" : "USB / Audio Interface Microphone",
+                    iconName: "mic",
+                    badgeText: isBound ? "Bound" : (isBt ? "BT" : "Ready"),
+                    isHighlighted: isBound,
+                    onSelect: () => BindVocalMicToProfileAsync(prof, captured).Forget()));
             }
+
+            V3ModalSheet.ShowList(
+                $"Pick Vocal Mic for {rigName}",
+                "USB and audio interface microphones have the lowest latency.",
+                options);
         }
 
         private async UniTaskVoid BindVocalMicToProfileAsync(YargProfile prof, InputDeviceInfo mic)
@@ -2721,7 +2760,7 @@ namespace YARG.Menu.ProfileList
         private void OpenRealGuitarInputPicker()
         {
             var settings = SettingsManager.Settings;
-            if (settings == null || DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing) return;
+            if (settings == null || V3ModalSheet.IsOpen) return;
 
             var inputs = RealGuitarInputs.List();
             if (inputs.Count == 0)
@@ -2729,32 +2768,42 @@ namespace YARG.Menu.ProfileList
                 inputs.Add(RealGuitarInputs.AUTO);
             }
 
-            var dialog = DialogManager.Instance.ShowList("Real Guitar Audio Input");
+            var options = new List<V3ModalOption>(inputs.Count);
             foreach (var val in inputs)
             {
                 string captured = val;
                 bool active = string.Equals(settings.RealGuitarInput.Value, captured, StringComparison.Ordinal);
-                string label = RealGuitarInputs.DisplayName(captured) + (active ? " [Active]" : string.Empty);
-                dialog.AddListButton(label, () =>
-                {
-                    DialogManager.Instance?.ClearDialog();
-                    settings.RealGuitarInput.Value = captured;
-                    SettingsManager.SaveSettings();
-                    var focusedRig = FocusedProfile;
-                    if (focusedRig != null && focusedRig.GameMode == GameMode.ProGuitar)
+                bool live = InstrumentRigService.IsRealGuitarInputConnected(captured, out string resolved);
+                options.Add(new V3ModalOption(
+                    RealGuitarInputs.DisplayName(captured),
+                    subtitle: live ? $"Detected: {resolved}" : "Not currently detected",
+                    iconName: "music_note",
+                    badgeText: active ? "Active" : (live ? "Ready" : "Offline"),
+                    isHighlighted: active,
+                    onSelect: () =>
                     {
-                        var rigRec = AccountContainer.GetInstrumentRig(focusedRig.Id);
-                        if (rigRec != null)
+                        settings.RealGuitarInput.Value = captured;
+                        SettingsManager.SaveSettings();
+                        var focusedRig = FocusedProfile;
+                        if (focusedRig != null && focusedRig.GameMode == GameMode.ProGuitar)
                         {
-                            rigRec.RealGuitarInputValue = captured;
-                            AccountContainer.UpsertInstrumentRig(rigRec);
+                            var rigRec = AccountContainer.GetInstrumentRig(focusedRig.Id);
+                            if (rigRec != null)
+                            {
+                                rigRec.RealGuitarInputValue = captured;
+                                AccountContainer.UpsertInstrumentRig(rigRec);
+                            }
                         }
-                    }
-                    InstrumentRigService.RefreshRealGuitarPresenceCache(force: true);
-                    ToastManager.ToastSuccess($"Real Guitar Input -> {RealGuitarInputs.DisplayName(captured)}");
-                    if (isActiveAndEnabled) RefreshScreen();
-                });
+                        InstrumentRigService.RefreshRealGuitarPresenceCache(force: true);
+                        ToastManager.ToastSuccess($"Real Guitar Input -> {RealGuitarInputs.DisplayName(captured)}");
+                        if (isActiveAndEnabled) RefreshScreen();
+                    }));
             }
+
+            V3ModalSheet.ShowList(
+                "Real Guitar Audio Input",
+                "Select your Real Tone Cable, WASAPI input, or ASIO interface channel.",
+                options);
         }
 
         private void CycleRealGuitarMonitorTone()

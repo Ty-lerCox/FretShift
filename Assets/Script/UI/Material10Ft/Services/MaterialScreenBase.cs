@@ -74,7 +74,7 @@ namespace YARG.UI.Material10Ft
 
         protected virtual void Update()
         {
-            bool dialogNow = DialogManager.Instance != null && DialogManager.Instance.IsDialogShowing;
+            bool dialogNow = (DialogManager.Instance != null && DialogManager.Instance.IsDialogShowing) || V3ModalSheet.IsOpen;
             if (_wasDialogOpen && !dialogNow)
             {
                 _dirty = true;
@@ -202,7 +202,7 @@ namespace YARG.UI.Material10Ft
 
         public void OnScroll(PointerEventData eventData)
         {
-            if (DialogManager.Instance != null && DialogManager.Instance.IsDialogShowing)
+            if ((DialogManager.Instance != null && DialogManager.Instance.IsDialogShowing) || V3ModalSheet.IsOpen)
             {
                 return;
             }
