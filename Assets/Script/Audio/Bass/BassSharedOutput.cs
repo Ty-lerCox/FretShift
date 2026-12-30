@@ -108,6 +108,8 @@ namespace YARG.Audio.BASS
 
         public override MicDevice? CreateInput(InputDeviceInfo input) => _microphones.CreateMic(input);
 
+        public override void RefreshInputChannelCache() => _microphones.ClearChannelCountCache();
+
         protected override void StopOutput()
         {
             if (OutputMixerHandle != 0)

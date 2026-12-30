@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
 using YARG.Gameplay.Player;
 using YARG.Gameplay.Visuals;
 
@@ -22,6 +23,14 @@ namespace YARG.Gameplay.HUD
         private Transform _vocalHudParent;
 
         private readonly List<TrackView> _trackViews = new();
+        private Vector2 _defaultVocalHudAnchoredPos;
+        private Vector2 _defaultVocalHudSizeDelta;
+        private TextAnchor _defaultVocalHudAlignment = TextAnchor.UpperLeft;
+        private float _defaultVocalHudSpacing = 40f;
+        private bool _capturedDefaultVocalHudLayout;
+
+        public IReadOnlyList<TrackView> TrackViews => _trackViews;
+        public HighwayCameraRendering HighwayRendering => _highwayCameraRendering;
 
         public TrackView CreateTrackView()
         {
@@ -34,6 +43,58 @@ namespace YARG.Gameplay.HUD
 
         protected override void GameplayAwake()
         {
+            CaptureDefaultVocalHudLayoutIfNeeded();
+        }
+
+        private void CaptureDefaultVocalHudLayoutIfNeeded()
+        {
+            if (_capturedDefaultVocalHudLayout || _vocalHudParent is not RectTransform rt)
+            {
+                return;
+            }
+
+            _capturedDefaultVocalHudLayout = true;
+            _defaultVocalHudAnchoredPos = rt.anchoredPosition;
+            _defaultVocalHudSizeDelta = rt.sizeDelta;
+            var hlg = rt.GetComponent<HorizontalLayoutGroup>();
+            if (hlg != null)
+            {
+                _defaultVocalHudAlignment = hlg.childAlignment;
+                _defaultVocalHudSpacing = hlg.spacing;
+            }
+        }
+
+        public void ConfigureVocalHudLayout(int totalActiveVocalists)
+        {
+            CaptureDefaultVocalHudLayoutIfNeeded();
+            if (_vocalHudParent is not RectTransform rt)
+            {
+                return;
+            }
+
+            var hlg = rt.GetComponent<HorizontalLayoutGroup>();
+            if (totalActiveVocalists >= 2)
+            {
+                // Balanced symmetric framing for Singer 1 (Left, Gold) and Singer 2 (Right, Teal)
+                // leaving clean 139 px side lanes for Top-Left and Top-Right Vocal Overshells.
+                rt.anchoredPosition = new Vector2(0f, _defaultVocalHudAnchoredPos.y);
+                rt.sizeDelta = new Vector2(1140f, _defaultVocalHudSizeDelta.y);
+                if (hlg != null)
+                {
+                    hlg.childAlignment = TextAnchor.UpperCenter;
+                    hlg.spacing = 96f;
+                }
+            }
+            else
+            {
+                rt.anchoredPosition = _defaultVocalHudAnchoredPos;
+                rt.sizeDelta = _defaultVocalHudSizeDelta;
+                if (hlg != null)
+                {
+                    hlg.childAlignment = _defaultVocalHudAlignment;
+                    hlg.spacing = _defaultVocalHudSpacing;
+                }
+            }
         }
 
         public void CreateVocalTrackView(int highwayIndex)

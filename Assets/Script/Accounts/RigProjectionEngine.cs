@@ -62,6 +62,12 @@ namespace YARG.Accounts
                 return;
             }
 
+            bool isVocalRig = !rigProfile.IsBot && rigProfile.GameMode is GameMode.Vocals or GameMode.PartyVocals;
+            if (isVocalRig)
+            {
+                VocalProfileMigration.SelectVocals(rigProfile);
+            }
+
             if (isExplicitGuest || !accountId.HasValue || accountId.Value == Guid.Empty)
             {
                 rigProfile.Name = string.IsNullOrWhiteSpace(rigDisplayName) ? "Guest" : $"Guest ({rigDisplayName})";
@@ -70,6 +76,11 @@ namespace YARG.Accounts
                 rigProfile.HighwayLength = 1f;
                 rigProfile.CurrentDifficulty = Difficulty.Medium;
                 rigProfile.DifficultyFallback = Difficulty.Medium;
+                if (isVocalRig)
+                {
+                    rigProfile.PartyVocalsChartPreference = PartyVocalsChartPreference.Solo;
+                    rigProfile.HarmonyIndex = 0;
+                }
                 ClearAllModifiers(rigProfile);
                 rigProfile.StarPowerActivationType = StarPowerActivationType.RightmostNote;
                 rigProfile.HighwayPreset = DefaultHighwayPresetId;
@@ -123,6 +134,11 @@ namespace YARG.Accounts
                 {
                     rigProfile.CurrentDifficulty = Difficulty.Medium;
                     rigProfile.DifficultyFallback = Difficulty.Medium;
+                }
+
+                if (isVocalRig)
+                {
+                    rigProfile.PartyVocalsChartPreference = PartyVocalsChartPreference.Solo;
                 }
             }
 
@@ -320,6 +336,11 @@ namespace YARG.Accounts
                 if (prof == null || prof.IsBot)
                 {
                     continue;
+                }
+
+                if (prof.GameMode is GameMode.Vocals or GameMode.PartyVocals)
+                {
+                    VocalProfileMigration.SelectVocals(prof);
                 }
 
                 var existingRig = db.GetInstrumentRig(prof.Id);

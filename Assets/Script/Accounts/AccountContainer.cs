@@ -276,6 +276,25 @@ namespace YARG.Accounts
             return _db.UpdateRigDeviceName(profileId, deviceName);
         }
 
+        public static (bool HasCustomGate, float GateDbfs) GetRigMicGate(Guid profileId)
+        {
+            var rig = _db?.GetInstrumentRig(profileId);
+            if (rig == null)
+            {
+                return (false, DualVocalsRules.DEFAULT_BLEED_GUARD_DBFS);
+            }
+
+            return (rig.HasCustomMicGate, DualVocalsRules.ClampBleedGuardDbfs(rig.MicGateDbfs));
+        }
+
+        public static bool SetRigMicGate(Guid profileId, bool hasCustomGate, float gateDbfs)
+        {
+            if (_db == null) return false;
+            bool ok = _db.SetRigMicGate(profileId, hasCustomGate, gateDbfs);
+            if (ok) NotifyChanged();
+            return ok;
+        }
+
         public static AccountModePreferenceRecord? GetModePreference(Guid accountId, InstrumentFamily family)
         {
             return _db?.GetModePreference(accountId, family);

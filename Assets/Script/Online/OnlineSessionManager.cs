@@ -841,12 +841,20 @@ namespace YARG.Online
                 return false;
             }
 
-            byte vocalMode = 0;
+            byte vocalMode = (byte) PartyVocalsChartPreference.Solo;
             var firstVox = PlayerContainer.Players.FirstOrDefault(p =>
-                !p.SittingOut && p.Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals);
+                !p.SittingOut && DualVocalsRules.IsVocalMode(p.Profile.GameMode));
             if (firstVox != null)
             {
                 vocalMode = (byte) firstVox.Profile.PartyVocalsChartPreference;
+            }
+            else if (_host != null)
+            {
+                var remoteVox = _host.GetRemoteSeatsSnapshot().FirstOrDefault(OnlineHostController.IsVocalSeat);
+                if (remoteVox != null)
+                {
+                    vocalMode = remoteVox.VocalChartPreference;
+                }
             }
 
             LastSongOutcome = null;
@@ -1383,10 +1391,33 @@ namespace YARG.Online
         {
             var result = new List<NetSeatDescriptor>();
             var activePlayers = PlayerContainer.Players.Where(p => !p.SittingOut).ToList();
+            int localVocalSeats = 0;
+
             for (int i = 0; i < activePlayers.Count; i++)
             {
                 var p = activePlayers[i];
+                bool isVocal = DualVocalsRules.IsVocalMode(p.Profile.GameMode);
+                if (isVocal)
+                {
+                    if (localVocalSeats >= OnlineProtocolConstants.MAX_SIMULTANEOUS_VOCALISTS)
+                    {
+                        continue;
+                    }
+                    localVocalSeats++;
+                }
+
                 var acc = p.Profile.IsBot ? null : AccountContainer.GetActiveAccount(p.Profile.Id);
+                byte vMin = 0;
+                byte vMax = 0;
+                if (isVocal)
+                {
+                    var (lo, hi) = acc != null
+                        ? AccountContainer.GetVocalRange(acc.Id)
+                        : (VocalAutoFitCalculator.DEFAULT_MIN_MIDI, VocalAutoFitCalculator.DEFAULT_MAX_MIDI);
+                    vMin = (byte) Math.Clamp(lo, 0, 127);
+                    vMax = (byte) Math.Clamp(hi, 0, 127);
+                }
+
                 result.Add(new NetSeatDescriptor
                 {
                     DisplayName = acc != null ? acc.DisplayName : p.Profile.Name,
@@ -1398,6 +1429,9 @@ namespace YARG.Online
                     HarmonyIndex = p.Profile.HarmonyIndex,
                     IsReady = _localReady,
                     IsBot = p.Profile.IsBot,
+                    VocalMinMidi = vMin,
+                    VocalMaxMidi = vMax,
+                    VocalChartPreference = (byte) p.Profile.PartyVocalsChartPreference,
                 });
             }
 

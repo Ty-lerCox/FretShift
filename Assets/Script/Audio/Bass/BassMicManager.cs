@@ -36,6 +36,14 @@ namespace YARG.Audio.BASS
             _router = router;
         }
 
+        public void ClearChannelCountCache()
+        {
+            lock (_lock)
+            {
+                _channelCountByDevice.Clear();
+            }
+        }
+
         public MicDevice? CreateMic(InputDeviceInfo requestedDevice)
         {
             var timing = Stopwatch.StartNew();

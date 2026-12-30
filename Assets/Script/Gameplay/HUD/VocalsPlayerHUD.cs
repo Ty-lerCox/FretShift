@@ -71,8 +71,9 @@ namespace YARG.Gameplay.HUD
 
         public bool IsPlayerMenuOpen => _playerMenu?.IsOpen == true;
         public bool WasPlayerMenuClosedThisFrame => _playerMenu != null && _playerMenu.ClosedFrame == Time.frameCount;
+        public TrackPlayerMenu PlayerMenu => _playerMenu;
 
-        public void CreatePlayerMenu(YargPlayer player, GameManager gameManager, int vocalIndex)
+        public void CreatePlayerMenu(YargPlayer player, GameManager gameManager, int vocalIndex, int totalVocalists = 1)
         {
             if (_playerMenu != null)
             {
@@ -80,8 +81,9 @@ namespace YARG.Gameplay.HUD
             }
 
             // Parent to _vocalImage (top Vocal Track strip) rather than this rotating VocalsPlayerHUD
-            // so tambourine/percussion 90-degree HUD flips never hide the overshell, and dock it at the
-            // top-right corner so it never covers the 3D instrument highways below.
+            // so tambourine/percussion 90-degree HUD flips never hide the overshell.
+            // When 2 vocalists are active, Singer 1 docks Top-Left and Singer 2 docks Top-Right
+            // so both overshells can open simultaneously with zero overlap!
             Transform hostParent = (transform.parent != null && transform.parent.parent is RectTransform vocalTrackStrip)
                 ? vocalTrackStrip
                 : (transform.parent ?? transform);
@@ -90,12 +92,45 @@ namespace YARG.Gameplay.HUD
             go.layer = 5;
             go.transform.SetParent(hostParent, false);
             _playerMenu = go.AddComponent<TrackPlayerMenu>();
-            _playerMenu.InitializeDockedTopRight(
-                player,
-                gameManager,
-                rightOffsetPx: 20f + (vocalIndex * 284f),
-                topOffsetPx: 10f,
-                widthPx: 268f);
+            if (totalVocalists >= 2 && vocalIndex == 0)
+            {
+                _playerMenu.InitializeDockedTopLeft(
+                    player,
+                    gameManager,
+                    leftOffsetPx: 20f,
+                    topOffsetPx: 10f,
+                    widthPx: 268f);
+            }
+            else
+            {
+                int rightSlot = totalVocalists >= 2 ? 0 : vocalIndex;
+                _playerMenu.InitializeDockedTopRight(
+                    player,
+                    gameManager,
+                    rightOffsetPx: 20f + (rightSlot * 284f),
+                    topOffsetPx: 10f,
+                    widthPx: 268f);
+            }
+        }
+
+        public void ApplyDualVocalistIdentity(int vocalIndex, int totalVocalists)
+        {
+            if (totalVocalists < 2)
+            {
+                _playerNameDisplay?.SetDualVocalistAccent(null);
+                return;
+            }
+
+            Color accent = YARG.UI.Material10Ft.MaterialTokens.GetVocalistAccent(vocalIndex);
+            if (_multiplierRim != null)
+            {
+                _multiplierRim.color = accent;
+            }
+            if (_comboMeterFill != null)
+            {
+                _comboMeterFill.color = accent;
+            }
+            _playerNameDisplay?.SetDualVocalistAccent(accent);
         }
 
         public void OpenPlayerMenu(IReadOnlyList<PlayerMenuItem> items)

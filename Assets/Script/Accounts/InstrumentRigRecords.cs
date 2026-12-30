@@ -59,7 +59,7 @@ namespace YARG.Accounts
             GameMode.FiveLaneDrums => Instrument.FiveLaneDrums,
             GameMode.EliteDrums => Instrument.EliteDrums,
             GameMode.ProKeys => Instrument.ProKeys,
-            GameMode.Vocals => Instrument.Vocals,
+            GameMode.Vocals => Instrument.PartyVocals,
             GameMode.PartyVocals => Instrument.PartyVocals,
             _ => Instrument.FiveFretGuitar,
         };
@@ -118,6 +118,12 @@ namespace YARG.Accounts
         /// <summary>Maps to RealGuitarMonitorTone (default 1 = CleanAmp).</summary>
         public int RealGuitarMonitorTone { get; set; } = 1;
 
+        /// <summary>Whether per-rig Bleed Guard (Noise Gate) overrides global MicrophoneSensitivity.</summary>
+        public bool HasCustomMicGate { get; set; }
+
+        /// <summary>Per-rig Bleed Guard threshold in display dBFS ([-54..-18], default -43 dBFS).</summary>
+        public float MicGateDbfs { get; set; } = DualVocalsRules.DEFAULT_BLEED_GUARD_DBFS;
+
         public Guid LastAccountId { get; set; }
 
         public bool IsPinned { get; set; } = true;
@@ -154,7 +160,7 @@ namespace YARG.Accounts
 
         public int HarmonyIndex { get; set; }
 
-        public int PartyVocalsChartPreference { get; set; } = (int) YARG.Core.PartyVocalsChartPreference.Harmony;
+        public int PartyVocalsChartPreference { get; set; } = (int) YARG.Core.PartyVocalsChartPreference.Solo;
 
         public DateTime UpdatedAt { get; set; }
 

@@ -218,8 +218,13 @@ namespace YARG.Online
             }
 
             // 2. Apply smooth studio-stem ducking / dropout restoration on the main thread
+            // Group by TargetStem using min(targetGain) so 2 remote vocalists never overwrite each other's stem ducking!
             lock (_channelLock)
             {
+                Span<SongStem> seenStems = stackalloc SongStem[8];
+                Span<float> minGainPerStem = stackalloc float[8];
+                int stemCount = 0;
+
                 foreach (var ch in _remoteChannels.Values)
                 {
                     float targetGain = ch.ListenMode == LiveAudioListenMode.Off ? 1.0f : ch.LastComputedStemGain;
@@ -239,10 +244,53 @@ namespace YARG.Online
                         ch.BaselineStemVolume = liveBaseline;
                     }
 
-                    if (Mathf.Abs(targetGain - ch.LastAppliedStemGain) < 0.015f) continue;
+                    int idx = -1;
+                    for (int s = 0; s < stemCount; s++)
+                    {
+                        if (seenStems[s] == ch.TargetStem)
+                        {
+                            idx = s;
+                            break;
+                        }
+                    }
 
-                    ch.LastAppliedStemGain = targetGain;
-                    GlobalAudioHandler.SetVolumeSetting(ch.TargetStem, ch.BaselineStemVolume * targetGain);
+                    if (idx < 0 && stemCount < seenStems.Length)
+                    {
+                        idx = stemCount++;
+                        seenStems[idx] = ch.TargetStem;
+                        minGainPerStem[idx] = targetGain;
+                    }
+                    else if (idx >= 0 && targetGain < minGainPerStem[idx])
+                    {
+                        minGainPerStem[idx] = targetGain;
+                    }
+                }
+
+                for (int s = 0; s < stemCount; s++)
+                {
+                    SongStem stem = seenStems[s];
+                    float combinedGain = minGainPerStem[s];
+                    RemoteAudioChannel? firstForStem = null;
+                    foreach (var ch in _remoteChannels.Values)
+                    {
+                        if (ch.TargetStem == stem)
+                        {
+                            firstForStem ??= ch;
+                        }
+                    }
+
+                    if (firstForStem == null) continue;
+                    if (Mathf.Abs(combinedGain - firstForStem.LastAppliedStemGain) < 0.015f) continue;
+
+                    foreach (var ch in _remoteChannels.Values)
+                    {
+                        if (ch.TargetStem == stem)
+                        {
+                            ch.LastAppliedStemGain = combinedGain;
+                        }
+                    }
+
+                    GlobalAudioHandler.SetVolumeSetting(stem, firstForStem.BaselineStemVolume * combinedGain);
                 }
             }
         }

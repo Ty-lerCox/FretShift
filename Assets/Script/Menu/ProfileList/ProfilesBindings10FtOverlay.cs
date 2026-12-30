@@ -63,7 +63,7 @@ namespace YARG.Menu.ProfileList
             (GameMode.ProGuitar, Instrument.ProGuitar_22Fret, "Real Guitar 22", "music_note"),
             (GameMode.FiveFretGuitar, Instrument.FiveFretGuitar, "5-Fret Guitar / Bass", "album"),
             (GameMode.FourLaneDrums, Instrument.ProDrums, "Pro Drums", "sports_esports"),
-            (GameMode.Vocals, Instrument.Vocals, "Vocals & Harmonies", "mic"),
+            (GameMode.Vocals, Instrument.PartyVocals, "Vocals & Harmonies", "mic"),
             (GameMode.ProKeys, Instrument.ProKeys, "Pro Keys", "piano"),
         };
 
@@ -147,10 +147,14 @@ namespace YARG.Menu.ProfileList
         private TextMeshProUGUI _edMeterTxt = null!;
         private RectTransform _edMeterTrack = null!;
         private RectTransform _edMeterFillRt = null!;
+        private RectTransform _edMeterGateTickRt = null!;
         private TextMeshProUGUI _edMeterRightLbl = null!;
+        private TextMeshProUGUI _edCalCardTitleTxt = null!;
         private TextMeshProUGUI _edCalibVal = null!;
         private TextMeshProUGUI _edCapoPolicyVal = null!;
         private RectTransform _edCapoPolicyRow = null!;
+        private RectTransform _edBleedGuardRow = null!;
+        private TextMeshProUGUI _edBleedGuardVal = null!;
         private RectTransform _edBotSwitchHost = null!;
         private TextMeshProUGUI _edEligibilityTxt = null!;
         private TextMeshProUGUI _edDeviceSummaryTxt = null!;
@@ -408,13 +412,14 @@ namespace YARG.Menu.ProfileList
                 }
 
                 _edMeterTrack.gameObject.SetActive(true);
+                InstrumentRigService.SyncVocalMicGateIfNeeded(prof);
                 _micPollTimer += Time.unscaledDeltaTime;
                 if (_micPollTimer >= 0.06f)
                 {
                     _micPollTimer = 0f;
                     if (boundMic is BassMicDevice bassMic)
                     {
-                        float peak = bassMic.TakePeakDecibels();
+                        float peak = bassMic.TakePeakDisplayDbfs();
                         if (float.IsFinite(peak))
                         {
                             _micPeakDbHold = Mathf.Max(peak, _micPeakDbHold - 1.5f);
@@ -430,16 +435,29 @@ namespace YARG.Menu.ProfileList
                     }
                 }
 
+                var (hasCustomGate, customGateDbfs) = AccountContainer.GetRigMicGate(prof.Id);
+                float globalSens = SettingsManager.Settings?.MicrophoneSensitivity?.Value ?? 2f;
+                float gateDbfs = DualVocalsRules.ResolveEffectiveGateDbfs(hasCustomGate, customGateDbfs, globalSens);
+                float gateNorm = DualVocalsRules.MeterNormalizedFraction(gateDbfs);
+                if (_edMeterGateTickRt != null)
+                {
+                    _edMeterGateTickRt.gameObject.SetActive(true);
+                    _edMeterGateTickRt.anchorMin = new Vector2(gateNorm, -0.35f);
+                    _edMeterGateTickRt.anchorMax = new Vector2(gateNorm, 1.35f);
+                }
+
                 float clampedDb = Mathf.Clamp(_micPeakDbHold, -60f, 0f);
-                float frac = Mathf.InverseLerp(-60f, 0f, clampedDb);
+                float frac = DualVocalsRules.MeterNormalizedFraction(clampedDb);
                 _edMeterFillRt.anchorMax = new Vector2(Mathf.Clamp01(frac), 1f);
-                _edMeterTxt.text = clampedDb <= -59f ? "Mic Level: Silent" : $"Mic Level: {Mathf.RoundToInt(clampedDb)} dBFS";
+                _edMeterTxt.text = clampedDb <= -59f
+                    ? $"Mic Level: Silent (Gate {gateDbfs:0} dB)"
+                    : $"Mic Level: {Mathf.RoundToInt(clampedDb)} dBFS";
                 _edMeterTxt.color = clampedDb > -6f
                     ? MaterialTokens.ErrorWarmCrimson
-                    : clampedDb > -48f
+                    : clampedDb >= gateDbfs
                         ? MaterialTokens.StageSage
                         : MaterialTokens.OnSurfaceVariant;
-                _edMeterRightLbl.text = clampedDb > -6f ? "Hot" : clampedDb > -48f ? "Active" : "Idle";
+                _edMeterRightLbl.text = clampedDb > -6f ? "Hot" : clampedDb >= gateDbfs ? "Gate Open" : $"Gate {gateDbfs:0} dB";
             }
             else if (prof.GameMode == GameMode.ProGuitar)
             {
@@ -877,24 +895,32 @@ namespace YARG.Menu.ProfileList
             _edMeterFillRt.anchorMax = new Vector2(0f, 1f);
             _edMeterFillRt.offsetMin = Vector2.zero;
             _edMeterFillRt.offsetMax = Vector2.zero;
+            _edMeterGateTickRt = MaterialLayout.CreatePanel(_edMeterTrack, "MeterGateTick", MaterialTokens.OnSurface, radius: 0);
+            _edMeterGateTickRt.anchorMin = new Vector2(0.28f, -0.35f);
+            _edMeterGateTickRt.anchorMax = new Vector2(0.28f, 1.35f);
+            _edMeterGateTickRt.pivot = new Vector2(0.5f, 0.5f);
+            _edMeterGateTickRt.sizeDelta = new Vector2(2.5f, 0f);
+            _edMeterGateTickRt.anchoredPosition = Vector2.zero;
             _edMeterRightLbl = MaterialLayout.CreateText(_edMeterRow, string.Empty, 12.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-            MaterialLayout.SetLayout(_edMeterRightLbl, width: 72f, height: 18f);
+            MaterialLayout.SetLayout(_edMeterRightLbl, width: 92f, height: 18f);
 
-            // 2. Hardware Calibration, Capo Policy & Testing Row
+            // 2. Hardware Calibration, Capo Policy, Bleed Guard & Testing Row
             var botRow = MaterialLayout.CreateChild(right, "EditorBottomRow");
             MaterialLayout.SetLayout(botRow, flexW: 1f, flexH: 1f, minH: 180f);
             MaterialLayout.AddHLayout(botRow, spacing: 18f, align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: true);
 
             var calCard = MaterialLayout.CreateSdfSurface(botRow, "CalibrationCard", MaterialTokens.SurfaceContainerLow, radius: 28f).rectTransform;
             MaterialLayout.SetLayout(calCard, width: 100f, flexW: 1f, flexH: 1f);
-            MaterialLayout.AddVLayout(calCard, spacing: 14f, padding: new RectOffset(26, 26, 22, 22), expandWidth: true, expandHeight: false);
+            MaterialLayout.AddVLayout(calCard, spacing: 12f, padding: new RectOffset(26, 26, 22, 22), expandWidth: true, expandHeight: false);
             var calHead = MaterialLayout.CreateChild(calCard, "CalHead");
             MaterialLayout.SetLayout(calHead, height: 24f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(calHead, spacing: 10f, align: TextAnchor.MiddleLeft);
             MaterialLayout.CreateIcon(calHead, "tune", 20f, MaterialTokens.Primary);
-            MaterialLayout.SetLayout(MaterialLayout.CreateText(calHead, "Calibration & Real Guitar Audio", 16f, MaterialTokens.OnSurface, FontWeight.Bold), height: 22f, flexW: 1f, flexH: 0f);
+            _edCalCardTitleTxt = MaterialLayout.CreateText(calHead, "Calibration & Real Guitar Audio", 16f, MaterialTokens.OnSurface, FontWeight.Bold);
+            MaterialLayout.SetLayout(_edCalCardTitleTxt, height: 22f, flexW: 1f, flexH: 0f);
             _edCalibVal = MountClickablePresetRow(calCard, "Input Calibration", StepInputCalibration);
             (_edCapoPolicyRow, _edCapoPolicyVal) = MountClickablePresetRowWithRoot(calCard, "Default Capo Policy", ToggleRealGuitarCapoPolicy);
+            (_edBleedGuardRow, _edBleedGuardVal) = MountClickablePresetRowWithRoot(calCard, "Bleed Guard (Noise Gate)", StepEditorMicBleedGuard);
             _edDeviceSummaryTxt = MaterialLayout.CreateText(calCard, "Click Input Calibration to step between -25 ms and +25 ms.", 13f, MaterialTokens.OnSurfaceMuted, FontWeight.Medium, wrap: true);
             MaterialLayout.SetLayout(_edDeviceSummaryTxt, height: 36f, flexW: 1f, flexH: 0f);
 
@@ -1248,17 +1274,21 @@ namespace YARG.Menu.ProfileList
                 var prof = _profiles[i];
                 var rigStatus = InstrumentRigService.BuildRigStatus(prof);
                 bool seated = rigStatus.IsSeated;
-                string stateLabel = InstrumentRigService.FormatConnectionBadge(rigStatus);
+                bool isVocalRig = DualVocalsRules.IsVocalMode(prof.GameMode);
+                int voxOrdinal = isVocalRig && seated ? InstrumentRigService.GetSeatedVocalistOrdinal(prof) : -1;
+                string stateLabel = isVocalRig && voxOrdinal >= 0
+                    ? MaterialTokens.GetVocalistNeedleBadge(voxOrdinal)
+                    : InstrumentRigService.FormatConnectionBadge(rigStatus);
                 Color cueCol = rigStatus.ConnectionState switch
                 {
-                    RigConnectionState.SeatedConnected => MaterialTokens.StageSage,
+                    RigConnectionState.SeatedConnected => isVocalRig && voxOrdinal >= 0 ? MaterialTokens.GetVocalistAccent(voxOrdinal) : MaterialTokens.StageSage,
                     RigConnectionState.SeatedDisconnected => MaterialTokens.ErrorWarmCrimson,
                     RigConnectionState.StandbyConnected => MaterialTokens.Primary,
                     _ => MaterialTokens.OnSurfaceMuted,
                 };
                 Color cueBg = rigStatus.ConnectionState switch
                 {
-                    RigConnectionState.SeatedConnected => MaterialTokens.TertiaryContainer,
+                    RigConnectionState.SeatedConnected => isVocalRig && voxOrdinal >= 0 ? MaterialTokens.GetVocalistContainer(voxOrdinal) : MaterialTokens.TertiaryContainer,
                     RigConnectionState.SeatedDisconnected => MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.20f),
                     RigConnectionState.StandbyConnected => MaterialTokens.PrimaryContainer,
                     _ => MaterialTokens.SurfaceContainerHigh,
@@ -1368,9 +1398,12 @@ namespace YARG.Menu.ProfileList
                 _hwAudioVal.text = $"{liveCount} Bound Mic {dot} {connectedCount} Detected";
                 if (devInfo != null && liveCount > 0)
                 {
+                    int voxOrd = InstrumentRigService.GetSeatedVocalistOrdinal(prof);
+                    Color chipBg = voxOrd >= 0 ? MaterialTokens.GetVocalistContainer(voxOrd) : MaterialTokens.TertiaryContainer;
+                    Color chipFg = voxOrd >= 0 ? MaterialTokens.GetVocalistAccent(voxOrd) : MaterialTokens.StageSage;
                     foreach (var mic in devInfo.Microphones.Take(2))
                     {
-                        AddHealthChip($"Bound: {mic.DisplayName}", MaterialTokens.TertiaryContainer, MaterialTokens.StageSage, OpenQuickVocalMicPicker);
+                        AddHealthChip($"Bound: {MicrophoneWatcher.GetDisambiguatedDisplayName(mic)}", chipBg, chipFg, OpenQuickVocalMicPicker);
                     }
                 }
                 else
@@ -1469,8 +1502,26 @@ namespace YARG.Menu.ProfileList
                 var captured = choice;
                 MaterialLayout.MakeInteractive(row, () =>
                 {
-                    prof.GameMode = captured.Mode;
-                    prof.CurrentInstrument = captured.DefaultInst;
+                    bool targetVocals = DualVocalsRules.IsVocalMode(captured.Mode);
+                    bool currentlyVocals = DualVocalsRules.IsVocalMode(prof.GameMode);
+                    if (targetVocals && !currentlyVocals && PlayerContainer.IsProfileTaken(prof) && !InstrumentRigService.CanSeatAnotherVocalist(prof))
+                    {
+                        ToastManager.ToastWarning(DualVocalsRules.MAX_VOCALISTS_TOAST);
+                        return;
+                    }
+
+                    if (targetVocals)
+                    {
+                        VocalProfileMigration.SelectVocals(prof);
+                        prof.PartyVocalsChartPreference = PartyVocalsChartPreference.Solo;
+                        InstrumentRigService.SyncVocalMicGateIfNeeded(prof);
+                    }
+                    else
+                    {
+                        prof.GameMode = captured.Mode;
+                        prof.CurrentInstrument = captured.DefaultInst;
+                    }
+
                     PlayerContainer.SaveProfiles();
                     PlayerContainer.GetPlayerFromProfile(prof)?.DeviceInfo?.RefreshGameMode();
                     ToastManager.ToastSuccess($"Set {rigStatus.RigName} to {captured.Label}");
@@ -1485,43 +1536,50 @@ namespace YARG.Menu.ProfileList
 
             if (isVocals)
             {
+                InstrumentRigService.SyncVocalMicGateIfNeeded(prof);
                 var boundMic = devInfo?.Microphones.FirstOrDefault();
+                string? savedFallbackName = boundMic == null && devInfo != null && devInfo.UnresolvedMicrophones.Count > 0
+                    ? MicrophoneWatcher.GetDisplayName(devInfo.UnresolvedMicrophones[0].Id.BaseName, devInfo.UnresolvedMicrophones[0].Id)
+                    : null;
                 _edDeviceCardHeaderTxt.text = "Assigned Microphone";
-                _edDeviceCardHintTxt.text = "Click banner or chip to bind / unbind";
+                _edDeviceCardHintTxt.text = "1 Mic per Vocal Rig · Click banner or chip to bind";
+                int voxOrd = InstrumentRigService.GetSeatedVocalistOrdinal(prof);
+                if (_edDeviceIconImg != null)
+                {
+                    _edDeviceIconImg.color = voxOrd >= 0 ? MaterialTokens.GetVocalistAccent(voxOrd) : MaterialTokens.StageSage;
+                }
                 SetIconGlyph(_edDeviceIconImg, "mic");
-                _edDeviceTitleTxt.text = boundMic != null ? boundMic.DisplayName : "No Microphone Bound";
+                _edDeviceTitleTxt.text = boundMic != null
+                    ? MicrophoneWatcher.GetDisambiguatedDisplayName(boundMic)
+                    : (savedFallbackName != null ? $"{savedFallbackName} (Saved)" : "No Microphone Bound");
                 _edDeviceSubTxt.text = boundMic != null
-                    ? "Bound to this instrument · Live peak monitor below"
+                    ? "Bound to this instrument · Live dBFS & Bleed Guard monitor below"
                     : $"{MicrophoneWatcher.Connected.Count} microphone(s) detected · Click to pick";
-                _edDeviceActionTxt.text = boundMic != null ? "Unbind Mic" : "Pick Mic";
+                _edDeviceActionTxt.text = (boundMic != null || savedFallbackName != null) ? "Unbind Mic" : "Pick Mic";
 
                 var connectedMics = MicrophoneWatcher.Connected
                     .OrderBy(info => MicrophoneClaim.IsBluetoothHandsFreeDevice(info.DisplayName) ? 1 : 0)
-                    .ThenBy(info => info.DisplayName, StringComparer.OrdinalIgnoreCase)
-                    .Take(3)
+                    .ThenBy(info => MicrophoneWatcher.GetDisambiguatedDisplayName(info), StringComparer.OrdinalIgnoreCase)
+                    .Take(2)
                     .ToList();
 
-                if (connectedMics.Count == 0)
+                foreach (var mic in connectedMics)
                 {
-                    AddEdDeviceChip("No Microphones Detected", "Rescan", false, () =>
+                    bool isBound = devInfo != null && (devInfo.Microphones.Any(m => m.Id == mic.Id) || devInfo.HasSavedMicrophone(mic.Id));
+                    var otherClaimant = !isBound ? FindOtherProfileClaimingMic(prof, mic.Id) : null;
+                    string dispName = MicrophoneWatcher.GetDisambiguatedDisplayName(mic);
+                    string badge = isBound
+                        ? "Bound"
+                        : (otherClaimant != null ? $"On {InstrumentRigService.BuildRigStatus(otherClaimant).RigName}" : "Bind");
+                    var capturedMic = mic;
+                    AddEdDeviceChip(dispName, badge, isBound, () =>
                     {
-                        BindingsContainer.RefreshMicrophones();
-                        RefreshProfileEditor();
+                        if (isBound) UnbindMicFromProfile(prof, capturedMic.Id);
+                        else BindVocalMicToProfileAsync(prof, capturedMic).Forget();
                     });
                 }
-                else
-                {
-                    foreach (var mic in connectedMics)
-                    {
-                        bool isBound = devInfo != null && devInfo.Microphones.Any(m => m.DisplayName == mic.DisplayName);
-                        var capturedMic = mic;
-                        AddEdDeviceChip(mic.DisplayName, isBound ? "Bound" : "Bind", isBound, () =>
-                        {
-                            if (isBound) UnbindMicFromProfile(prof, capturedMic.DisplayName);
-                            else BindVocalMicToProfileAsync(prof, capturedMic).Forget();
-                        });
-                    }
-                }
+
+                AddEdDeviceChip("Rescan Audio Channels", "Refresh", false, () => RescanVocalAudioChannelsAsync().Forget());
             }
             else if (prof.GameMode == GameMode.ProGuitar)
             {
@@ -1585,8 +1643,11 @@ namespace YARG.Menu.ProfileList
                 }
             }
 
-            // Hardware Calibration, Capo Policy & Testing
+            // Hardware Calibration, Capo Policy, Bleed Guard & Testing
             bool isProGuitar = prof.GameMode == GameMode.ProGuitar;
+            _edCalCardTitleTxt.text = isVocals
+                ? "Calibration & Bleed Guard"
+                : "Calibration & Real Guitar Audio";
             _edCalibVal.text = prof.InputCalibrationMilliseconds == 0
                 ? "0 ms"
                 : $"{prof.InputCalibrationMilliseconds:+#;-#;0} ms";
@@ -1596,9 +1657,18 @@ namespace YARG.Menu.ProfileList
                 bool smartCapo = SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? false;
                 _edCapoPolicyVal.text = smartCapo ? "Move Physical Capo" : "Keep Original Capo";
             }
-            _edDeviceSummaryTxt.text = isProGuitar
-                ? "Click Input Calibration (-25 to +25 ms) or Default Capo Policy to adjust global Real Guitar feel."
-                : "Click Input Calibration to step between -25 ms and +25 ms for this hardware rig.";
+            _edBleedGuardRow.gameObject.SetActive(isVocals);
+            if (isVocals)
+            {
+                var (hasCustomGate, customGateDbfs) = AccountContainer.GetRigMicGate(prof.Id);
+                float globalSens = SettingsManager.Settings?.MicrophoneSensitivity?.Value ?? 2f;
+                _edBleedGuardVal.text = $"{DualVocalsRules.FormatBleedGuardLabel(hasCustomGate, customGateDbfs, globalSens)} (Click to Step)";
+            }
+            _edDeviceSummaryTxt.text = isVocals
+                ? "Raise Bleed Guard (for example -34 dB) when two couch vocalists sit close together to reject room bleed."
+                : isProGuitar
+                    ? "Click Input Calibration (-25 to +25 ms) or Default Capo Policy to adjust global Real Guitar feel."
+                    : "Click Input Calibration to step between -25 ms and +25 ms for this hardware rig.";
 
             _edBotSwitchHost.DestroyChildren();
             MaterialLayout.CreateSdfSwitch(_edBotSwitchHost, "BotSw", prof.IsBot, ToggleBotAssistFocused);
@@ -2318,8 +2388,10 @@ namespace YARG.Menu.ProfileList
                                 seatImmediately: false);
                             if (captured.Microphone.HasValue)
                             {
-                                InstrumentRigService.ClearSuppressionForDevice(null, micDisplayName: captured.Microphone.Value.DisplayName);
-                                BindingsContainer.GetDeviceInfoForProfile(created)?.RememberMicrophone(captured.Microphone.Value);
+                                var micVal = captured.Microphone.Value;
+                                InstrumentRigService.ClearSuppressionForDevice(null, micDisplayName: captured.DisplayName, micId: micVal.Id);
+                                AccountContainer.UpdateRigDeviceName(created.Id, captured.DisplayName);
+                                BindingsContainer.GetDeviceInfoForProfile(created)?.RememberMicrophone(micVal);
                                 BindingsContainer.SaveBindings();
                             }
                             _activeEditProfile = created;
@@ -2560,10 +2632,15 @@ namespace YARG.Menu.ProfileList
             if (prof == null) return;
             if (prof.GameMode is GameMode.Vocals or GameMode.PartyVocals)
             {
-                var boundMic = BindingsContainer.GetDeviceInfoForProfile(prof)?.Microphones.FirstOrDefault();
+                var devInfo = BindingsContainer.GetDeviceInfoForProfile(prof);
+                var boundMic = devInfo?.Microphones.FirstOrDefault();
                 if (boundMic != null)
                 {
-                    UnbindMicFromProfile(prof, boundMic.DisplayName);
+                    UnbindMicFromProfile(prof, boundMic.Id);
+                }
+                else if (devInfo != null && devInfo.UnresolvedMicrophones.Count > 0)
+                {
+                    UnbindMicFromProfile(prof, devInfo.UnresolvedMicrophones[0].Id);
                 }
                 else
                 {
@@ -2682,6 +2759,61 @@ namespace YARG.Menu.ProfileList
             if (!silent) ToastManager.ToastInformation($"Unbound '{dev.displayName}' from {rigName}");
         }
 
+        private static YargProfile? FindOtherProfileClaimingMic(YargProfile currentProfile, MicId micId)
+        {
+            foreach (var other in PlayerContainer.Profiles)
+            {
+                if (other == null || other.IsBot || other.Id == currentProfile.Id) continue;
+                var di = BindingsContainer.GetDeviceInfoForProfile(other);
+                if (di != null && (di.Microphones.Any(m => m.Id == micId) || di.HasSavedMicrophone(micId)))
+                {
+                    return other;
+                }
+            }
+            return null;
+        }
+
+        private async UniTaskVoid RescanVocalAudioChannelsAsync()
+        {
+            BindingsContainer.RefreshMicrophones();
+            await MicrophoneWatcher.RefreshNowAsync();
+            ToastManager.ToastInformation($"Rescanned audio channels ({MicrophoneWatcher.Connected.Count} mic input(s) detected)");
+            if (isActiveAndEnabled) RefreshScreen();
+        }
+
+        private void StepEditorMicBleedGuard()
+        {
+            var prof = _activeEditProfile ?? FocusedProfile;
+            if (prof == null || !DualVocalsRules.IsVocalMode(prof.GameMode)) return;
+
+            float globalSens = SettingsManager.Settings?.MicrophoneSensitivity?.Value ?? 2f;
+            var (hasCustom, curGate) = AccountContainer.GetRigMicGate(prof.Id);
+            float effective = DualVocalsRules.ResolveEffectiveGateDbfs(hasCustom, curGate, globalSens);
+
+            if (!hasCustom)
+            {
+                float firstStep = DualVocalsRules.StepBleedGuardDbfs(effective, 1);
+                AccountContainer.SetRigMicGate(prof.Id, hasCustomGate: true, firstStep);
+                InstrumentRigService.SyncVocalMicGateIfNeeded(prof);
+                ToastManager.ToastInformation($"Bleed Guard -> {firstStep:0} dB");
+            }
+            else if (curGate >= -24f)
+            {
+                AccountContainer.SetRigMicGate(prof.Id, hasCustomGate: false, DualVocalsRules.DEFAULT_BLEED_GUARD_DBFS);
+                InstrumentRigService.SyncVocalMicGateIfNeeded(prof);
+                ToastManager.ToastInformation("Bleed Guard -> Default");
+            }
+            else
+            {
+                float next = DualVocalsRules.StepBleedGuardDbfs(curGate, 1);
+                AccountContainer.SetRigMicGate(prof.Id, hasCustomGate: true, next);
+                InstrumentRigService.SyncVocalMicGateIfNeeded(prof);
+                ToastManager.ToastInformation($"Bleed Guard -> {next:0} dB");
+            }
+
+            RefreshScreen();
+        }
+
         private void OpenQuickVocalMicPicker()
         {
             var prof = FocusedProfile;
@@ -2689,7 +2821,7 @@ namespace YARG.Menu.ProfileList
 
             var connected = MicrophoneWatcher.Connected
                 .OrderBy(info => MicrophoneClaim.IsBluetoothHandsFreeDevice(info.DisplayName) ? 1 : 0)
-                .ThenBy(info => info.DisplayName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(info => MicrophoneWatcher.GetDisambiguatedDisplayName(info), StringComparer.OrdinalIgnoreCase)
                 .ToList();
             if (connected.Count == 0)
             {
@@ -2699,60 +2831,115 @@ namespace YARG.Menu.ProfileList
 
             var devInfo = BindingsContainer.GetDeviceInfoForProfile(prof);
             string rigName = InstrumentRigService.BuildRigStatus(prof).RigName;
-            var options = new List<V3ModalOption>(connected.Count);
+            var options = new List<V3ModalOption>(connected.Count + 1);
             foreach (var mic in connected)
             {
                 var captured = mic;
+                string dispName = MicrophoneWatcher.GetDisambiguatedDisplayName(captured);
                 bool isBt = MicrophoneClaim.IsBluetoothHandsFreeDevice(captured.DisplayName);
-                bool isBound = devInfo != null && devInfo.Microphones.Any(m => m.DisplayName == captured.DisplayName);
+                bool isBound = devInfo != null && (devInfo.Microphones.Any(m => m.Id == captured.Id) || devInfo.HasSavedMicrophone(captured.Id));
+                var otherOwner = !isBound ? FindOtherProfileClaimingMic(prof, captured.Id) : null;
+                string otherOwnerRig = otherOwner != null ? InstrumentRigService.BuildRigStatus(otherOwner).RigName : string.Empty;
+                string subtitle = otherOwner != null
+                    ? $"Assigned to {otherOwnerRig} · Click to transfer to {rigName}"
+                    : isBt
+                        ? "Bluetooth HFP (higher latency)"
+                        : captured.ChannelCount > 1
+                            ? $"Audio Interface Channel {captured.Channel + 1} of {captured.ChannelCount}"
+                            : "USB / Audio Interface Microphone";
+                string badge = isBound
+                    ? "Bound"
+                    : otherOwner != null
+                        ? "In Use"
+                        : (isBt ? "BT" : "Ready");
+
                 options.Add(new V3ModalOption(
-                    captured.DisplayName,
-                    subtitle: isBt ? "Bluetooth HFP (higher latency)" : "USB / Audio Interface Microphone",
+                    dispName,
+                    subtitle: subtitle,
                     iconName: "mic",
-                    badgeText: isBound ? "Bound" : (isBt ? "BT" : "Ready"),
+                    badgeText: badge,
                     isHighlighted: isBound,
                     onSelect: () => BindVocalMicToProfileAsync(prof, captured).Forget()));
             }
 
+            options.Add(new V3ModalOption(
+                "Rescan Audio Interface Channels",
+                subtitle: "Re-probe multi-channel USB / XLR audio interfaces (Channel 1, Channel 2+).",
+                iconName: "refresh",
+                onSelect: () => RescanVocalAudioChannelsAsync().Forget()));
+
             V3ModalSheet.ShowList(
                 $"Pick Vocal Mic for {rigName}",
-                "USB and audio interface microphones have the lowest latency.",
+                "Each Vocal Rig owns 1 independent microphone. USB and XLR interfaces have the lowest latency.",
                 options);
         }
 
         private async UniTaskVoid BindVocalMicToProfileAsync(YargProfile prof, InputDeviceInfo mic)
         {
             string rigName = InstrumentRigService.BuildRigStatus(prof).RigName;
-            var player = PlayerContainer.GetPlayerFromProfile(prof) ?? PlayerContainer.CreatePlayerFromProfile(prof, resolveDevices: false);
-            if (player == null)
+            string dispName = MicrophoneWatcher.GetDisambiguatedDisplayName(mic);
+            InstrumentRigService.ClearSuppressionForDevice(null, micDisplayName: dispName, micId: mic.Id);
+
+            var existingPlayer = PlayerContainer.GetPlayerFromProfile(prof);
+            if (existingPlayer == null && !InstrumentRigService.CanSeatAnotherVocalist(prof))
             {
-                ToastManager.ToastWarning($"Could not seat instrument '{rigName}'.");
+                // Stage already has 2 active vocalists: save binding onto this standby rig without seating a 3rd vocalist!
+                var otherOwner = FindOtherProfileClaimingMic(prof, mic.Id);
+                if (otherOwner != null)
+                {
+                    BindingsContainer.GetDeviceInfoForProfile(otherOwner)?.RemoveMicrophone(mic.Id);
+                }
+                var standbyDevInfo = BindingsContainer.GetDeviceInfoForProfile(prof);
+                standbyDevInfo?.RemoveAllMicrophones();
+                standbyDevInfo?.RememberMicrophone(mic);
+                AccountContainer.UpdateRigDeviceName(prof.Id, dispName);
+                BindingsContainer.SaveBindings();
+                ToastManager.ToastSuccess($"Saved Mic '{dispName}' -> {rigName} (Standby)");
+                if (isActiveAndEnabled) RefreshScreen();
                 return;
             }
+
+            var player = existingPlayer ?? InstrumentRigService.SeatRig(prof);
+            if (player == null)
+            {
+                return;
+            }
+
+            // Replace-not-accumulate: 1 Vocal Rig = 1 independent microphone
+            player.DeviceInfo?.RemoveAllMicrophones();
             bool unique = MicrophoneWatcher.Connected.Count(other => other.Id == mic.Id) == 1;
             var result = await MicrophoneClaim.TryClaimAsync(player, mic, matchSavedBinding: unique);
             if (result is MicrophoneClaimResult.Claimed or MicrophoneClaimResult.AlreadyHeld)
             {
+                AccountContainer.UpdateRigDeviceName(prof.Id, dispName);
+                InstrumentRigService.SyncVocalMicGateIfNeeded(prof);
                 BindingsContainer.SaveBindings();
-                ToastManager.ToastSuccess($"Bound Vocal Mic '{mic.DisplayName}' -> {rigName}");
+                ToastManager.ToastSuccess($"Bound Vocal Mic '{dispName}' -> {rigName}");
             }
             else
             {
-                ToastManager.ToastWarning($"Could not bind '{mic.DisplayName}' ({result}).");
+                ToastManager.ToastWarning($"Could not bind '{dispName}' ({result}).");
             }
             if (isActiveAndEnabled) RefreshScreen();
         }
 
-        private void UnbindMicFromProfile(YargProfile prof, string displayName)
+        private void UnbindMicFromProfile(YargProfile prof, MicId? micId = null)
         {
             var devInfo = BindingsContainer.GetDeviceInfoForProfile(prof);
             if (devInfo == null) return;
-            var mic = devInfo.Microphones.FirstOrDefault(m => string.Equals(m.DisplayName, displayName, StringComparison.OrdinalIgnoreCase));
-            if (mic != null)
+            if (micId.HasValue)
             {
-                devInfo.RemoveMicrophone(mic);
+                if (devInfo.RemoveMicrophone(micId.Value))
+                {
+                    BindingsContainer.SaveBindings();
+                    ToastManager.ToastInformation($"Unbound microphone from {InstrumentRigService.BuildRigStatus(prof).RigName}");
+                }
+            }
+            else
+            {
+                devInfo.RemoveAllMicrophones();
                 BindingsContainer.SaveBindings();
-                ToastManager.ToastInformation($"Unbound microphone '{displayName}'");
+                ToastManager.ToastInformation($"Unbound microphone from {InstrumentRigService.BuildRigStatus(prof).RigName}");
             }
             RefreshScreen();
         }
@@ -2922,8 +3109,11 @@ namespace YARG.Menu.ProfileList
                 }
                 else
                 {
-                    InstrumentRigService.SeatRig(prof);
-                    ToastManager.ToastSuccess($"Seated {rigName} into Couch Lineup");
+                    var seated = InstrumentRigService.SeatRig(prof);
+                    if (seated != null)
+                    {
+                        ToastManager.ToastSuccess($"Seated {rigName} into Couch Lineup");
+                    }
                 }
                 RefreshScreen();
             }

@@ -37,6 +37,16 @@ namespace YARG.Gameplay.HUD
         private const float NEEDLE_SPACING = 4f;
         private TextMeshProUGUI _microphoneWarning;
         private bool _hasMissingMicrophones;
+        private Color? _dualVocalAccentOverride;
+
+        public void SetDualVocalistAccent(Color? accent)
+        {
+            _dualVocalAccentOverride = accent;
+            if (accent.HasValue && _instrumentIcon != null)
+            {
+                _instrumentIcon.color = accent.Value;
+            }
+        }
 
         internal bool ShowsVocalNeedles => _needleTextures.Count > 0;
 
@@ -89,7 +99,7 @@ namespace YARG.Gameplay.HUD
             }
 
             SetNeedleIcons(needleIds, connectedSlots);
-            _instrumentIcon.color = player.GetGameplayIconColor();
+            _instrumentIcon.color = _dualVocalAccentOverride ?? player.GetGameplayIconColor();
             ShowPlayer(player);
             if (_hasMissingMicrophones)
             {

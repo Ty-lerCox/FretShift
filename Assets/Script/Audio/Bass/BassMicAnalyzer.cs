@@ -41,6 +41,7 @@ namespace YARG.Audio.BASS
         private readonly float[]                         _frameBuffer;
         private readonly Func<double>                    _getInputTime;
         private readonly Func<bool>                      _isOutputRecording;
+        private readonly Func<float>?                    _getSensitivityThreshold;
         private readonly ConcurrentQueue<MicOutputFrame> _outputFrames = new();
         private readonly PitchTracker                    _pitchTracker;
 
@@ -70,11 +71,16 @@ namespace YARG.Audio.BASS
         /// </summary>
         public Action<float[], int, int>? RawSamplesTap;
 
-        public BassMicAnalyzer(IBassMicSampleSource source, Func<bool> isOutputRecording, Func<double> getInputTime)
+        public BassMicAnalyzer(
+            IBassMicSampleSource source,
+            Func<bool> isOutputRecording,
+            Func<double> getInputTime,
+            Func<float>? getSensitivityThreshold = null)
         {
             _source = source;
             _isOutputRecording = isOutputRecording;
             _getInputTime = getInputTime;
+            _getSensitivityThreshold = getSensitivityThreshold;
 
             int samplesPerFrame = checked(source.SampleRate * MicDevice.RECORD_PERIOD_MS / 1000);
             _readBuffer = new float[samplesPerFrame];
@@ -252,7 +258,9 @@ namespace YARG.Audio.BASS
 
             _lastAmplitude = amplitude;
 
-            if (amplitude < SettingsManager.Settings.MicrophoneSensitivity.Value)
+            float thresholdDb = _getSensitivityThreshold?.Invoke()
+                ?? (SettingsManager.Settings?.MicrophoneSensitivity?.Value ?? 2f);
+            if (amplitude < thresholdDb)
             {
                 _lastPitch = null;
                 return;

@@ -132,9 +132,13 @@ namespace YARG.Gameplay.HUD
         private int                           _openedFrame = -1;
 
         private bool                          _isDockedMode;
+        private bool                          _isDockedLeft;
         private float                         _dockedRightOffsetPx;
         private float                         _dockedOpenY;
         private float                         _dockedClosedY;
+
+        private float DockedAnchoredX => _isDockedLeft ? _dockedRightOffsetPx : -_dockedRightOffsetPx;
+        public RectTransform PanelRect => _panel;
 
         private bool                          _v3Built;
         private RectTransform                 _v3Host;
@@ -222,6 +226,7 @@ namespace YARG.Gameplay.HUD
             float widthPx = 268f)
         {
             _isDockedMode = true;
+            _isDockedLeft = false;
             _defaultWidth = widthPx;
             _dockedRightOffsetPx = rightOffsetPx;
             _dockedOpenY = -topOffsetPx;
@@ -234,7 +239,42 @@ namespace YARG.Gameplay.HUD
             _panel.pivot = new Vector2(1f, 1f);
             _panel.localScale = Vector3.one;
             _panel.sizeDelta = new Vector2(widthPx, ComputePanelHeightForSlots(3));
-            _panel.anchoredPosition = new Vector2(-_dockedRightOffsetPx, _dockedClosedY);
+            _panel.anchoredPosition = new Vector2(DockedAnchoredX, _dockedClosedY);
+            if (_canvasGroup != null)
+            {
+                _canvasGroup.alpha = 0f;
+            }
+
+            HideImmediate();
+        }
+
+        /// <summary>
+        /// Initializes a compact docked Stage Noir V3 Overshell anchored at the top-left corner
+        /// of its parent HUD container (used for Singer 1 when 2 simultaneous vocalists are active
+        /// so Singer 1 and Singer 2 overshells never overlap each other or the 3D highways below).
+        /// </summary>
+        public void InitializeDockedTopLeft(
+            YargPlayer player,
+            GameManager gameManager,
+            float leftOffsetPx = 20f,
+            float topOffsetPx = 10f,
+            float widthPx = 268f)
+        {
+            _isDockedMode = true;
+            _isDockedLeft = true;
+            _defaultWidth = widthPx;
+            _dockedRightOffsetPx = leftOffsetPx;
+            _dockedOpenY = -topOffsetPx;
+            _dockedClosedY = -topOffsetPx + DOCKED_SLIDE_OFFSET;
+
+            Initialize(player, gameManager);
+
+            _panel.anchorMin = new Vector2(0f, 1f);
+            _panel.anchorMax = new Vector2(0f, 1f);
+            _panel.pivot = new Vector2(0f, 1f);
+            _panel.localScale = Vector3.one;
+            _panel.sizeDelta = new Vector2(widthPx, ComputePanelHeightForSlots(3));
+            _panel.anchoredPosition = new Vector2(DockedAnchoredX, _dockedClosedY);
             if (_canvasGroup != null)
             {
                 _canvasGroup.alpha = 0f;
@@ -320,7 +360,7 @@ namespace YARG.Gameplay.HUD
 
             if (_isDockedMode)
             {
-                _panel.anchoredPosition = new Vector2(-_dockedRightOffsetPx, _dockedClosedY);
+                _panel.anchoredPosition = new Vector2(DockedAnchoredX, _dockedClosedY);
                 if (_canvasGroup != null)
                 {
                     _canvasGroup.alpha = 0f;
@@ -462,7 +502,7 @@ namespace YARG.Gameplay.HUD
             _canvasGroup?.DOKill();
             if (_isDockedMode && _panel != null)
             {
-                _panel.anchoredPosition = new Vector2(-_dockedRightOffsetPx, _dockedClosedY);
+                _panel.anchoredPosition = new Vector2(DockedAnchoredX, _dockedClosedY);
                 if (_canvasGroup != null)
                 {
                     _canvasGroup.alpha = 0f;

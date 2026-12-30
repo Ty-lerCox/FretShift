@@ -12,6 +12,7 @@ namespace YARG.Gameplay.Player
         private const float ROTATION_LERP = 25f;
         private const float MAX_ROTATION = 12f;
         private const float OUTLINE_WIDTH = 7f;
+        private const float SINGING_IDLE_OUTLINE_WIDTH = 2.8f;
         private static readonly int OutlineWidthID = Shader.PropertyToID("_OutlineWidth");
         private static readonly int OutlineColorID = Shader.PropertyToID("_OutlineColor");
 
@@ -23,13 +24,18 @@ namespace YARG.Gameplay.Player
         private readonly ParticleSystem[] _particleSystems;
         private readonly MaterialPropertyBlock _properties = new();
         private readonly Vector3 _initialPosition;
+        private readonly Vector3 _duetOffset;
         private readonly Quaternion _initialRotation;
         private Color _color;
         private bool _hasFeedback;
-        private bool _outlined;
+        private float _appliedOutlineWidth = -1f;
+
+        public bool IsVisible => _visualContainer != null && _visualContainer.activeSelf;
+        public Color CurrentColor => _color;
+        public Vector3 CurrentLocalPosition => _positionRoot != null ? _positionRoot.localPosition : Vector3.zero;
 
         public VocalNeedleView(Transform positionRoot, GameObject visualContainer, MeshRenderer renderer,
-            Transform needleTransform, ParticleGroup particles, Color color)
+            Transform needleTransform, ParticleGroup particles, Color color, Vector3 duetOffset = default)
         {
             _positionRoot = positionRoot;
             _visualContainer = visualContainer;
@@ -38,6 +44,7 @@ namespace YARG.Gameplay.Player
             _particles = particles;
             _particleSystems = particles.GetComponentsInChildren<ParticleSystem>(true);
             _initialPosition = positionRoot.localPosition;
+            _duetOffset = duetOffset;
             _initialRotation = needleTransform.localRotation;
             renderer.GetPropertyBlock(_properties);
             _color = color;
@@ -63,7 +70,7 @@ namespace YARG.Gameplay.Player
             float targetPitch = target?.PitchAtSongTime(gameManager.VisualTime) ?? -1f;
             float rotation = 0f;
             bool onNote = target != null && hitting;
-            SetFeedback(onNote && !gameManager.Rewinding, color);
+            SetFeedback(onNote && !gameManager.Rewinding, singingActive: !gameManager.Rewinding, color);
 
             if (onNote)
             {
@@ -92,19 +99,25 @@ namespace YARG.Gameplay.Player
             }
 
             var position = _positionRoot.localPosition;
+            position.x = _initialPosition.x + _duetOffset.x;
+            position.y = _initialPosition.y + _duetOffset.y;
             position.z = Mathf.Lerp(position.z, gameManager.VocalTrack.GetPosForPitch(pitch), Time.deltaTime * positionRate);
             _positionRoot.localPosition = position;
             _needleTransform.rotation = Quaternion.Lerp(_needleTransform.rotation,
                 Quaternion.Euler(0, rotation + 90f, 0), Time.deltaTime * ROTATION_LERP);
         }
 
-        private void SetFeedback(bool enabled, Color color)
+        private void SetFeedback(bool hittingNote, bool singingActive, Color color)
         {
-            if (enabled) _particles.Play();
+            if (hittingNote) _particles.Play();
             else _particles.Stop();
 
-            if (_hasFeedback && _color == color && _outlined == enabled) return;
-            _properties.SetFloat(OutlineWidthID, enabled ? OUTLINE_WIDTH : 0);
+            float desiredWidth = hittingNote
+                ? OUTLINE_WIDTH
+                : (singingActive ? SINGING_IDLE_OUTLINE_WIDTH : 0f);
+
+            if (_hasFeedback && _color == color && Mathf.Approximately(_appliedOutlineWidth, desiredWidth)) return;
+            _properties.SetFloat(OutlineWidthID, desiredWidth);
             _properties.SetColor(OutlineColorID, color);
             _renderer.SetPropertyBlock(_properties);
             foreach (var system in _particleSystems)
@@ -114,12 +127,12 @@ namespace YARG.Gameplay.Player
             }
             _color = color;
             _hasFeedback = true;
-            _outlined = enabled;
+            _appliedOutlineWidth = desiredWidth;
         }
 
         public void Stop()
         {
-            SetFeedback(false, _color);
+            SetFeedback(hittingNote: false, singingActive: false, _color);
             _visualContainer.SetActive(false);
         }
 
@@ -127,7 +140,7 @@ namespace YARG.Gameplay.Player
         {
             Stop();
             foreach (var system in _particleSystems) system.Clear();
-            _positionRoot.localPosition = _initialPosition;
+            _positionRoot.localPosition = _initialPosition + _duetOffset;
             _needleTransform.localRotation = _initialRotation;
         }
 

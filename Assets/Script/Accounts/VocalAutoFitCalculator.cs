@@ -130,7 +130,7 @@ namespace YARG.Accounts
             new("soprano", "Soprano", 60, 84),                     // C4–C6
         };
 
-        private static readonly int[] _octaveCandidates = { 0, -1, 1 };
+        private static readonly int[] _octaveCandidates = { 0, -1, 1, -2, 2 };
         private static readonly int[] _exactOctaveOnly = { 0 };
 
         public static IReadOnlyList<VocalRangePreset> Presets => _presets;
@@ -260,6 +260,16 @@ namespace YARG.Accounts
             return ExtractFromTrack(chart.Harmony);
         }
 
+        public static SongVocalPitchProfile ExtractHarmonyPartPitchProfile(SongChart? chart, int partIndex)
+        {
+            if (chart?.Harmony == null || partIndex < 0 || partIndex >= chart.Harmony.Parts.Count)
+            {
+                return SongVocalPitchProfile.Empty;
+            }
+
+            return ExtractFromPart(chart.Harmony.Parts[partIndex]);
+        }
+
         public static SongVocalPitchProfile ExtractFromTrack(VocalsTrack? track)
         {
             if (track == null || track.Parts.Count == 0)
@@ -269,7 +279,12 @@ namespace YARG.Accounts
 
             // Use lead vocal part (Part 0 = SOLO VOCALS or HARM1)
             var leadPart = track.Parts.FirstOrDefault(p => p != null && p.NotePhrases.Count > 0);
-            if (leadPart == null)
+            return ExtractFromPart(leadPart);
+        }
+
+        public static SongVocalPitchProfile ExtractFromPart(VocalsPart? part)
+        {
+            if (part == null || part.NotePhrases.Count == 0)
             {
                 return SongVocalPitchProfile.Empty;
             }
@@ -280,7 +295,7 @@ namespace YARG.Accounts
             int minMidi = int.MaxValue;
             int maxMidi = int.MinValue;
 
-            foreach (var phrase in leadPart.NotePhrases)
+            foreach (var phrase in part.NotePhrases)
             {
                 if (phrase?.PhraseParentNote == null)
                 {
@@ -710,5 +725,352 @@ namespace YARG.Accounts
         {
             return Math.Clamp((int) Math.Round(ratio * 100.0), 0, 100);
         }
+
+        // =====================================================================
+        // DUET VOCAL AUTO-FIT (MAXIMIN FAIRNESS + PER-SINGER OCTAVE FOLDING)
+        // =====================================================================
+
+        public static DuetVocalAutoFitResult EvaluateDuet(
+            SongVocalPitchProfile? leadProfile,
+            IReadOnlyList<DuetSingerTarget>? singers,
+            int currentSemitones = 0,
+            bool allowOctaveTranspose = true)
+        {
+            int clampedCurrent = Math.Clamp(currentSemitones, MIN_SHIFT_SEMITONES, MAX_SHIFT_SEMITONES);
+            if (singers == null || singers.Count == 0)
+            {
+                var soloFallback = Evaluate(leadProfile, DEFAULT_MIN_MIDI, DEFAULT_MAX_MIDI, clampedCurrent, allowOctaveTranspose);
+                return new DuetVocalAutoFitResult
+                {
+                    HasPitchedVocals = soloFallback.HasPitchedVocals,
+                    SongMinMidi = soloFallback.SongMinMidi,
+                    SongMaxMidi = soloFallback.SongMaxMidi,
+                    CurrentSemitones = soloFallback.CurrentSemitones,
+                    CurrentMinFitPercent = soloFallback.CurrentFitPercent,
+                    CurrentAvgFitPercent = soloFallback.CurrentFitPercent,
+                    BestSemitones = soloFallback.BestSemitones,
+                    BestMinFitPercent = soloFallback.BestFitPercent,
+                    BestAvgFitPercent = soloFallback.BestFitPercent,
+                    Label = soloFallback.Label,
+                };
+            }
+
+            int n = singers.Count;
+            var normMin = new int[n];
+            var normMax = new int[n];
+            var profiles = new SongVocalPitchProfile[n];
+            var totalWeights = new double[n];
+            bool anyPitched = false;
+            int songMin = int.MaxValue;
+            int songMax = int.MinValue;
+
+            for (int i = 0; i < n; i++)
+            {
+                var (lo, hi) = NormalizeRange(singers[i].MinMidi, singers[i].MaxMidi);
+                normMin[i] = lo;
+                normMax[i] = hi;
+
+                var effProf = singers[i].PartProfileOverride ?? leadProfile ?? SongVocalPitchProfile.Empty;
+                profiles[i] = effProf;
+                if (effProf.HasPitchedVocals)
+                {
+                    anyPitched = true;
+                    if (effProf.SongMinMidi < songMin) songMin = effProf.SongMinMidi;
+                    if (effProf.SongMaxMidi > songMax) songMax = effProf.SongMaxMidi;
+
+                    double w = 0.0;
+                    for (int b = 0; b < effProf.Buckets.Count; b++)
+                    {
+                        w += effProf.Buckets[b].Weight;
+                    }
+                    totalWeights[i] = w > 0.0 ? w : 1.0;
+                }
+                else
+                {
+                    totalWeights[i] = 1.0;
+                }
+            }
+
+            if (!anyPitched)
+            {
+                var fullSingers = new List<DuetSingerEvaluation>(n);
+                for (int i = 0; i < n; i++)
+                {
+                    fullSingers.Add(new DuetSingerEvaluation
+                    {
+                        AccountId = singers[i].AccountId,
+                        DisplayName = singers[i].DisplayName,
+                        TargetMinMidi = normMin[i],
+                        TargetMaxMidi = normMax[i],
+                        FitPercent = 100,
+                        OctaveOffset = 0,
+                        MaxOvershoot = 0,
+                        AvgOvershoot = 0.0,
+                    });
+                }
+
+                return new DuetVocalAutoFitResult
+                {
+                    HasPitchedVocals = false,
+                    SongMinMidi = 0,
+                    SongMaxMidi = 0,
+                    CurrentSemitones = clampedCurrent,
+                    CurrentMinFitPercent = 100,
+                    CurrentAvgFitPercent = 100,
+                    CurrentSingers = fullSingers,
+                    BestSemitones = 0,
+                    BestMinFitPercent = 100,
+                    BestAvgFitPercent = 100,
+                    BestSingers = fullSingers,
+                    Label = "Instrumental",
+                };
+            }
+
+            int[] octaves = allowOctaveTranspose ? _octaveCandidates : _exactOctaveOnly;
+
+            DuetShiftScore EvaluateJointShift(int s)
+            {
+                var perSinger = new ShiftScore[n];
+                double minFit = 1.0;
+                double sumFit = 0.0;
+                int worstMaxOver = 0;
+                double sumAvgOver = 0.0;
+                double maxClamp = 0.0;
+                int sumAbsOct = 0;
+                int pitchedCount = 0;
+
+                for (int i = 0; i < n; i++)
+                {
+                    if (!profiles[i].HasPitchedVocals)
+                    {
+                        perSinger[i] = new ShiftScore(s, 0, 1.0, 0, 0.0, 0.0);
+                        continue;
+                    }
+
+                    pitchedCount++;
+                    var sc = EvaluateBestOctaveForShift(profiles[i].Buckets, totalWeights[i], normMin[i], normMax[i], s, octaves);
+                    perSinger[i] = sc;
+                    if (sc.FitRatio < minFit) minFit = sc.FitRatio;
+                    sumFit += sc.FitRatio;
+                    if (sc.MaxOvershoot > worstMaxOver) worstMaxOver = sc.MaxOvershoot;
+                    sumAvgOver += sc.AvgOvershoot;
+                    if (sc.ClampedRatio > maxClamp) maxClamp = sc.ClampedRatio;
+                    sumAbsOct += Math.Abs(sc.OctaveOffset);
+                }
+
+                double denom = Math.Max(1, pitchedCount);
+                return new DuetShiftScore(
+                    s,
+                    minFit,
+                    sumFit / denom,
+                    worstMaxOver,
+                    sumAvgOver / denom,
+                    maxClamp,
+                    sumAbsOct,
+                    perSinger);
+            }
+
+            DuetShiftScore orig = EvaluateJointShift(0);
+            DuetShiftScore curr = clampedCurrent == 0 ? orig : EvaluateJointShift(clampedCurrent);
+            DuetShiftScore best = orig;
+
+            for (int s = MIN_SHIFT_SEMITONES; s <= MAX_SHIFT_SEMITONES; s++)
+            {
+                if (s == 0) continue;
+                DuetShiftScore cand = EvaluateJointShift(s);
+                if (IsBetterDuetCandidate(in cand, in best))
+                {
+                    best = cand;
+                }
+            }
+
+            List<DuetSingerEvaluation> BuildEvaluations(in DuetShiftScore joint)
+            {
+                var list = new List<DuetSingerEvaluation>(n);
+                for (int i = 0; i < n; i++)
+                {
+                    var sc = joint.SingerScores[i];
+                    list.Add(new DuetSingerEvaluation
+                    {
+                        AccountId = singers[i].AccountId,
+                        DisplayName = singers[i].DisplayName,
+                        TargetMinMidi = normMin[i],
+                        TargetMaxMidi = normMax[i],
+                        FitPercent = ToPercent(sc.FitRatio),
+                        OctaveOffset = sc.OctaveOffset,
+                        MaxOvershoot = sc.MaxOvershoot,
+                        AvgOvershoot = sc.AvgOvershoot,
+                    });
+                }
+                return list;
+            }
+
+            var currSingers = BuildEvaluations(in curr);
+            var bestSingers = BuildEvaluations(in best);
+            int currMinPct = ToPercent(curr.MinFitRatio);
+            int currAvgPct = ToPercent(curr.AvgFitRatio);
+            int bestMinPct = ToPercent(best.MinFitRatio);
+            int bestAvgPct = ToPercent(best.AvgFitRatio);
+
+            string shiftLabel = best.Semitones == 0 ? "0 st" : $"{best.Semitones:+#;-#;0} st";
+            var singerParts = new List<string>(n);
+            for (int i = 0; i < bestSingers.Count; i++)
+            {
+                var se = bestSingers[i];
+                string octPart = se.OctaveOffset != 0 ? $" ({se.OctaveOffset:+#;-#;0} oct)" : string.Empty;
+                singerParts.Add($"{se.DisplayName} {se.FitPercent}%{octPart}");
+            }
+
+            return new DuetVocalAutoFitResult
+            {
+                HasPitchedVocals = true,
+                SongMinMidi = songMin == int.MaxValue ? 0 : songMin,
+                SongMaxMidi = songMax == int.MinValue ? 0 : songMax,
+                CurrentSemitones = clampedCurrent,
+                CurrentMinFitPercent = currMinPct,
+                CurrentAvgFitPercent = currAvgPct,
+                CurrentSingers = currSingers,
+                BestSemitones = best.Semitones,
+                BestMinFitPercent = bestMinPct,
+                BestAvgFitPercent = bestAvgPct,
+                BestSingers = bestSingers,
+                Label = $"Duet {bestMinPct}% Min Fit ({shiftLabel}) \u00B7 {string.Join(" \u00B7 ", singerParts)}",
+            };
+        }
+
+        private readonly struct DuetShiftScore
+        {
+            public readonly int Semitones;
+            public readonly double MinFitRatio;
+            public readonly double AvgFitRatio;
+            public readonly int WorstMaxOvershoot;
+            public readonly double AvgOvershoot;
+            public readonly double MaxClampedRatio;
+            public readonly int SumAbsOctave;
+            public readonly ShiftScore[] SingerScores;
+
+            public DuetShiftScore(
+                int semitones,
+                double minFitRatio,
+                double avgFitRatio,
+                int worstMaxOvershoot,
+                double avgOvershoot,
+                double maxClampedRatio,
+                int sumAbsOctave,
+                ShiftScore[] singerScores)
+            {
+                Semitones = semitones;
+                MinFitRatio = minFitRatio;
+                AvgFitRatio = avgFitRatio;
+                WorstMaxOvershoot = worstMaxOvershoot;
+                AvgOvershoot = avgOvershoot;
+                MaxClampedRatio = maxClampedRatio;
+                SumAbsOctave = sumAbsOctave;
+                SingerScores = singerScores;
+            }
+        }
+
+        private static bool IsBetterDuetCandidate(in DuetShiftScore cand, in DuetShiftScore inc)
+        {
+            const double EPS = 1e-6;
+
+            // 1. Maximin fairness: maximize the lowest-fit singer's % of notes in range
+            if (Math.Abs(cand.MinFitRatio - inc.MinFitRatio) > EPS)
+            {
+                return cand.MinFitRatio > inc.MinFitRatio;
+            }
+
+            // 2. Maximize average fit across all active singers
+            if (Math.Abs(cand.AvgFitRatio - inc.AvgFitRatio) > EPS)
+            {
+                return cand.AvgFitRatio > inc.AvgFitRatio;
+            }
+
+            // 3. Minimize worst single-note overshoot across all singers
+            if (cand.WorstMaxOvershoot != inc.WorstMaxOvershoot)
+            {
+                return cand.WorstMaxOvershoot < inc.WorstMaxOvershoot;
+            }
+
+            // 4. Minimize average duration-weighted overshoot across all singers
+            if (Math.Abs(cand.AvgOvershoot - inc.AvgOvershoot) > EPS)
+            {
+                return cand.AvgOvershoot < inc.AvgOvershoot;
+            }
+
+            // 5. Avoid slamming notes into the MIDI [36, 84] chart highway clamp wall
+            if (Math.Abs(cand.MaxClampedRatio - inc.MaxClampedRatio) > EPS)
+            {
+                return cand.MaxClampedRatio < inc.MaxClampedRatio;
+            }
+
+            // 6. Prefer native written octave where possible
+            if (cand.SumAbsOctave != inc.SumAbsOctave)
+            {
+                return cand.SumAbsOctave < inc.SumAbsOctave;
+            }
+
+            // 7. Smallest absolute semitone key shift (|s|)
+            int candAbs = Math.Abs(cand.Semitones);
+            int incAbs = Math.Abs(inc.Semitones);
+            if (candAbs != incAbs)
+            {
+                return candAbs < incAbs;
+            }
+
+            // 8. Symmetric tie-breaker: prefer lowering pitch
+            return cand.Semitones < inc.Semitones;
+        }
+    }
+
+    public readonly struct DuetSingerTarget
+    {
+        public Guid AccountId { get; }
+        public string DisplayName { get; }
+        public int MinMidi { get; }
+        public int MaxMidi { get; }
+        public SongVocalPitchProfile? PartProfileOverride { get; }
+
+        public DuetSingerTarget(
+            Guid accountId,
+            string displayName,
+            int minMidi,
+            int maxMidi,
+            SongVocalPitchProfile? partProfileOverride = null)
+        {
+            AccountId = accountId;
+            DisplayName = string.IsNullOrWhiteSpace(displayName) ? "Singer" : displayName.Trim();
+            MinMidi = minMidi;
+            MaxMidi = maxMidi;
+            PartProfileOverride = partProfileOverride;
+        }
+    }
+
+    public sealed class DuetSingerEvaluation
+    {
+        public Guid AccountId { get; set; }
+        public string DisplayName { get; set; } = string.Empty;
+        public int TargetMinMidi { get; set; }
+        public int TargetMaxMidi { get; set; }
+        public int FitPercent { get; set; }
+        public int OctaveOffset { get; set; }
+        public int MaxOvershoot { get; set; }
+        public double AvgOvershoot { get; set; }
+    }
+
+    public sealed class DuetVocalAutoFitResult
+    {
+        public bool HasPitchedVocals { get; set; }
+        public int SongMinMidi { get; set; }
+        public int SongMaxMidi { get; set; }
+        public int CurrentSemitones { get; set; }
+        public int CurrentMinFitPercent { get; set; }
+        public int CurrentAvgFitPercent { get; set; }
+        public IReadOnlyList<DuetSingerEvaluation> CurrentSingers { get; set; } = Array.Empty<DuetSingerEvaluation>();
+        public int BestSemitones { get; set; }
+        public int BestMinFitPercent { get; set; }
+        public int BestAvgFitPercent { get; set; }
+        public IReadOnlyList<DuetSingerEvaluation> BestSingers { get; set; } = Array.Empty<DuetSingerEvaluation>();
+        public string Label { get; set; } = string.Empty;
     }
 }

@@ -18,6 +18,15 @@ namespace YARG.Gameplay.HUD
                 .Where(player => !player.SittingOut)
                 .Any(player => player.Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals);
 
+            if (!usePadding &&
+                YARG.Online.OnlineSessionManager.IsOnline &&
+                !GameManager.IsReplay &&
+                YARG.Settings.SettingsManager.Settings.ShowRemoteHighways.Value)
+            {
+                usePadding = YARG.Online.OnlineSessionManager.GetRemoteSeats()
+                    .Any(YARG.Core.Networking.Session.OnlineHostController.IsVocalSeat);
+            }
+
             if (usePadding)
             {
                 var rt = GetComponent<RectTransform>();

@@ -77,6 +77,26 @@ namespace YARG.UI.Material10Ft
         public static readonly Color TertiaryContainer = Hex("#7FD6A0", 0.16f);
         public static readonly Color ErrorWarmCrimson = Hex("#F26D63");
 
+        // Dual Vocals Singer Identity Tokens (Stitch Row 11: V3-DV-01..03)
+        public static readonly Color Singer1Gold = Primary; // #F5BC4E
+        public static readonly Color Singer1GoldContainer = PrimaryContainer; // #3F2E0D
+        public static readonly Color OnSinger1GoldContainer = OnPrimaryContainer; // #FFE2A8
+        public static readonly Color Singer2Teal = Hex("#5CE1E6");
+        public static readonly Color Singer2TealContainer = Hex("#103538");
+        public static readonly Color OnSinger2TealContainer = Hex("#B8F6F8");
+
+        public static Color GetVocalistAccent(int vocalOrdinal) =>
+            vocalOrdinal <= 0 ? Singer1Gold : Singer2Teal;
+
+        public static Color GetVocalistContainer(int vocalOrdinal) =>
+            vocalOrdinal <= 0 ? Singer1GoldContainer : Singer2TealContainer;
+
+        public static Color GetOnVocalistContainer(int vocalOrdinal) =>
+            vocalOrdinal <= 0 ? OnSinger1GoldContainer : OnSinger2TealContainer;
+
+        public static string GetVocalistNeedleBadge(int vocalOrdinal) =>
+            vocalOrdinal <= 0 ? "Gold Needle" : "Teal Needle";
+
         // =========================================================================
         // C. Canonical 5-Fret Guitar Prompt Glyph Palette
         // =========================================================================

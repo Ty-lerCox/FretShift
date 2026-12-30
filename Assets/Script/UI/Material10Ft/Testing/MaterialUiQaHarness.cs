@@ -48,6 +48,11 @@ namespace YARG.UI.Material10Ft.Testing
 
         public static void TryStartFromCommandLine()
         {
+            if (DualVocalsE2ERunner.TryStartFromCommandLine())
+            {
+                return;
+            }
+
             if (Wave3FunctionalQaRunner.TryStartFromCommandLine())
             {
                 return;

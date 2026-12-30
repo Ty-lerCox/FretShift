@@ -639,6 +639,8 @@ namespace YARG.Accounts
                 EnsureAdditiveIntColumn("InstrumentRigs", rigColumns, "RealGuitarWasapiChannel", 0);
                 EnsureAdditiveIntColumn("InstrumentRigs", rigColumns, "RealGuitarMonitorEnabled", 0);
                 EnsureAdditiveIntColumn("InstrumentRigs", rigColumns, "RealGuitarMonitorTone", 1);
+                EnsureAdditiveIntColumn("InstrumentRigs", rigColumns, "HasCustomMicGate", 0);
+                EnsureAdditiveRealColumn("InstrumentRigs", rigColumns, "MicGateDbfs", DualVocalsRules.DEFAULT_BLEED_GUARD_DBFS);
                 EnsureAdditiveIntColumn("InstrumentRigs", rigColumns, "IsPinned", 1);
                 EnsureAdditiveIntColumn("InstrumentRigs", rigColumns, "SortOrder", 0);
             }
@@ -884,6 +886,30 @@ namespace YARG.Accounts
                 }
 
                 rig.LastKnownDeviceName = clean;
+                rig.UpdatedAt = DateTime.UtcNow;
+                _db.Update(rig);
+                return true;
+            }
+        }
+
+        public bool SetRigMicGate(Guid profileId, bool hasCustomGate, float gateDbfs)
+        {
+            if (profileId == Guid.Empty)
+            {
+                return false;
+            }
+
+            float clamped = DualVocalsRules.ClampBleedGuardDbfs(gateDbfs);
+            lock (_lock)
+            {
+                var rig = _db.Find<InstrumentRigRecord>(profileId);
+                if (rig == null)
+                {
+                    return false;
+                }
+
+                rig.HasCustomMicGate = hasCustomGate;
+                rig.MicGateDbfs = clamped;
                 rig.UpdatedAt = DateTime.UtcNow;
                 _db.Update(rig);
                 return true;

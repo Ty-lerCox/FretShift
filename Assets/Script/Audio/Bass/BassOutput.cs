@@ -67,6 +67,7 @@ namespace YARG.Audio.BASS
         public abstract bool Start();
         public abstract IReadOnlyList<InputDeviceInfo> GetInputs();
         public abstract MicDevice? CreateInput(InputDeviceInfo input);
+        public virtual void RefreshInputChannelCache() { }
         public virtual OutputBufferInfo? GetBufferInfo() => null;
         public virtual bool OpenControlPanel() => false;
         public event Action? RestartRequested;

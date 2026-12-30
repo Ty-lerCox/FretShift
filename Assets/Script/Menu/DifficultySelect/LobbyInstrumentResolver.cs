@@ -431,8 +431,16 @@ namespace YARG.Menu.DifficultySelect
             {
                 bool hasSolo = song.HasInstrument(Instrument.Vocals);
                 bool hasHarmony = song.HasInstrument(Instrument.Harmony);
-                if (!hasSolo || !hasHarmony)
+                if (!hasSolo && !hasHarmony)
                 {
+                    newPartLabel = FormatSeatPartLabel(song, profile);
+                    return false;
+                }
+
+                // Only Solo charted: cannot switch to multi-part Harmonies
+                if (hasSolo && !hasHarmony)
+                {
+                    profile.PartyVocalsChartPreference = PartyVocalsChartPreference.Solo;
                     newPartLabel = FormatSeatPartLabel(song, profile);
                     return false;
                 }
@@ -445,7 +453,9 @@ namespace YARG.Menu.DifficultySelect
 
                 if (profile.CurrentInstrument != Instrument.PartyVocals)
                 {
-                    Instrument nextVocalInst = currentlySolo ? Instrument.Harmony : Instrument.Vocals;
+                    Instrument nextVocalInst = currentlySolo
+                        ? Instrument.Harmony
+                        : (hasSolo ? Instrument.Vocals : Instrument.Harmony);
                     profile.CurrentInstrument = nextVocalInst;
                     profile.PreferredInstrument = nextVocalInst;
                 }
@@ -489,7 +499,12 @@ namespace YARG.Menu.DifficultySelect
             if (mode is GameMode.Vocals or GameMode.PartyVocals)
             {
                 if (song.HasInstrument(Instrument.Vocals)) list.Add(Instrument.Vocals);
-                if (song.HasInstrument(Instrument.Harmony)) list.Add(Instrument.Harmony);
+                if (song.HasInstrument(Instrument.Harmony))
+                {
+                    // Even on Harmony-only songs, Unison (HARM1) and Harmony Vocals are both selectable
+                    if (!list.Contains(Instrument.Vocals)) list.Add(Instrument.Vocals);
+                    list.Add(Instrument.Harmony);
+                }
                 return list;
             }
 
@@ -564,16 +579,18 @@ namespace YARG.Menu.DifficultySelect
                     }
                     if (hasSolo && !hasHarm)
                     {
-                        return "SOLO VOCALS";
+                        return "SAME TRACK (UNISON)";
                     }
                     if (!hasSolo && hasHarm)
                     {
-                        return "HARMONY VOCALS";
+                        return profile.PartyVocalsChartPreference == PartyVocalsChartPreference.Solo
+                            ? "SAME TRACK (UNISON)"
+                            : "HARMONY VOCALS";
                     }
                 }
 
                 return profile.PartyVocalsChartPreference == PartyVocalsChartPreference.Solo
-                    ? "SOLO VOCALS"
+                    ? "SAME TRACK (UNISON)"
                     : "HARMONY VOCALS";
             }
 

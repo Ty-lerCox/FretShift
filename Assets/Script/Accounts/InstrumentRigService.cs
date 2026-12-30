@@ -49,6 +49,7 @@ namespace YARG.Accounts
         private static readonly HashSet<int> _menuOnlySessionDeviceIds = new();
         private static readonly HashSet<string> _dismissedControllerKeys = new(StringComparer.OrdinalIgnoreCase);
         private static readonly HashSet<string> _dismissedMicNames = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<MicId> _dismissedMicIds = new();
         private static bool _dismissedRealGuitarAuto;
         private static readonly HashSet<string> _dismissedRealGuitarInputs = new(StringComparer.OrdinalIgnoreCase);
 
@@ -98,16 +99,21 @@ namespace YARG.Accounts
                 }
                 foreach (var mic in devInfo.Microphones)
                 {
-                    if (mic != null && !string.IsNullOrWhiteSpace(mic.DisplayName))
+                    if (mic != null)
                     {
-                        _dismissedMicNames.Add(mic.DisplayName);
+                        _dismissedMicIds.Add(mic.Id);
+                        if (!string.IsNullOrWhiteSpace(mic.DisplayName))
+                        {
+                            _dismissedMicNames.Add(MicrophoneWatcher.GetDisambiguatedDisplayName(mic));
+                        }
                     }
                 }
                 foreach (var um in devInfo.UnresolvedMicrophones)
                 {
+                    _dismissedMicIds.Add(um.Id);
                     if (!string.IsNullOrWhiteSpace(um.Id.BaseName))
                     {
-                        _dismissedMicNames.Add(um.Id.BaseName);
+                        _dismissedMicNames.Add(MicrophoneWatcher.GetDisplayName(um.Id.BaseName, um.Id));
                     }
                 }
             }
@@ -125,11 +131,15 @@ namespace YARG.Accounts
             }
         }
 
-        public static void ClearSuppressionForDevice(InputDevice? device, string? micDisplayName = null, string? realGuitarInput = null, GameMode? mode = null)
+        public static void ClearSuppressionForDevice(InputDevice? device, string? micDisplayName = null, string? realGuitarInput = null, GameMode? mode = null, MicId? micId = null)
         {
             if (device != null)
             {
                 _dismissedControllerKeys.Remove(BuildControllerSuppressionKey(device));
+            }
+            if (micId.HasValue)
+            {
+                _dismissedMicIds.Remove(micId.Value);
             }
             if (!string.IsNullOrWhiteSpace(micDisplayName))
             {
@@ -194,6 +204,7 @@ namespace YARG.Accounts
             _menuOnlySessionDeviceIds.Clear();
             _dismissedControllerKeys.Clear();
             _dismissedMicNames.Clear();
+            _dismissedMicIds.Clear();
             _dismissedRealGuitarAuto = false;
             _dismissedRealGuitarInputs.Clear();
             _gamepadDialogShowing = false;
@@ -373,7 +384,7 @@ namespace YARG.Accounts
                 var liveMic = devInfo?.Microphones.FirstOrDefault();
                 if (liveMic != null)
                 {
-                    deviceDisplay = liveMic.DisplayName;
+                    deviceDisplay = MicrophoneWatcher.GetDisambiguatedDisplayName(liveMic);
                     connState = seated ? RigConnectionState.SeatedConnected : RigConnectionState.StandbyConnected;
                 }
                 else
@@ -395,12 +406,13 @@ namespace YARG.Accounts
 
                     if (foundConnectedMic)
                     {
-                        deviceDisplay = matchingConnected.DisplayName;
+                        deviceDisplay = MicrophoneWatcher.GetDisambiguatedDisplayName(matchingConnected);
                         connState = seated ? RigConnectionState.SeatedConnected : RigConnectionState.StandbyConnected;
                     }
                     else if (devInfo != null && devInfo.UnresolvedMicrophones.Count > 0)
                     {
-                        deviceDisplay = devInfo.UnresolvedMicrophones[0].Id.BaseName;
+                        var um = devInfo.UnresolvedMicrophones[0];
+                        deviceDisplay = MicrophoneWatcher.GetDisplayName(um.Id.BaseName, um.Id);
                         connState = seated ? RigConnectionState.SeatedDisconnected : RigConnectionState.Unplugged;
                     }
                     else
@@ -601,26 +613,54 @@ namespace YARG.Accounts
                 YargLogger.LogInfo($"[RigService] Auto-provisioned Real Guitar Rig '{rigName}'.");
             }
 
-            // 2. Non-Bluetooth USB Microphone auto-provisioning if no Vocals rig claims it yet
-            bool hasAnyVocalsRig = PlayerContainer.Profiles.Any(p => p != null && !p.IsBot && p.GameMode is GameMode.Vocals or GameMode.PartyVocals);
-            if (!hasAnyVocalsRig)
+            // 2. Non-Bluetooth USB Microphone auto-provisioning (up to MAX_SIMULTANEOUS_VOCALISTS = 2 physical Channel 0 mics)
+            int existingVocalsRigCount = PlayerContainer.Profiles.Count(p =>
+                p != null && !p.IsBot && DualVocalsRules.IsVocalMode(p.GameMode));
+
+            if (existingVocalsRigCount < DualVocalsRules.MAX_SIMULTANEOUS_VOCALISTS)
             {
                 foreach (var m in MicrophoneWatcher.Connected)
                 {
-                    if (string.IsNullOrWhiteSpace(m.DisplayName) ||
-                        _dismissedMicNames.Contains(m.DisplayName) ||
+                    if (existingVocalsRigCount >= DualVocalsRules.MAX_SIMULTANEOUS_VOCALISTS)
+                    {
+                        break;
+                    }
+
+                    // Only auto-provision primary physical endpoints (Channel 0); multi-channel XLR inputs (Channel >= 1)
+                    // remain cleanly available in 1-click "+ Add Instrument" without cluttering single-mic setups.
+                    if (m.Channel != 0 ||
+                        string.IsNullOrWhiteSpace(m.DisplayName) ||
+                        _dismissedMicIds.Contains(m.Id) ||
                         MicrophoneClaim.IsBluetoothHandsFreeDevice(m.DisplayName) ||
                         RealToneCable.IsCable(m.DisplayName))
                     {
                         continue;
                     }
 
-                    var prof = CreateAndLinkRig(m.DisplayName, GameMode.Vocals, primary?.Id, seatImmediately: false);
+                    string disambiguatedName = MicrophoneWatcher.GetDisambiguatedDisplayName(m);
+                    if (_dismissedMicNames.Contains(disambiguatedName))
+                    {
+                        continue;
+                    }
+
+                    bool alreadyClaimed = PlayerContainer.Profiles.Any(p =>
+                    {
+                        if (p == null || p.IsBot) return false;
+                        var di = BindingsContainer.GetDeviceInfoForProfile(p);
+                        return di != null && (di.Microphones.Any(live => live.Id == m.Id) || di.HasSavedMicrophone(m.Id));
+                    });
+                    if (alreadyClaimed)
+                    {
+                        continue;
+                    }
+
+                    var prof = CreateAndLinkRig(disambiguatedName, GameMode.Vocals, primary?.Id, seatImmediately: false);
+                    AccountContainer.UpdateRigDeviceName(prof.Id, disambiguatedName);
                     var devInfo = BindingsContainer.GetDeviceInfoForProfile(prof);
                     devInfo?.RememberMicrophone(m);
                     BindingsContainer.SaveBindings();
-                    YargLogger.LogInfo($"[RigService] Auto-provisioned Vocal Mic Rig '{m.DisplayName}'.");
-                    break;
+                    existingVocalsRigCount++;
+                    YargLogger.LogInfo($"[RigService] Auto-provisioned Vocal Mic Rig '{disambiguatedName}'.");
                 }
             }
         }
@@ -675,8 +715,10 @@ namespace YARG.Accounts
 
                 results.Add(new DetectedUnconfiguredDevice
                 {
-                    DisplayName = mic.DisplayName,
-                    Detail = "USB / Interface Mic",
+                    DisplayName = MicrophoneWatcher.GetDisambiguatedDisplayName(mic),
+                    Detail = mic.ChannelCount > 1
+                        ? $"Audio Interface Channel {mic.Channel + 1} of {mic.ChannelCount}"
+                        : "USB / Interface Mic",
                     Kind = InstrumentHardwareKind.Microphone,
                     SuggestedGameMode = GameMode.Vocals,
                     Microphone = mic,
@@ -793,6 +835,101 @@ namespace YARG.Accounts
         // 1-CLICK SEAT, CREATE & PASS-THE-INSTRUMENT PLAYER SWAP
         // =========================================================================
 
+        public static int CountSeatedLocalVocalists()
+        {
+            int count = 0;
+            foreach (var p in PlayerContainer.Players)
+            {
+                if (p != null && !p.Profile.IsBot && DualVocalsRules.IsVocalMode(p.Profile.GameMode))
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        public static int CountActiveRemoteVocalists()
+        {
+            if (!YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                return 0;
+            }
+
+            int count = 0;
+            var remote = YARG.Online.OnlineSessionManager.GetRemoteSeats();
+            for (int i = 0; i < remote.Count; i++)
+            {
+                if (YARG.Core.Networking.Session.OnlineHostController.IsVocalSeat(remote[i]))
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        public static bool CanSeatAnotherVocalist(YargProfile? candidateProfile = null)
+        {
+            bool alreadySeatedVocal = candidateProfile != null &&
+                PlayerContainer.GetPlayerFromProfile(candidateProfile) != null &&
+                DualVocalsRules.IsVocalMode(candidateProfile.GameMode);
+
+            return DualVocalsRules.CanSeatVocalist(
+                CountSeatedLocalVocalists(),
+                CountActiveRemoteVocalists(),
+                alreadySeatedVocal);
+        }
+
+        public static int GetSeatedVocalistOrdinal(YargProfile? profile)
+        {
+            if (profile == null || !DualVocalsRules.IsVocalMode(profile.GameMode))
+            {
+                return -1;
+            }
+
+            int ordinal = 0;
+            foreach (var p in PlayerContainer.Players)
+            {
+                if (p == null || p.Profile.IsBot || !DualVocalsRules.IsVocalMode(p.Profile.GameMode))
+                {
+                    continue;
+                }
+
+                if (p.Profile.Id == profile.Id)
+                {
+                    return ordinal;
+                }
+                ordinal++;
+            }
+
+            return -1;
+        }
+
+        public static void SyncVocalMicGateIfNeeded(YargProfile? profile)
+        {
+            if (profile == null || !DualVocalsRules.IsVocalMode(profile.GameMode))
+            {
+                return;
+            }
+
+            var (hasCustom, gateDbfs) = AccountContainer.GetRigMicGate(profile.Id);
+            float? customCalDb = DualVocalsRules.ResolveCustomCalibratedThreshold(hasCustom, gateDbfs);
+
+            var devInfo = PlayerContainer.GetPlayerFromProfile(profile)?.DeviceInfo
+                ?? BindingsContainer.GetDeviceInfoForProfile(profile);
+            if (devInfo == null)
+            {
+                return;
+            }
+
+            foreach (var mic in devInfo.Microphones)
+            {
+                if (mic != null)
+                {
+                    mic.CustomSensitivityDb = customCalDb;
+                }
+            }
+        }
+
         public static YargPlayer? SeatRig(YargProfile rigProfile)
         {
             if (rigProfile == null) return null;
@@ -800,7 +937,14 @@ namespace YARG.Accounts
             if (existing != null)
             {
                 SyncRealGuitarSettingIfNeeded(rigProfile);
+                SyncVocalMicGateIfNeeded(rigProfile);
                 return existing;
+            }
+
+            if (DualVocalsRules.IsVocalMode(rigProfile.GameMode) && !CanSeatAnotherVocalist(rigProfile))
+            {
+                ToastManager.ToastWarning(DualVocalsRules.MAX_VOCALISTS_TOAST);
+                return null;
             }
 
             // Ensure rig remembers a player and projects their human feel before seating
@@ -815,6 +959,7 @@ namespace YARG.Accounts
             AccountContainer.ProjectActivePlayerOntoProfile(rigProfile);
             var player = PlayerContainer.CreatePlayerFromProfile(rigProfile, resolveDevices: true);
             SyncRealGuitarSettingIfNeeded(rigProfile);
+            SyncVocalMicGateIfNeeded(rigProfile);
             RigsChanged?.Invoke();
             return player;
         }
@@ -894,6 +1039,12 @@ namespace YARG.Accounts
                 NoteSpeed = 6f,
                 HighwayLength = 1f,
             };
+
+            if (DualVocalsRules.IsVocalMode(mode))
+            {
+                VocalProfileMigration.SelectVocals(prof);
+                prof.PartyVocalsChartPreference = PartyVocalsChartPreference.Solo;
+            }
 
             PlayerContainer.AddProfile(prof);
 

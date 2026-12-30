@@ -83,6 +83,23 @@ namespace YARG.Menu.DifficultySelect
         private TextMeshProUGUI _vocalFitValTxt = null!;
         private TextMeshProUGUI _vocalFitSubTxt = null!;
 
+        // Dual Vocals (V3-DV-02): Duet Key Shift & Range Fit Pitch Ruler Bar (mounted below SongBanner when 2 vocalists active)
+        private RectTransform _duetRangeBar = null!;
+        private TextMeshProUGUI _duetStatusTxt = null!;
+        private RectTransform _duetFitBothBtn = null!;
+        private SdfRoundedImage _duetFitBothImg = null!;
+        private TextMeshProUGUI _duetFitBothTxt = null!;
+        private RectTransform _duetFitS1Btn = null!;
+        private TextMeshProUGUI _duetFitS1Txt = null!;
+        private RectTransform _duetFitS2Btn = null!;
+        private TextMeshProUGUI _duetFitS2Txt = null!;
+        private TextMeshProUGUI _duetS1LegendTxt = null!;
+        private TextMeshProUGUI _duetS2LegendTxt = null!;
+        private TextMeshProUGUI _duetMelodyLblTxt = null!;
+        private RectTransform _duetMelodySpanRt = null!;
+        private RectTransform _duetS1BracketRt = null!;
+        private RectTransform _duetS2BracketRt = null!;
+
         private TextMeshProUGUI _smartCapoSubTxt = null!;
         private RectTransform _smartCapoSwitchHost = null!;
         private RealGuitarCapoStripWidget _capoNeckStrip = null!;
@@ -162,6 +179,11 @@ namespace YARG.Menu.DifficultySelect
             }
 
             bool anyMutated = false;
+            int activeRemoteVocals = YARG.Online.OnlineSessionManager.IsOnline
+                ? YARG.Online.OnlineSessionManager.GetRemoteSeats().Count(YARG.Core.Networking.Session.OnlineHostController.IsVocalSeat)
+                : 0;
+            int activeLocalVocals = 0;
+
             foreach (var p in PlayerContainer.Players)
             {
                 if (p.Profile.IsBot)
@@ -183,6 +205,19 @@ namespace YARG.Menu.DifficultySelect
                 if (!hasChartedPart)
                 {
                     _unchartedProfileIds.Add(p.Profile.Id);
+                    continue;
+                }
+
+                if (DualVocalsRules.IsVocalMode(p.Profile.GameMode) && !_sittingOutProfileIds.Contains(p.Profile.Id))
+                {
+                    if (activeRemoteVocals + activeLocalVocals >= DualVocalsRules.MAX_SIMULTANEOUS_VOCALISTS)
+                    {
+                        _sittingOutProfileIds.Add(p.Profile.Id);
+                    }
+                    else
+                    {
+                        activeLocalVocals++;
+                    }
                 }
             }
 
@@ -244,13 +279,14 @@ namespace YARG.Menu.DifficultySelect
 
             MaterialLayout.AddVLayout(
                 _shell.BodySlot,
-                spacing: 18f,
-                padding: new RectOffset(64, 64, 20, 14),
+                spacing: 14f,
+                padding: new RectOffset(64, 64, 16, 12),
                 align: TextAnchor.UpperLeft,
                 expandWidth: true,
                 expandHeight: false);
 
             BuildSongAndCapoBanner(_shell.BodySlot);
+            BuildDuetVocalRangeBar(_shell.BodySlot);
             BuildFirstTimeCapoLabInvite(_shell.BodySlot);
 
             _capoNeckStrip = new RealGuitarCapoStripWidget(compact: false);
@@ -404,6 +440,162 @@ namespace YARG.Menu.DifficultySelect
             MaterialLayout.SetLayout(_smartCapoSwitchHost, width: 58f, height: 34f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(_smartCapoSwitchHost, align: TextAnchor.MiddleRight);
             MaterialLayout.MakeInteractive(scCard, ToggleLobbySmartCapoMode);
+        }
+
+        private void BuildDuetVocalRangeBar(RectTransform parent)
+        {
+            _duetRangeBar = MaterialLayout.CreateSdfSurface(
+                parent,
+                "DuetVocalRangeBar",
+                MaterialTokens.SurfaceContainerLow,
+                radius: 26f,
+                borderColor: MaterialTokens.OutlineVariant,
+                borderThickness: 1f,
+                shadowSoftness: 18f,
+                shadowOffsetY: -6f,
+                shadowAlpha: 0.30f).rectTransform;
+            MaterialLayout.SetLayout(_duetRangeBar, height: 96f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(_duetRangeBar, spacing: 6f, padding: new RectOffset(20, 20, 9, 9), expandWidth: true, expandHeight: false);
+
+            // Top Row: Title + Live Duet Summary + 1-Click Fit Pills (Fit Both, Fit Singer 1, Fit Singer 2, - / +)
+            var topRow = MaterialLayout.CreateChild(_duetRangeBar, "DuetTopRow");
+            MaterialLayout.SetLayout(topRow, height: 32f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(topRow, spacing: 10f, align: TextAnchor.MiddleLeft);
+
+            MaterialLayout.CreateIcon(topRow, "mic", 18f, MaterialTokens.Singer1Gold);
+            var kicker = MaterialLayout.CreateText(topRow, "DUET RANGE FIT", 12.5f, MaterialTokens.Primary, FontWeight.Heavy, uppercase: true, allowOverflow: true);
+            kicker.characterSpacing = 0.9f;
+            MaterialLayout.SetLayout(kicker, height: 18f, flexW: 0f, flexH: 0f);
+
+            _duetStatusTxt = MaterialLayout.CreateText(topRow, "Analyzing duet pitch brackets...", 13.5f, MaterialTokens.OnSurface, FontWeight.SemiBold);
+            MaterialLayout.SetLayout(_duetStatusTxt, height: 20f, flexW: 1f, flexH: 0f);
+
+            _duetFitBothImg = MaterialLayout.CreateSdfPill(topRow, "FitBothBtn", MaterialTokens.Primary, raycastTarget: true);
+            _duetFitBothBtn = _duetFitBothImg.rectTransform;
+            MaterialLayout.SetLayout(_duetFitBothBtn, height: 34f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_duetFitBothBtn, padding: new RectOffset(16, 16, 0, 0), align: TextAnchor.MiddleCenter);
+            _duetFitBothTxt = MaterialLayout.CreateText(_duetFitBothBtn, "Fit Both", 12.8f, MaterialTokens.OnPrimary, FontWeight.Heavy, allowOverflow: true);
+            MaterialLayout.SetLayout(_duetFitBothTxt, height: 18f);
+            MaterialLayout.MakeInteractive(_duetFitBothBtn, () => ApplyDuetTargetFit(targetSingerOrdinal: -1));
+
+            var s1Pill = MaterialLayout.CreateSdfPill(
+                topRow,
+                "FitSinger1Btn",
+                MaterialTokens.Singer1GoldContainer,
+                borderColor: MaterialTokens.WithAlpha(MaterialTokens.Singer1Gold, 0.65f),
+                borderThickness: 1.2f,
+                raycastTarget: true);
+            _duetFitS1Btn = s1Pill.rectTransform;
+            MaterialLayout.SetLayout(_duetFitS1Btn, height: 34f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_duetFitS1Btn, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+            _duetFitS1Txt = MaterialLayout.CreateText(_duetFitS1Btn, "Fit Singer 1", 12.5f, MaterialTokens.Singer1Gold, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(_duetFitS1Txt, height: 18f);
+            MaterialLayout.MakeInteractive(_duetFitS1Btn, () => ApplyDuetTargetFit(targetSingerOrdinal: 0));
+
+            var s2Pill = MaterialLayout.CreateSdfPill(
+                topRow,
+                "FitSinger2Btn",
+                MaterialTokens.Singer2TealContainer,
+                borderColor: MaterialTokens.WithAlpha(MaterialTokens.Singer2Teal, 0.65f),
+                borderThickness: 1.2f,
+                raycastTarget: true);
+            _duetFitS2Btn = s2Pill.rectTransform;
+            MaterialLayout.SetLayout(_duetFitS2Btn, height: 34f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_duetFitS2Btn, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+            _duetFitS2Txt = MaterialLayout.CreateText(_duetFitS2Btn, "Fit Singer 2", 12.5f, MaterialTokens.Singer2Teal, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(_duetFitS2Txt, height: 18f);
+            MaterialLayout.MakeInteractive(_duetFitS2Btn, () => ApplyDuetTargetFit(targetSingerOrdinal: 1));
+
+            var minusMini = MaterialLayout.CreateSdfPill(topRow, "DuetKeyMinus", MaterialTokens.SurfaceContainerHigh, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(minusMini, width: 32f, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(minusMini, align: TextAnchor.MiddleCenter);
+            MaterialLayout.SetLayout(MaterialLayout.CreateDisplayText(minusMini, "-", 18f, MaterialTokens.OnSurface, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true), flexW: 1f, flexH: 1f);
+            MaterialLayout.MakeInteractive(minusMini, () => StepTranspose(-1));
+
+            var plusMini = MaterialLayout.CreateSdfPill(topRow, "DuetKeyPlus", MaterialTokens.SurfaceContainerHigh, raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(plusMini, width: 32f, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(plusMini, align: TextAnchor.MiddleCenter);
+            MaterialLayout.SetLayout(MaterialLayout.CreateDisplayText(plusMini, "+", 18f, MaterialTokens.OnSurface, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true), flexW: 1f, flexH: 1f);
+            MaterialLayout.MakeInteractive(plusMini, () => StepTranspose(1));
+
+            // Bottom Row: Singer 1 Gold Legend + Visual Pitch Ruler (Melody + Gold Bracket + Teal Bracket) + Singer 2 Teal Legend
+            var rulerRow = MaterialLayout.CreateChild(_duetRangeBar, "DuetRulerRow");
+            MaterialLayout.SetLayout(rulerRow, height: 36f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(rulerRow, spacing: 14f, align: TextAnchor.MiddleLeft);
+
+            var s1Legend = MaterialLayout.CreateSdfPill(rulerRow, "S1Legend", MaterialTokens.Singer1GoldContainer).rectTransform;
+            MaterialLayout.SetLayout(s1Legend, width: 224f, height: 30f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(s1Legend, spacing: 7f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
+            MaterialLayout.CreateStatusDot(s1Legend, MaterialTokens.Singer1Gold, size: 8f);
+            _duetS1LegendTxt = MaterialLayout.CreateText(s1Legend, "Singer 1", 12f, MaterialTokens.Singer1Gold, FontWeight.Bold);
+            MaterialLayout.SetLayout(_duetS1LegendTxt, height: 16f, flexW: 1f, flexH: 0f);
+
+            var rulerTrack = MaterialLayout.CreateSdfSurface(
+                rulerRow,
+                "PitchRulerTrack",
+                MaterialTokens.SurfaceContainer,
+                radius: 14f,
+                borderColor: MaterialTokens.OutlineVariant,
+                borderThickness: 1f).rectTransform;
+            MaterialLayout.SetLayout(rulerTrack, height: 34f, flexW: 1f, flexH: 0f);
+
+            // Octave guide labels along the [C2=36 .. C6=84] pitch ruler
+            (int Midi, string Note)[] ticks =
+            {
+                (36, "C2"),
+                (48, "C3"),
+                (60, "C4"),
+                (72, "C5"),
+                (84, "C6"),
+            };
+            foreach (var (m, lbl) in ticks)
+            {
+                float xNorm = Mathf.InverseLerp(36f, 84f, m);
+                var tickLbl = MaterialLayout.CreateText(rulerTrack, lbl, 10f, MaterialTokens.WithAlpha(MaterialTokens.OnSurfaceMuted, 0.72f), FontWeight.SemiBold, TextAlignmentOptions.Center, allowOverflow: true);
+                var trt = tickLbl.rectTransform;
+                trt.anchorMin = new Vector2(xNorm, 0f);
+                trt.anchorMax = new Vector2(xNorm, 0f);
+                trt.pivot = new Vector2(0.5f, 0f);
+                trt.sizeDelta = new Vector2(26f, 12f);
+                trt.anchoredPosition = new Vector2(Mathf.Approximately(xNorm, 0f) ? 14f : (Mathf.Approximately(xNorm, 1f) ? -14f : 0f), 1f);
+            }
+
+            // Song Melody Span Bar (middle band)
+            _duetMelodySpanRt = MaterialLayout.CreateSdfPill(
+                rulerTrack,
+                "SongMelodySpan",
+                MaterialTokens.WithAlpha(MaterialTokens.FocusSurface, 0.24f),
+                borderColor: MaterialTokens.WithAlpha(MaterialTokens.FocusSurface, 0.55f),
+                borderThickness: 1f).rectTransform;
+            _duetMelodySpanRt.anchorMin = new Vector2(0.25f, 0.24f);
+            _duetMelodySpanRt.anchorMax = new Vector2(0.55f, 0.76f);
+            _duetMelodySpanRt.offsetMin = Vector2.zero;
+            _duetMelodySpanRt.offsetMax = Vector2.zero;
+            _duetMelodyLblTxt = MaterialLayout.CreateText(_duetMelodySpanRt, "Melody", 10.5f, MaterialTokens.OnSurface, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
+            MaterialLayout.Stretch(_duetMelodyLblTxt.rectTransform);
+
+            // Singer 1 Comfort Bracket (top Gold bar)
+            _duetS1BracketRt = MaterialLayout.CreateSdfPill(rulerTrack, "Singer1Bracket", MaterialTokens.WithAlpha(MaterialTokens.Singer1Gold, 0.90f)).rectTransform;
+            _duetS1BracketRt.anchorMin = new Vector2(0.25f, 0.76f);
+            _duetS1BracketRt.anchorMax = new Vector2(0.55f, 0.94f);
+            _duetS1BracketRt.offsetMin = Vector2.zero;
+            _duetS1BracketRt.offsetMax = Vector2.zero;
+
+            // Singer 2 Comfort Bracket (bottom Teal bar)
+            _duetS2BracketRt = MaterialLayout.CreateSdfPill(rulerTrack, "Singer2Bracket", MaterialTokens.WithAlpha(MaterialTokens.Singer2Teal, 0.90f)).rectTransform;
+            _duetS2BracketRt.anchorMin = new Vector2(0.30f, 0.06f);
+            _duetS2BracketRt.anchorMax = new Vector2(0.65f, 0.24f);
+            _duetS2BracketRt.offsetMin = Vector2.zero;
+            _duetS2BracketRt.offsetMax = Vector2.zero;
+
+            var s2Legend = MaterialLayout.CreateSdfPill(rulerRow, "S2Legend", MaterialTokens.Singer2TealContainer).rectTransform;
+            MaterialLayout.SetLayout(s2Legend, width: 224f, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(s2Legend, spacing: 7f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
+            MaterialLayout.CreateStatusDot(s2Legend, MaterialTokens.Singer2Teal, size: 8f);
+            _duetS2LegendTxt = MaterialLayout.CreateText(s2Legend, "Singer 2", 12f, MaterialTokens.Singer2Teal, FontWeight.Bold);
+            MaterialLayout.SetLayout(_duetS2LegendTxt, height: 16f, flexW: 1f, flexH: 0f);
+
+            _duetRangeBar.gameObject.SetActive(false);
         }
 
         private void BuildFirstTimeCapoLabInvite(RectTransform parent)
@@ -731,6 +923,10 @@ namespace YARG.Menu.DifficultySelect
             };
 
             int renderedCols = 0;
+            var activeLobbyVocalists = ResolveActiveLobbyVocalists();
+            bool isDuetLobby = activeLobbyVocalists.Count >= 2;
+            string songKeyForSeats = song != null ? song.Hash.ToString() : string.Empty;
+            _vocalProfileCache.TryGetValue(songKeyForSeats, out var cachedPitchProfForSeats);
 
             for (int i = 0; i < _humanPlayers.Count; i++)
             {
@@ -742,14 +938,23 @@ namespace YARG.Menu.DifficultySelect
                 bool isFocusedCol = i == _focusedSeatIndex;
                 bool isUncharted = _unchartedProfileIds.Contains(profile.Id);
                 bool sittingOut = IsSeatSittingOut(profile.Id);
+                bool isVocalSeat = DualVocalsRules.IsVocalMode(profile.GameMode) || DualVocalsRules.IsVocalInstrument(profile.CurrentInstrument);
+                int duetVocalOrdinal = -1;
+                if (isDuetLobby && isVocalSeat && !sittingOut)
+                {
+                    duetVocalOrdinal = activeLobbyVocalists.FindIndex(v => v.LocalProfileId == profile.Id);
+                }
+
                 var canonicalParts = LobbyInstrumentResolver.GetCanonicalChartedParts(song, profile.GameMode);
                 bool canSwitchParts = !isUncharted && canonicalParts.Count > 1;
 
-                Color? ringCol = isFocusedCol
-                    ? MaterialTokens.WithAlpha(MaterialTokens.Primary, 0.50f)
-                    : !sittingOut
-                        ? MaterialTokens.WithAlpha(MaterialTokens.StageSage, 0.34f)
-                        : null;
+                Color? ringCol = duetVocalOrdinal >= 0
+                    ? MaterialTokens.WithAlpha(MaterialTokens.GetVocalistAccent(duetVocalOrdinal), isFocusedCol ? 0.85f : 0.58f)
+                    : isFocusedCol
+                        ? MaterialTokens.WithAlpha(MaterialTokens.Primary, 0.50f)
+                        : !sittingOut
+                            ? MaterialTokens.WithAlpha(MaterialTokens.StageSage, 0.34f)
+                            : null;
 
                 var colCard = MaterialLayout.CreateSdfSurface(
                     _columnsHost,
@@ -766,19 +971,32 @@ namespace YARG.Menu.DifficultySelect
                 var cg = colCard.gameObject.AddComponent<CanvasGroup>();
                 cg.alpha = sittingOut ? 0.58f : 1f;
 
-                MaterialLayout.AddVLayout(colCard, spacing: 10f, padding: new RectOffset(24, 24, 22, 20), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+                bool compactSeat = isDuetLobby;
+                MaterialLayout.AddVLayout(
+                    colCard,
+                    spacing: compactSeat ? 7f : 10f,
+                    padding: compactSeat ? new RectOffset(22, 22, 16, 14) : new RectOffset(24, 24, 22, 20),
+                    align: TextAnchor.UpperLeft,
+                    expandWidth: true,
+                    expandHeight: false);
 
                 // Top Row: Avatar + Ready Pill
                 var topRow = MaterialLayout.CreateChild(colCard, "TopRow");
-                MaterialLayout.SetLayout(topRow, height: 52f, flexW: 1f, flexH: 0f);
+                MaterialLayout.SetLayout(topRow, height: compactSeat ? 46f : 52f, flexW: 1f, flexH: 0f);
                 MaterialLayout.AddHLayout(topRow, spacing: 10f, align: TextAnchor.MiddleLeft);
 
                 string seatDisplayName = account?.DisplayName ?? profile.Name;
                 string init = !string.IsNullOrWhiteSpace(seatDisplayName) ? seatDisplayName.Trim()[..1].ToUpperInvariant() : "P";
+                Color avatarBg = duetVocalOrdinal >= 0
+                    ? MaterialTokens.GetVocalistContainer(duetVocalOrdinal)
+                    : (isFocusedCol ? MaterialTokens.Primary : (!sittingOut ? MaterialTokens.TertiaryContainer : MaterialTokens.SurfaceContainerHigh));
+                Color avatarFg = duetVocalOrdinal >= 0
+                    ? MaterialTokens.GetVocalistAccent(duetVocalOrdinal)
+                    : (isFocusedCol ? MaterialTokens.OnPrimary : (!sittingOut ? MaterialTokens.StageSage : MaterialTokens.OnSurfaceVariant));
                 var av = MaterialLayout.CreateSdfSurface(
                     topRow,
                     "Avatar",
-                    isFocusedCol ? MaterialTokens.Primary : (!sittingOut ? MaterialTokens.TertiaryContainer : MaterialTokens.SurfaceContainerHigh),
+                    avatarBg,
                     radius: 18f).rectTransform;
                 MaterialLayout.SetLayout(av, width: 52f, height: 52f, flexW: 0f, flexH: 0f);
                 MaterialLayout.AddHLayout(av, align: TextAnchor.MiddleCenter);
@@ -786,7 +1004,7 @@ namespace YARG.Menu.DifficultySelect
                     av,
                     init,
                     23f,
-                    isFocusedCol ? MaterialTokens.OnPrimary : (!sittingOut ? MaterialTokens.StageSage : MaterialTokens.OnSurfaceVariant),
+                    avatarFg,
                     FontWeight.Heavy,
                     TextAlignmentOptions.Center,
                     allowOverflow: true);
@@ -895,7 +1113,7 @@ namespace YARG.Menu.DifficultySelect
                 // Vertical 4-Difficulty Pill Stack
                 var diffWrap = MaterialLayout.CreateChild(colCard, "DiffStack");
                 MaterialLayout.SetLayout(diffWrap, flexW: 1f, flexH: 0f);
-                MaterialLayout.AddVLayout(diffWrap, spacing: 9f, padding: new RectOffset(0, 0, 6, 4), expandWidth: true, expandHeight: false);
+                MaterialLayout.AddVLayout(diffWrap, spacing: compactSeat ? 6f : 9f, padding: new RectOffset(0, 0, compactSeat ? 3 : 6, compactSeat ? 2 : 4), expandWidth: true, expandHeight: false);
 
                 var diffs = profile.GameMode == GameMode.ProGuitar ? proGuitarDiffs : standardDiffs;
                 foreach (var (diff, lbl, subHint) in diffs)
@@ -922,7 +1140,7 @@ namespace YARG.Menu.DifficultySelect
                         shadowOffsetY: -6f,
                         shadowAlpha: invertedFocus ? 0.42f : 0f,
                         raycastTarget: diffCharted).rectTransform;
-                    MaterialLayout.SetLayout(btn, height: 50f, flexW: 1f, flexH: 0f);
+                    MaterialLayout.SetLayout(btn, height: compactSeat ? 43f : 50f, flexW: 1f, flexH: 0f);
                     MaterialLayout.AddHLayout(btn, spacing: 8f, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleLeft);
                     if (!diffCharted)
                     {
@@ -954,6 +1172,13 @@ namespace YARG.Menu.DifficultySelect
                         MaterialLayout.MakeInteractive(btn, () =>
                         {
                             _focusedSeatIndex = capturedColIdx;
+                            if (_sittingOutProfileIds.Contains(capturedProf.Id) &&
+                                DualVocalsRules.IsVocalMode(capturedProf.GameMode) &&
+                                CountActiveLobbyVocalists() >= DualVocalsRules.MAX_SIMULTANEOUS_VOCALISTS)
+                            {
+                                ToastManager.ToastWarning(DualVocalsRules.MAX_VOCALISTS_TOAST);
+                                return;
+                            }
                             _sittingOutProfileIds.Remove(capturedProf.Id);
                             capturedProf.CurrentDifficulty = capturedDiff;
                             capturedProf.DifficultyFallback = capturedDiff;
@@ -976,18 +1201,46 @@ namespace YARG.Menu.DifficultySelect
                 MaterialLayout.SetLayout(seatFoot, height: 24f, flexW: 1f, flexH: 0f);
                 MaterialLayout.AddHLayout(seatFoot, spacing: 8f, align: TextAnchor.MiddleLeft);
 
-                string footLeft = isUncharted
-                    ? "Uncharted on this song"
-                    : profile.GameMode == GameMode.ProGuitar
-                        ? "Live Monitor (0 ms Amp)"
-                        : profile.CurrentInstrument is Instrument.Vocals or Instrument.Harmony
-                            ? "Vocal Range Auto-Fit"
-                            : $"Note Speed {profile.NoteSpeed:0.#}";
-                string footRight = sittingOut ? "Sitting Out" : $"Seat {i + 1}";
+                string footLeft;
+                if (isUncharted)
+                {
+                    footLeft = "Uncharted on this song";
+                }
+                else if (profile.GameMode == GameMode.ProGuitar)
+                {
+                    footLeft = "Live Monitor (0 ms Amp)";
+                }
+                else if (isVocalSeat)
+                {
+                    var (sMin, sMax) = account != null
+                        ? AccountContainer.GetVocalRange(account.Id)
+                        : (VocalAutoFitCalculator.DEFAULT_MIN_MIDI, VocalAutoFitCalculator.DEFAULT_MAX_MIDI);
+                    string rNotes = VocalAutoFitCalculator.FormatRange(sMin, sMax).Replace("–", "-");
+                    if (cachedPitchProfForSeats != null && cachedPitchProfForSeats.HasPitchedVocals)
+                    {
+                        var seatFit = VocalAutoFitCalculator.Evaluate(cachedPitchProfForSeats, sMin, sMax, _currentTranspose);
+                        footLeft = $"Range {rNotes} {dot} {seatFit.CurrentFitPercent}% Fit";
+                    }
+                    else
+                    {
+                        footLeft = $"Vocal Range {rNotes}";
+                    }
+                }
+                else
+                {
+                    footLeft = $"Note Speed {profile.NoteSpeed:0.#}";
+                }
+
+                string footRight = sittingOut
+                    ? "Sitting Out"
+                    : (duetVocalOrdinal >= 0 ? MaterialTokens.GetVocalistNeedleBadge(duetVocalOrdinal) : $"Seat {i + 1}");
+                Color footRightCol = (!sittingOut && duetVocalOrdinal >= 0)
+                    ? MaterialTokens.GetVocalistAccent(duetVocalOrdinal)
+                    : MaterialTokens.Primary;
 
                 var fl = MaterialLayout.CreateText(seatFoot, footLeft, 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
                 MaterialLayout.SetLayout(fl, height: 20f, flexW: 1f, flexH: 0f);
-                var fr = MaterialLayout.CreateText(seatFoot, footRight, 13.5f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+                var fr = MaterialLayout.CreateText(seatFoot, footRight, 13.5f, footRightCol, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
                 MaterialLayout.SetLayout(fr, height: 20f, flexW: 0f, flexH: 0f);
             }
 
@@ -1173,7 +1426,17 @@ namespace YARG.Menu.DifficultySelect
                 return;
             }
 
-            if (!_sittingOutProfileIds.Remove(prof.Id))
+            if (_sittingOutProfileIds.Contains(prof.Id))
+            {
+                if (DualVocalsRules.IsVocalMode(prof.GameMode) &&
+                    CountActiveLobbyVocalists() >= DualVocalsRules.MAX_SIMULTANEOUS_VOCALISTS)
+                {
+                    ToastManager.ToastWarning(DualVocalsRules.MAX_VOCALISTS_TOAST);
+                    return;
+                }
+                _sittingOutProfileIds.Remove(prof.Id);
+            }
+            else
             {
                 int readyCount = _humanPlayers.Count(p => !IsSeatSittingOut(p.Profile.Id));
                 if (readyCount <= 1)
@@ -1293,8 +1556,76 @@ namespace YARG.Menu.DifficultySelect
             }
         }
 
+        private readonly struct LobbyVocalistEntry
+        {
+            public readonly Guid LocalProfileId;
+            public readonly Guid AccountId;
+            public readonly string DisplayName;
+            public readonly int MinMidi;
+            public readonly int MaxMidi;
+
+            public LobbyVocalistEntry(Guid localProfileId, Guid accountId, string displayName, int minMidi, int maxMidi)
+            {
+                LocalProfileId = localProfileId;
+                AccountId = accountId;
+                DisplayName = string.IsNullOrWhiteSpace(displayName) ? "Singer" : displayName.Trim();
+                var (lo, hi) = VocalAutoFitCalculator.NormalizeRange(minMidi, maxMidi);
+                MinMidi = lo;
+                MaxMidi = hi;
+            }
+        }
+
+        private int CountActiveLobbyVocalists() => ResolveActiveLobbyVocalists().Count;
+
+        private List<LobbyVocalistEntry> ResolveActiveLobbyVocalists()
+        {
+            var list = new List<LobbyVocalistEntry>(2);
+
+            foreach (var p in _humanPlayers)
+            {
+                if (IsSeatSittingOut(p.Profile.Id)) continue;
+                if (!DualVocalsRules.IsVocalMode(p.Profile.GameMode) && !DualVocalsRules.IsVocalInstrument(p.Profile.CurrentInstrument))
+                {
+                    continue;
+                }
+
+                var acc = AccountContainer.GetActiveAccount(p.Profile.Id);
+                var (min, max) = acc != null
+                    ? AccountContainer.GetVocalRange(acc.Id)
+                    : (VocalAutoFitCalculator.DEFAULT_MIN_MIDI, VocalAutoFitCalculator.DEFAULT_MAX_MIDI);
+                string name = acc?.DisplayName ?? p.Profile.Name;
+                list.Add(new LobbyVocalistEntry(p.Profile.Id, acc?.Id ?? Guid.Empty, name, min, max));
+                if (list.Count >= DualVocalsRules.MAX_SIMULTANEOUS_VOCALISTS)
+                {
+                    return list;
+                }
+            }
+
+            if (YARG.Online.OnlineSessionManager.IsOnline && list.Count < DualVocalsRules.MAX_SIMULTANEOUS_VOCALISTS)
+            {
+                var remoteSeats = YARG.Online.OnlineSessionManager.GetRemoteSeats();
+                for (int i = 0; i < remoteSeats.Count && list.Count < DualVocalsRules.MAX_SIMULTANEOUS_VOCALISTS; i++)
+                {
+                    var rs = remoteSeats[i];
+                    if (!YARG.Core.Networking.Session.OnlineHostController.IsVocalSeat(rs)) continue;
+                    int rMin = rs.VocalMinMidi > 0 ? rs.VocalMinMidi : VocalAutoFitCalculator.DEFAULT_MIN_MIDI;
+                    int rMax = rs.VocalMaxMidi > 0 ? rs.VocalMaxMidi : VocalAutoFitCalculator.DEFAULT_MAX_MIDI;
+                    list.Add(new LobbyVocalistEntry(Guid.Empty, Guid.Empty, rs.DisplayName, rMin, rMax));
+                }
+            }
+
+            return list;
+        }
+
         private void BindVocalAutoFitTile(SongEntry? song, bool hasVocals, string dot)
         {
+            var activeVocalists = ResolveActiveLobbyVocalists();
+            bool isDuet = activeVocalists.Count >= 2 && hasVocals && song != null;
+            if (_duetRangeBar != null)
+            {
+                _duetRangeBar.gameObject.SetActive(isDuet);
+            }
+
             if (song == null || !hasVocals)
             {
                 _vocalFitValTxt.text = "Instrumental";
@@ -1303,16 +1634,25 @@ namespace YARG.Menu.DifficultySelect
                 return;
             }
 
-            var (_, minMidi, maxMidi) = ResolveLobbyVocalistRange();
-            string rangeStr = VocalAutoFitCalculator.FormatRange(minMidi, maxMidi).Replace("–", " to ");
             string hashKey = song.Hash.ToString();
-
             if (!_vocalProfileCache.TryGetValue(hashKey, out var profile))
             {
                 EnsureVocalProfileLoadedAsync(song).Forget();
-                _vocalFitValTxt.text = $"Scanning ({rangeStr})";
-                _vocalFitValTxt.color = MaterialTokens.OnSurface;
-                _vocalFitSubTxt.text = "Analyzing vocal melody...";
+                if (isDuet)
+                {
+                    _vocalFitValTxt.text = "Scanning Duet...";
+                    _vocalFitValTxt.color = MaterialTokens.OnSurface;
+                    _vocalFitSubTxt.text = $"{activeVocalists[0].DisplayName} + {activeVocalists[1].DisplayName}";
+                    _duetStatusTxt.text = "Analyzing vocal melody against both singers...";
+                }
+                else
+                {
+                    var (_, minMidi, maxMidi) = ResolveLobbyVocalistRange();
+                    string rangeStr = VocalAutoFitCalculator.FormatRange(minMidi, maxMidi).Replace("–", " to ");
+                    _vocalFitValTxt.text = $"Scanning ({rangeStr})";
+                    _vocalFitValTxt.color = MaterialTokens.OnSurface;
+                    _vocalFitSubTxt.text = "Analyzing vocal melody...";
+                }
                 return;
             }
 
@@ -1321,26 +1661,137 @@ namespace YARG.Menu.DifficultySelect
                 _vocalFitValTxt.text = "Talkies Only";
                 _vocalFitValTxt.color = MaterialTokens.StageSage;
                 _vocalFitSubTxt.text = "Any key fits 100%";
+                if (isDuet)
+                {
+                    _duetStatusTxt.text = "Unpitched / Talkie track · Every key fits both singers 100%";
+                }
                 return;
             }
 
-            var fit = VocalAutoFitCalculator.Evaluate(profile, minMidi, maxMidi, _currentTranspose);
+            if (isDuet)
+            {
+                BindDuetVocalRangeBar(song, profile, activeVocalists, dot);
+                return;
+            }
+
+            var (_, soloMin, soloMax) = ResolveLobbyVocalistRange();
+            string soloRangeStr = VocalAutoFitCalculator.FormatRange(soloMin, soloMax).Replace("–", " to ");
+            var fit = VocalAutoFitCalculator.Evaluate(profile, soloMin, soloMax, _currentTranspose);
             if (_currentTranspose == fit.BestSemitones)
             {
                 _vocalFitValTxt.text = $"{fit.CurrentFitPercent}% Optimal Fit";
                 _vocalFitValTxt.color = MaterialTokens.StageSage;
-                _vocalFitSubTxt.text = $"Range {rangeStr} locked";
+                _vocalFitSubTxt.text = $"Range {soloRangeStr} locked";
             }
             else
             {
                 _vocalFitValTxt.text = $"{fit.CurrentFitPercent}% -> {fit.BestFitPercent}% ({fit.BestSemitones:+#;-#;0} st)";
                 _vocalFitValTxt.color = MaterialTokens.Primary;
-                _vocalFitSubTxt.text = $"1-Click fits {rangeStr}";
+                _vocalFitSubTxt.text = $"1-Click fits {soloRangeStr}";
             }
+        }
+
+        private void BindDuetVocalRangeBar(
+            SongEntry song,
+            SongVocalPitchProfile profile,
+            List<LobbyVocalistEntry> vocalists,
+            string dot)
+        {
+            var s1 = vocalists[0];
+            var s2 = vocalists[1];
+            var targets = new[]
+            {
+                new DuetSingerTarget(s1.AccountId, s1.DisplayName, s1.MinMidi, s1.MaxMidi),
+                new DuetSingerTarget(s2.AccountId, s2.DisplayName, s2.MinMidi, s2.MaxMidi),
+            };
+
+            var duetFit = VocalAutoFitCalculator.EvaluateDuet(profile, targets, _currentTranspose);
+            var s1SoloFit = VocalAutoFitCalculator.Evaluate(profile, s1.MinMidi, s1.MaxMidi, _currentTranspose);
+            var s2SoloFit = VocalAutoFitCalculator.Evaluate(profile, s2.MinMidi, s2.MaxMidi, _currentTranspose);
+
+            // Top Banner compact tile mirrors Duet Fit status
+            if (_currentTranspose == duetFit.BestSemitones)
+            {
+                _vocalFitValTxt.text = $"{duetFit.CurrentMinFitPercent}% Duet Fit";
+                _vocalFitValTxt.color = MaterialTokens.StageSage;
+                _vocalFitSubTxt.text = $"{s1.DisplayName} + {s2.DisplayName} locked";
+            }
+            else
+            {
+                _vocalFitValTxt.text = $"{duetFit.CurrentMinFitPercent}% -> {duetFit.BestMinFitPercent}% ({duetFit.BestSemitones:+#;-#;0} st)";
+                _vocalFitValTxt.color = MaterialTokens.Primary;
+                _vocalFitSubTxt.text = $"1-Click Fit Both ({s1.DisplayName} + {s2.DisplayName})";
+            }
+
+            var curS1 = duetFit.CurrentSingers.Count > 0 ? duetFit.CurrentSingers[0] : null;
+            var curS2 = duetFit.CurrentSingers.Count > 1 ? duetFit.CurrentSingers[1] : null;
+            string s1OctTag = curS1 != null && curS1.OctaveOffset != 0 ? $" ({curS1.OctaveOffset:+#;-#;0} oct)" : string.Empty;
+            string s2OctTag = curS2 != null && curS2.OctaveOffset != 0 ? $" ({curS2.OctaveOffset:+#;-#;0} oct)" : string.Empty;
+            string curShiftStr = _currentTranspose == 0 ? "0 st" : $"{_currentTranspose:+#;-#;0} st";
+
+            _duetStatusTxt.text =
+                $"{duetFit.CurrentMinFitPercent}% Min Fit at {curShiftStr} {dot} " +
+                $"{s1.DisplayName} {curS1?.FitPercent ?? 100}%{s1OctTag} {dot} " +
+                $"{s2.DisplayName} {curS2?.FitPercent ?? 100}%{s2OctTag}";
+
+            bool bothLocked = _currentTranspose == duetFit.BestSemitones;
+            _duetFitBothImg.color = bothLocked ? MaterialTokens.TertiaryContainer : MaterialTokens.Primary;
+            _duetFitBothTxt.color = bothLocked ? MaterialTokens.StageSage : MaterialTokens.OnPrimary;
+            string bothShift = duetFit.BestSemitones == 0 ? "0 st" : $"{duetFit.BestSemitones:+#;-#;0} st";
+            _duetFitBothTxt.text = bothLocked
+                ? $"Both Locked ({duetFit.CurrentMinFitPercent}%)"
+                : $"Fit Both ({bothShift})";
+
+            string s1Shift = s1SoloFit.BestSemitones == 0 ? "0 st" : $"{s1SoloFit.BestSemitones:+#;-#;0} st";
+            string s2Shift = s2SoloFit.BestSemitones == 0 ? "0 st" : $"{s2SoloFit.BestSemitones:+#;-#;0} st";
+            _duetFitS1Txt.text = $"Fit {TruncateShortName(s1.DisplayName)} ({s1Shift})";
+            _duetFitS2Txt.text = $"Fit {TruncateShortName(s2.DisplayName)} ({s2Shift})";
+
+            string s1Notes = VocalAutoFitCalculator.FormatRange(s1.MinMidi, s1.MaxMidi).Replace("–", "-");
+            string s2Notes = VocalAutoFitCalculator.FormatRange(s2.MinMidi, s2.MaxMidi).Replace("–", "-");
+            _duetS1LegendTxt.text = $"{TruncateShortName(s1.DisplayName)} {s1Notes}{s1OctTag} {dot} {curS1?.FitPercent ?? 100}%";
+            _duetS2LegendTxt.text = $"{TruncateShortName(s2.DisplayName)} {s2Notes}{s2OctTag} {dot} {curS2?.FitPercent ?? 100}%";
+
+            // Position Pitch Ruler Spans onto [36..84] MIDI Highway Domain
+            const float rulerMinMidi = 36f;
+            const float rulerMaxMidi = 84f;
+
+            int shiftedMin = Mathf.Clamp(profile.SongMinMidi + _currentTranspose, 36, 84);
+            int shiftedMax = Mathf.Clamp(profile.SongMaxMidi + _currentTranspose, 36, 84);
+            float melStart = Mathf.InverseLerp(rulerMinMidi, rulerMaxMidi, shiftedMin);
+            float melEnd = Mathf.Max(melStart + 0.04f, Mathf.InverseLerp(rulerMinMidi, rulerMaxMidi, shiftedMax));
+            _duetMelodySpanRt.anchorMin = new Vector2(Mathf.Clamp01(melStart), 0.24f);
+            _duetMelodySpanRt.anchorMax = new Vector2(Mathf.Clamp01(melEnd), 0.76f);
+            _duetMelodyLblTxt.text = $"Melody {VocalAutoFitCalculator.FormatMidiNote(shiftedMin)}-{VocalAutoFitCalculator.FormatMidiNote(shiftedMax)}";
+
+            // Fold each singer's comfort bracket by (-12 * OctaveOffset) onto the written melody octave so overlap is directly visible
+            int s1Fold = (curS1?.OctaveOffset ?? 0) * 12;
+            float s1Start = Mathf.InverseLerp(rulerMinMidi, rulerMaxMidi, s1.MinMidi - s1Fold);
+            float s1End = Mathf.Max(s1Start + 0.03f, Mathf.InverseLerp(rulerMinMidi, rulerMaxMidi, s1.MaxMidi - s1Fold));
+            _duetS1BracketRt.anchorMin = new Vector2(Mathf.Clamp01(s1Start), 0.77f);
+            _duetS1BracketRt.anchorMax = new Vector2(Mathf.Clamp01(s1End), 0.94f);
+
+            int s2Fold = (curS2?.OctaveOffset ?? 0) * 12;
+            float s2Start = Mathf.InverseLerp(rulerMinMidi, rulerMaxMidi, s2.MinMidi - s2Fold);
+            float s2End = Mathf.Max(s2Start + 0.03f, Mathf.InverseLerp(rulerMinMidi, rulerMaxMidi, s2.MaxMidi - s2Fold));
+            _duetS2BracketRt.anchorMin = new Vector2(Mathf.Clamp01(s2Start), 0.06f);
+            _duetS2BracketRt.anchorMax = new Vector2(Mathf.Clamp01(s2End), 0.23f);
+        }
+
+        private static string TruncateShortName(string? name)
+        {
+            string clean = (name ?? "Singer").Trim();
+            return clean.Length <= 11 ? clean : clean[..10].Trim() + ".";
         }
 
         private void ApplyVocalAutoFit()
         {
+            if (ResolveActiveLobbyVocalists().Count >= 2)
+            {
+                ApplyDuetTargetFit(targetSingerOrdinal: -1);
+                return;
+            }
+
             var song = GlobalVariables.State.CurrentSong;
             if (song == null)
             {
@@ -1385,13 +1836,93 @@ namespace YARG.Menu.DifficultySelect
             }
 
             int beforePct = fit.CurrentFitPercent;
-            _currentTranspose = fit.BestSemitones;
-            SongTransposeContainer.SetTransposeSemitones(hashKey, _currentTranspose, song.RealGuitarDefaultTranspose);
-            RefreshScreen();
+            ApplyLobbyKeyShift(song, fit.BestSemitones);
 
             string keyText = _currentTranspose == 0 ? "Original Key (0 st)" : $"{_currentTranspose:+#;-#;0} st";
             ToastManager.ToastSuccess($"Auto-Fit Voice ({rangeStr}): {keyText} ({beforePct}% -> {fit.BestFitPercent}% fit)!");
         }
+
+        private void ApplyDuetTargetFit(int targetSingerOrdinal)
+        {
+            if (YARG.Online.OnlineSessionManager.IsClient)
+            {
+                ToastManager.ToastInformation("Key Shift is controlled by the Online Host.");
+                return;
+            }
+
+            var song = GlobalVariables.State.CurrentSong;
+            if (song == null) return;
+            bool hasVocals = song.HasInstrument(Instrument.Vocals) || song.HasInstrument(Instrument.Harmony);
+            if (!hasVocals)
+            {
+                ToastManager.ToastInformation("This track has no vocal chart to auto-fit.");
+                return;
+            }
+
+            string hashKey = song.Hash.ToString();
+            if (!_vocalProfileCache.TryGetValue(hashKey, out var profile))
+            {
+                try
+                {
+                    profile = VocalAutoFitCalculator.ExtractPitchProfile(song.LoadChart());
+                    _vocalProfileCache[hashKey] = profile;
+                }
+                catch
+                {
+                    profile = SongVocalPitchProfile.Empty;
+                }
+            }
+
+            if (!profile.HasPitchedVocals)
+            {
+                ToastManager.ToastInformation("Talkie / unpitched vocal track - all keys fit 100%!");
+                return;
+            }
+
+            var vocalists = ResolveActiveLobbyVocalists();
+            if (vocalists.Count == 0) return;
+
+            if (targetSingerOrdinal >= 0 && targetSingerOrdinal < vocalists.Count)
+            {
+                var target = vocalists[targetSingerOrdinal];
+                var soloFit = VocalAutoFitCalculator.Evaluate(profile, target.MinMidi, target.MaxMidi, _currentTranspose);
+                ApplyLobbyKeyShift(song, soloFit.BestSemitones);
+                string shiftTxt = _currentTranspose == 0 ? "Original Key (0 st)" : $"{_currentTranspose:+#;-#;0} st";
+                ToastManager.ToastSuccess($"Fit {target.DisplayName}: {shiftTxt} ({soloFit.BestFitPercent}% fit)");
+                return;
+            }
+
+            var duetTargets = vocalists
+                .Select(v => new DuetSingerTarget(v.AccountId, v.DisplayName, v.MinMidi, v.MaxMidi))
+                .ToArray();
+            var duetFit = VocalAutoFitCalculator.EvaluateDuet(profile, duetTargets, _currentTranspose);
+            ApplyLobbyKeyShift(song, duetFit.BestSemitones);
+            string duetShiftTxt = _currentTranspose == 0 ? "Original Key (0 st)" : $"{_currentTranspose:+#;-#;0} st";
+            ToastManager.ToastSuccess($"Duet Auto-Fit: {duetShiftTxt} ({duetFit.BestMinFitPercent}% min fit across both singers)");
+        }
+
+        private void ApplyLobbyKeyShift(SongEntry song, int newSemitones)
+        {
+            _currentTranspose = Mathf.Clamp(newSemitones, -6, 6);
+            SongTransposeContainer.SetTransposeSemitones(song.Hash.ToString(), _currentTranspose, song.RealGuitarDefaultTranspose);
+            if (YARG.Online.OnlineSessionManager.IsHost)
+            {
+                YARG.Online.OnlineSessionManager.NotifyHostSongSettingsChanged(
+                    _songSpeed,
+                    _currentTranspose,
+                    (byte) YARG.Settings.SettingsManager.Settings.NoFail.Value);
+            }
+            RefreshScreen();
+        }
+
+#if UNITY_EDITOR || YARG_DEV_BUILD
+        public int QaCurrentTranspose => _currentTranspose;
+        public bool QaIsDuetBarVisible => _duetRangeBar != null && _duetRangeBar.gameObject.activeSelf;
+        public string QaDuetStatusText => _duetStatusTxt != null ? _duetStatusTxt.text : string.Empty;
+        public void QaTriggerDuetFit(int targetSingerOrdinal = -1) => ApplyDuetTargetFit(targetSingerOrdinal);
+        public void QaStepTranspose(int delta) => StepTranspose(delta);
+        public void QaLaunchGameplay() => LoadGameplay();
+#endif
 
         private void CycleSongSpeed()
         {

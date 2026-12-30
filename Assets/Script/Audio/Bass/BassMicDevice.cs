@@ -120,7 +120,11 @@ namespace YARG.Audio.BASS
         public bool ResetRawToLive() => _source.ResetToLive();
 
         private BassMicAnalyzer CreateAnalyzer() =>
-            new(_source, () => IsRecordingOutput, () => InputManager.CurrentInputTime)
+            new(
+                _source,
+                () => IsRecordingOutput,
+                () => InputManager.CurrentInputTime,
+                () => CustomSensitivityDb ?? (YARG.Settings.SettingsManager.Settings?.MicrophoneSensitivity?.Value ?? 2f))
             {
                 RawSamplesTap = _rawAudioTap,
             };
@@ -176,6 +180,9 @@ namespace YARG.Audio.BASS
         }
 
         public float TakePeakDecibels() => _analyzer.TakePeakDecibels();
+
+        public float TakePeakDisplayDbfs() =>
+            YARG.Accounts.DualVocalsRules.CalibratedDbToDisplayDbfs(_analyzer.TakePeakDecibels());
 
         public override void SetMonitoringLevel(float volume) => _source.SetMonitoringLevel(volume);
 

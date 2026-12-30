@@ -47,6 +47,21 @@ namespace YARG.Input
             return count > 1 ? $"{name} ({number})" : name;
         }
 
+        public static string GetDisambiguatedDisplayName(InputDeviceInfo device) =>
+            GetDisplayName(device.DisplayName, device.Id);
+
+        public static string GetDisambiguatedDisplayName(MicDevice mic) =>
+            mic == null ? "No Microphone" : GetDisplayName(mic.DisplayName, mic.Id);
+
+        public static async UniTask RefreshNowAsync()
+        {
+            var current = await UniTask.RunOnThreadPool(GetConnectedMicrophones);
+            if (current is not null)
+            {
+                ApplyChanges(current);
+            }
+        }
+
         public static void Start()
         {
             if (_running)

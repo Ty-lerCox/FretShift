@@ -138,6 +138,8 @@ namespace YARG.Audio.BASS
             return output == null ? new List<InputDeviceInfo>() : new List<InputDeviceInfo>(output.GetInputs());
         }
 
+        public void RefreshInputDeviceChannels() => _output?.RefreshInputChannelCache();
+
         protected override MicDevice? CreateInputDevice(InputDeviceInfo device) => _output?.CreateInput(device);
 
         protected override bool CanCreateInputDeviceOffThread => _output is BassSharedOutput;

@@ -492,10 +492,22 @@ namespace YARG.Gameplay
                 int instrumentHighwaysUsed = 0;
 
                 // Build combined player spawn list: local players first, then Phase B live remote players
-                // (capped cleanly at 4 instrument highways + shared VocalTrack when ShowRemoteHighways is ON).
+                // (capped cleanly at 4 instrument highways + MAX_SIMULTANEOUS_VOCALISTS = 2 on shared VocalTrack).
                 var playersToSpawn = new List<YargPlayer>(YargPlayers.Count + 4);
+                int plannedActiveVocalists = 0;
                 foreach (var p in YargPlayers)
                 {
+                    if (!IsReplay && !p.SittingOut && (p.Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals))
+                    {
+                        if (plannedActiveVocalists >= YARG.Accounts.DualVocalsRules.MAX_SIMULTANEOUS_VOCALISTS)
+                        {
+                            p.SittingOut = true;
+                        }
+                        else
+                        {
+                            plannedActiveVocalists++;
+                        }
+                    }
                     playersToSpawn.Add(p);
                 }
 
@@ -519,7 +531,8 @@ namespace YARG.Gameplay
                     for (int i = 0; i < remoteSeats.Count; i++)
                     {
                         var seat = remoteSeats[i];
-                        bool remoteIsVocals = seat.GameMode is GameMode.Vocals or GameMode.PartyVocals;
+                        bool remoteIsVocals = seat.GameMode is GameMode.Vocals or GameMode.PartyVocals ||
+                            seat.Instrument is Instrument.Vocals or Instrument.Harmony or Instrument.PartyVocals;
                         if (!remoteIsVocals)
                         {
                             if (plannedInstrumentHighways >= MAX_LIVE_INSTRUMENT_HIGHWAYS)
@@ -538,10 +551,22 @@ namespace YARG.Gameplay
 
                             plannedInstrumentHighways++;
                         }
-                        else if (!Song.HasInstrument(Instrument.Vocals) && !Song.HasInstrument(Instrument.Harmony))
+                        else
                         {
-                            YargLogger.LogFormatWarning("[Online/PhaseB] Skipping live vocal track for {0}: song lacks vocal parts.", seat.DisplayName);
-                            continue;
+                            if (plannedActiveVocalists >= YARG.Accounts.DualVocalsRules.MAX_SIMULTANEOUS_VOCALISTS)
+                            {
+                                YargLogger.LogFormatInfo("[Online/PhaseB] Skipping excess live vocal seat for {0}: reached {1}-vocalist cap.",
+                                    seat.DisplayName, YARG.Accounts.DualVocalsRules.MAX_SIMULTANEOUS_VOCALISTS);
+                                continue;
+                            }
+
+                            if (!Song.HasInstrument(Instrument.Vocals) && !Song.HasInstrument(Instrument.Harmony))
+                            {
+                                YargLogger.LogFormatWarning("[Online/PhaseB] Skipping live vocal track for {0}: song lacks vocal parts.", seat.DisplayName);
+                                continue;
+                            }
+
+                            plannedActiveVocalists++;
                         }
 
                         var remoteProfile = new YARG.Core.Game.YargProfile
@@ -549,14 +574,29 @@ namespace YARG.Gameplay
                             Name = string.IsNullOrEmpty(seat.EquippedBadgeId)
                                 ? seat.DisplayName
                                 : $"{seat.DisplayName} [{seat.EquippedBadgeId}]",
-                            GameMode = seat.GameMode,
+                            GameMode = remoteIsVocals ? GameMode.Vocals : seat.GameMode,
                             CurrentInstrument = seat.Instrument,
                             CurrentDifficulty = seat.Difficulty,
                             HarmonyIndex = seat.HarmonyIndex,
                             IsBot = false,
                         };
+                        if (remoteIsVocals)
+                        {
+                            YARG.Core.Game.VocalProfileMigration.SelectVocals(remoteProfile);
+                            remoteProfile.PartyVocalsChartPreference = (PartyVocalsChartPreference) seat.VocalChartPreference;
+                        }
                         var remotePlayer = YargPlayer.CreateLiveRemotePlayer(remoteProfile, seat.SeatId, seat.CapoDrop);
                         playersToSpawn.Add(remotePlayer);
+                    }
+                }
+
+                int totalActiveVocalists = 0;
+                for (int i = 0; i < playersToSpawn.Count; i++)
+                {
+                    var cand = playersToSpawn[i];
+                    if (!cand.SittingOut && (cand.Profile.GameMode is GameMode.Vocals or GameMode.PartyVocals))
+                    {
+                        totalActiveVocalists++;
                     }
                 }
 
@@ -599,22 +639,29 @@ namespace YARG.Gameplay
                         }
                         else
                         {
+                            if (!player.IsRemote && !player.Profile.IsBot)
+                            {
+                                YARG.Core.Game.VocalProfileMigration.SelectVocals(player.Profile);
+                                YARG.Accounts.InstrumentRigService.SyncVocalMicGateIfNeeded(player.Profile);
+                            }
+
                             if (!liveVocalRequest.HasValue)
                             {
                                 var onlineVocalRun = YARG.Online.OnlineSessionManager.ActiveRunCommand;
                                 var effectivePref = onlineVocalRun != null
                                     ? (PartyVocalsChartPreference) onlineVocalRun.VocalChartSelection
                                     : player.Profile.PartyVocalsChartPreference;
-                                liveVocalRequest = VocalChartSelector.ForPreference(effectivePref);
-                                if (!VocalChartSelector.TryResolve(Chart, liveVocalRequest.Value, out liveVocalSelection))
+                                var requestedChart = VocalChartSelector.ForPreference(effectivePref);
+                                if (!VocalChartSelector.TryResolveForGameplay(Chart, requestedChart, out var resolvedReq, out liveVocalSelection))
                                 {
                                     // Fallback to local preference if Host's requested vocal variant isn't present in chart
-                                    liveVocalRequest = VocalChartSelector.ForPreference(player.Profile.PartyVocalsChartPreference);
-                                    if (!VocalChartSelector.TryResolve(Chart, liveVocalRequest.Value, out liveVocalSelection))
+                                    requestedChart = VocalChartSelector.ForPreference(player.Profile.PartyVocalsChartPreference);
+                                    if (!VocalChartSelector.TryResolveForGameplay(Chart, requestedChart, out resolvedReq, out liveVocalSelection))
                                     {
                                         throw new InvalidDataException("The selected vocal chart is unavailable.");
                                     }
                                 }
+                                liveVocalRequest = resolvedReq;
                             }
                             int micCount = player.IsRemote ? 1 : VocalsPlayer.GetLiveMicrophoneCount(player, Chart, liveVocalSelection);
                             player.VocalSession = new VocalSessionDefinition(liveVocalRequest.Value, liveVocalSelection, micCount);
@@ -670,6 +717,7 @@ namespace YARG.Gameplay
                             VocalTrack.gameObject.SetActive(true);
                             // Position the vocal track at its highway slot so the shader's WorldPosToIndex maps it correctly
                             VocalTrack.transform.position = new Vector3(highwayIndex * TRACK_SPACING_X, 100, 0);
+                            _trackViewManager.ConfigureVocalHudLayout(totalActiveVocalists);
                             _trackViewManager.CreateVocalTrackView(highwayIndex);
 
                             // Visual modifiers must not mutate the chart used for scoring or fallback selection.
@@ -696,7 +744,7 @@ namespace YARG.Gameplay
 
                         var percussionTrack = VocalTrack.CreatePercussionTrack();
                         percussionTrack.TrackSpeed = VocalTrack.TrackSpeed;
-                        vocalsPlayer.Initialize(index, vocalIndex, player, Chart, playerHud, percussionTrack, lastHighScore, VocalTrack.TrackSpeed);
+                        vocalsPlayer.Initialize(index, vocalIndex, player, Chart, playerHud, percussionTrack, lastHighScore, VocalTrack.TrackSpeed, totalActiveVocalists);
 
                         _players.Add(vocalsPlayer);
                     }
