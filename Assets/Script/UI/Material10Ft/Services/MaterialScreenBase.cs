@@ -1,8 +1,10 @@
 #nullable enable
 using System.Collections.Generic;
+using DG.Tweening;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 using YARG.Core.Input;
 using YARG.Menu;
 using YARG.Menu.Navigation;
@@ -21,7 +23,9 @@ namespace YARG.UI.Material10Ft
         private const float MOUSE_SCROLL_COOLDOWN = 1f / 60f;
 
         private NavigationScheme? _scheme;
+        private RectTransform? _transitionBackdrop;
         private RectTransform? _screenHost;
+        private CanvasGroup? _screenCanvasGroup;
         private bool _legacyHidden;
         private bool _built;
         private bool _wasDialogOpen;
@@ -32,6 +36,13 @@ namespace YARG.UI.Material10Ft
         protected virtual bool AllowsMusicPlayer => false;
         protected virtual bool SuppressHelpBar => true;
         protected virtual MenuManager.Menu? AutoConfigureMenuType => null;
+
+        /// <summary>
+        /// When <c>true</c>, mounts a stationary <see cref="MaterialTokens.Surface"/> base behind the
+        /// upward-settling screen host so the top 14px never exposes clear edges during entrance motion.
+        /// Overlays that dim live gameplay or underlying menus override this to <c>false</c>.
+        /// </summary>
+        protected virtual bool UseOpaqueTransitionBackdrop => true;
 
         /// <summary>
         /// Set <c>true</c> on screens migrated to native 1920x1080 AAA UI v3 reference dimensions
@@ -63,10 +74,12 @@ namespace YARG.UI.Material10Ft
 
             OnScreenOpened();
             RefreshScreen();
+            PlayScreenEntrance();
         }
 
         protected virtual void OnDisable()
         {
+            ResetScreenEntrance();
             CouchSessionService.SessionChanged -= HandleSessionChanged;
             RemoveNavigationScheme();
             OnScreenClosed();
@@ -105,10 +118,80 @@ namespace YARG.UI.Material10Ft
                 return;
             }
 
+            if (UseOpaqueTransitionBackdrop && _transitionBackdrop == null)
+            {
+                _transitionBackdrop = MaterialLayout.CreateChild(transform, $"{GetType().Name}_TransitionBase");
+                MaterialLayout.Stretch(_transitionBackdrop);
+                var baseImg = _transitionBackdrop.gameObject.AddComponent<Image>();
+                baseImg.color = MaterialTokens.Surface;
+                baseImg.raycastTarget = false;
+            }
+
             _screenHost = MaterialLayout.CreateChild(transform, $"{GetType().Name}_Material10FtHost");
             MaterialLayout.Stretch(_screenHost);
+            _screenCanvasGroup = _screenHost.gameObject.AddComponent<CanvasGroup>();
             OnBuildScreen(_screenHost);
             _built = true;
+        }
+
+        /// <summary>
+        /// Plays a crisp 140 ms <c>OutCubic</c> CanvasGroup fade and subtle 14px upward settle on screen open.
+        /// Overlays with custom scrim + floating sheet entrances can override this hook.
+        /// </summary>
+        protected virtual void PlayScreenEntrance()
+        {
+            if (_screenHost == null || _screenCanvasGroup == null)
+            {
+                return;
+            }
+
+            _screenHost.DOKill();
+            _screenCanvasGroup.DOKill();
+
+            if (MaterialMotion.ReducedMotion || !isActiveAndEnabled)
+            {
+                _screenCanvasGroup.alpha = 1f;
+                _screenHost.anchoredPosition = Vector2.zero;
+                return;
+            }
+
+            _screenCanvasGroup.alpha = 0f;
+            _screenHost.anchoredPosition = new Vector2(0f, -14f);
+
+            _screenCanvasGroup.DOFade(1f, MaterialMotion.ScreenEnterSeconds)
+                .SetEase(Ease.OutCubic)
+                .SetUpdate(true)
+                .SetLink(gameObject)
+                .SetTarget(_screenCanvasGroup);
+
+            DOTween.To(
+                    () => _screenHost.anchoredPosition,
+                    pos => _screenHost.anchoredPosition = pos,
+                    Vector2.zero,
+                    MaterialMotion.ScreenEnterSeconds)
+                .SetEase(Ease.OutCubic)
+                .SetUpdate(true)
+                .SetLink(gameObject)
+                .SetTarget(_screenHost);
+        }
+
+        /// <summary>
+        /// Kills any in-flight entrance tweens and restores canonical transform/alpha so reopened screens never drift.
+        /// </summary>
+        protected virtual void ResetScreenEntrance()
+        {
+            if (_screenHost != null)
+            {
+                _screenHost.DOKill();
+                _screenHost.anchoredPosition = Vector2.zero;
+                _screenHost.localScale = Vector3.one;
+            }
+
+            if (_screenCanvasGroup != null)
+            {
+                _screenCanvasGroup.DOKill();
+                _screenCanvasGroup.alpha = 1f;
+            }
         }
 
         private void HideLegacyPrefabChildren()
@@ -121,7 +204,7 @@ namespace YARG.UI.Material10Ft
             for (int i = 0; i < transform.childCount; i++)
             {
                 var child = transform.GetChild(i);
-                if (child != null && child != _screenHost)
+                if (child != null && child != _screenHost && child != _transitionBackdrop)
                 {
                     child.gameObject.SetActive(false);
                 }

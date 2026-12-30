@@ -1342,6 +1342,7 @@ namespace YARG.Accounts.UI
             AccountContainer.SetVocalRange(account.Id, next.MinMidi, next.MaxMidi);
             ToastManager.ToastSuccess($"Vocal Range: {next.DisplayLabel.Replace("–", " to ")}");
             RefreshScreen();
+            MaterialMotion.PulseValueText(_vocalPresetTxt);
         }
 
         private void StepVocalMin(int delta)
@@ -1355,6 +1356,7 @@ namespace YARG.Accounts.UI
             {
                 AccountContainer.SetVocalRange(account.Id, nextMin, curMax);
                 RefreshScreen();
+                MaterialMotion.PulseValueText(_vocalMinNoteTxt);
             }
         }
 
@@ -1369,6 +1371,7 @@ namespace YARG.Accounts.UI
             {
                 AccountContainer.SetVocalRange(account.Id, curMin, nextMax);
                 RefreshScreen();
+                MaterialMotion.PulseValueText(_vocalMaxNoteTxt);
             }
         }
 
@@ -1426,6 +1429,7 @@ namespace YARG.Accounts.UI
             AccountContainer.UpdateAccountFeelAndPresets(account.Id, a => a.DefaultNoteSpeed = next);
             ReprojectAccountOntoActiveRigs(account.Id);
             RefreshScreen();
+            MaterialMotion.PulseValueText(_defaultSpeedValTxt);
         }
 
         private static void ReprojectAccountOntoActiveRigs(Guid accountId)

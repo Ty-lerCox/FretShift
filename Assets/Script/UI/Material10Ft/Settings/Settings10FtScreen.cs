@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using Cysharp.Threading.Tasks;
+using DG.Tweening;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -80,6 +81,9 @@ namespace YARG.UI.Material10Ft.Settings
         private bool _searchActive;
         private string _searchQuery = string.Empty;
         private double _lastSwitchMs;
+        private int _lastRenderedCategoryIndex = -1;
+        private int _lastRenderedSubTabIndex = -1;
+        private bool _lastRenderedSearchActive;
 
         // Topbar
         private Image _stageGlowImg = null!;
@@ -533,6 +537,8 @@ namespace YARG.UI.Material10Ft.Settings
         protected override void OnScreenOpened()
         {
             Settings10FtCatalog.EnsureBuilt();
+            _lastRenderedCategoryIndex = -1;
+            _lastRenderedSubTabIndex = -1;
             SongContainer.LibraryRefreshed += HandleLibraryRefreshed;
         }
 
@@ -656,6 +662,22 @@ namespace YARG.UI.Material10Ft.Settings
             var sub = cat.SubTabs[_subTabIndex];
 
             // 1. Update Left Category Rail (Warm Alabaster #F6F3EC 10-foot inverted active pill!)
+            bool hadPriorRender = _lastRenderedCategoryIndex >= 0;
+            bool categorySwitched = hadPriorRender &&
+                !MaterialMotion.ReducedMotion &&
+                (_lastRenderedCategoryIndex != _categoryIndex || _lastRenderedSearchActive != _searchActive);
+            bool subTabSwitched = hadPriorRender &&
+                !MaterialMotion.ReducedMotion &&
+                !_searchActive &&
+                _lastRenderedCategoryIndex == _categoryIndex &&
+                _lastRenderedSubTabIndex != _subTabIndex;
+            _lastRenderedCategoryIndex = _categoryIndex;
+            _lastRenderedSubTabIndex = _subTabIndex;
+            _lastRenderedSearchActive = _searchActive;
+
+            float catFadeDur = categorySwitched ? MaterialMotion.TabCrossfadeSeconds : 0f;
+            float subFadeDur = subTabSwitched ? MaterialMotion.TabCrossfadeSeconds : 0f;
+
             _stageGlowImg.color = MaterialTokens.WithAlpha(MaterialTokens.Primary, 0.11f);
             for (int i = 0; i < _categoryViews.Count; i++)
             {
@@ -663,24 +685,28 @@ namespace YARG.UI.Material10Ft.Settings
                 bool seated = !_searchActive && i == _categoryIndex;
                 if (seated)
                 {
-                    v.Bg.color = MaterialTokens.FocusSurface;
+                    MaterialMotion.TweenSdfColor(v.Bg, MaterialTokens.FocusSurface, catFadeDur, Ease.OutQuad);
                     v.Bg.SetElevationShadow(22f, -8f, 0.48f);
                     v.Bg.SetBorder(_focusDepth == 0 ? 2.5f : 0f, _focusDepth == 0 ? MaterialTokens.Primary : Color.clear);
-                    v.LabelTxt.color = MaterialTokens.OnFocusSurface;
+                    MaterialMotion.TweenGraphicColor(v.LabelTxt, MaterialTokens.OnFocusSurface, catFadeDur, Ease.OutQuad);
                     v.LabelTxt.fontWeight = FontWeight.Heavy;
-                    v.CountTxt.color = MaterialTokens.OnFocusSubtext;
-                    if (v.IconImg != null) v.IconImg.color = MaterialTokens.OnPrimary;
+                    MaterialMotion.TweenGraphicColor(v.CountTxt, MaterialTokens.OnFocusSubtext, catFadeDur, Ease.OutQuad);
+                    if (v.IconImg != null) MaterialMotion.TweenGraphicColor(v.IconImg, MaterialTokens.OnPrimary, catFadeDur, Ease.OutQuad);
                     v.Group.alpha = 1f;
+                    if (categorySwitched)
+                    {
+                        MaterialMotion.PulsePill(v.Root, peakScale: 1.035f);
+                    }
                 }
                 else
                 {
-                    v.Bg.color = Color.clear;
+                    MaterialMotion.TweenSdfColor(v.Bg, Color.clear, catFadeDur, Ease.OutQuad);
                     v.Bg.ClearShadow();
                     v.Bg.SetBorder(0f, Color.clear);
-                    v.LabelTxt.color = MaterialTokens.OnSurfaceVariant;
+                    MaterialMotion.TweenGraphicColor(v.LabelTxt, MaterialTokens.OnSurfaceVariant, catFadeDur, Ease.OutQuad);
                     v.LabelTxt.fontWeight = FontWeight.SemiBold;
-                    v.CountTxt.color = MaterialTokens.OnSurfaceMuted;
-                    if (v.IconImg != null) v.IconImg.color = MaterialTokens.OnSurfaceVariant;
+                    MaterialMotion.TweenGraphicColor(v.CountTxt, MaterialTokens.OnSurfaceMuted, catFadeDur, Ease.OutQuad);
+                    if (v.IconImg != null) MaterialMotion.TweenGraphicColor(v.IconImg, MaterialTokens.OnSurfaceVariant, catFadeDur, Ease.OutQuad);
                     v.Group.alpha = _focusDepth == 0 ? 0.92f : 0.78f;
                 }
             }
@@ -703,14 +729,22 @@ namespace YARG.UI.Material10Ft.Settings
                     var st = cat.SubTabs[i];
                     bool active = i == _subTabIndex;
                     _subTabPool[i].Root.gameObject.SetActive(true);
-                    _subTabPool[i].Bg.color = active ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainer;
+                    MaterialMotion.TweenSdfColor(_subTabPool[i].Bg, active ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainer, subFadeDur, Ease.OutQuad);
                     _subTabPool[i].Bg.SetBorder(active ? 1.5f : 0f, active ? MaterialTokens.PrimarySubtleRing : Color.clear);
                     _subTabPool[i].LabelTxt.text = st.Label;
-                    _subTabPool[i].LabelTxt.color = active ? MaterialTokens.OnPrimaryContainer : MaterialTokens.OnSurfaceVariant;
+                    MaterialMotion.TweenGraphicColor(_subTabPool[i].LabelTxt, active ? MaterialTokens.OnPrimaryContainer : MaterialTokens.OnSurfaceVariant, subFadeDur, Ease.OutQuad);
                     _subTabPool[i].LabelTxt.fontWeight = active ? FontWeight.Heavy : FontWeight.SemiBold;
+                    if (subTabSwitched && active)
+                    {
+                        MaterialMotion.PulsePill(_subTabPool[i].Root);
+                    }
                 }
                 else
                 {
+                    _subTabPool[i].Bg.DOKill();
+                    _subTabPool[i].LabelTxt.DOKill();
+                    _subTabPool[i].Root.DOKill();
+                    _subTabPool[i].Root.localScale = Vector3.one;
                     _subTabPool[i].Root.gameObject.SetActive(false);
                 }
             }
@@ -798,6 +832,7 @@ namespace YARG.UI.Material10Ft.Settings
 
             if (resetScroll)
             {
+                MaterialLayout.StepScrollRect(_rowsScroll, -1, 99999f, instant: true);
                 _rowsScroll.verticalNormalizedPosition = 1f;
             }
         }
@@ -1812,6 +1847,10 @@ namespace YARG.UI.Material10Ft.Settings
 
             if (_focusDepth == 0)
             {
+                if (_categoryIndex >= 0 && _categoryIndex < _categoryViews.Count)
+                {
+                    MaterialInteractiveFeedback.PulseConfirm(_categoryViews[_categoryIndex].Root);
+                }
                 _focusDepth = 1;
                 _focusedRowIndex = 0;
                 RebuildCurrentView(resetScroll: false);
@@ -1820,7 +1859,9 @@ namespace YARG.UI.Material10Ft.Settings
 
             if (_activeRows.Count > 0 && _focusedRowIndex >= 0 && _focusedRowIndex < _activeRows.Count)
             {
-                _activeRows[_focusedRowIndex].TriggerPrimary();
+                var focusedRow = _activeRows[_focusedRowIndex];
+                MaterialInteractiveFeedback.PulseConfirm(focusedRow.Root);
+                focusedRow.TriggerPrimary();
             }
         }
 

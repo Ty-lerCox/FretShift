@@ -276,6 +276,10 @@ namespace YARG.Online.UI
             MaterialLayout.SetLayout(_reassureRightTxt, height: 22f, flexW: 0f, flexH: 0f);
         }
 
+        private CanvasGroup? _optionsBackdropGroup;
+        private RectTransform? _optionsCardRt;
+        private CanvasGroup? _optionsCardGroup;
+
         private void BuildSessionOptionsDrawer(RectTransform canvasHost)
         {
             var backdrop = MaterialLayout.CreateSdfSurface(
@@ -286,8 +290,9 @@ namespace YARG.Online.UI
                 raycastTarget: true).rectTransform;
             MaterialLayout.Stretch(backdrop);
             MaterialLayout.SetLayout(backdrop, ignoreLayout: true);
-            MaterialLayout.MakeInteractive(backdrop, CloseOptionsDrawer);
+            MaterialLayout.MakeInteractive(backdrop, CloseOptionsDrawer, tactileFeedback: false);
             _optionsModalBackdrop = backdrop.gameObject;
+            _optionsBackdropGroup = backdrop.gameObject.AddComponent<CanvasGroup>();
 
             var card = MaterialLayout.CreateSdfSurface(
                 backdrop,
@@ -300,6 +305,8 @@ namespace YARG.Online.UI
                 shadowOffsetY: -18f,
                 shadowAlpha: 0.65f,
                 raycastTarget: true).rectTransform;
+            _optionsCardRt = card;
+            _optionsCardGroup = card.gameObject.AddComponent<CanvasGroup>();
             card.anchorMin = new Vector2(0.5f, 0.5f);
             card.anchorMax = new Vector2(0.5f, 0.5f);
             card.pivot = new Vector2(0.5f, 0.5f);
@@ -929,6 +936,7 @@ namespace YARG.Online.UI
             RebuildSessionOptionsRows();
             _optionsModalBackdrop.transform.SetAsLastSibling();
             _optionsModalBackdrop.SetActive(true);
+            MaterialMotion.PlayModalEntrance(_optionsBackdropGroup, _optionsCardRt, _optionsCardGroup);
             BindFooter(OnlineSessionManager.IsOnline, OnlineSessionManager.IsHost, OnlineSessionManager.IsOnline && OnlineSessionManager.ConnectedPeerCount > 1);
         }
 

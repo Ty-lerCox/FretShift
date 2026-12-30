@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Cysharp.Threading.Tasks;
+using DG.Tweening;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -71,6 +72,10 @@ namespace YARG.Menu.Overshell
         private float _micPollTimer;
 
         private MaterialScreenShell _shell = null!;
+        private CanvasGroup? _scrimGroup;
+        private RectTransform? _dockSheetHost;
+        private CanvasGroup? _dockSheetGroup;
+        private string? _pendingOptionPulseKey;
         private TextMeshProUGUI _topLeftSubTxt = null!;
         private TextMeshProUGUI _topRightStatusTxt = null!;
         private ScrollRect _dockScroll = null!;
@@ -121,6 +126,7 @@ namespace YARG.Menu.Overshell
 
         protected override int SortingOrder => 180;
         protected override bool UseV3Native1080pCanvas => true;
+        protected override bool UseOpaqueTransitionBackdrop => false;
 
         protected override void OnScreenOpened()
         {
@@ -180,8 +186,12 @@ namespace YARG.Menu.Overshell
 
         protected override void OnBuildScreen(RectTransform host)
         {
+            var scrimWrap = MaterialLayout.CreateChild(host, "StageDockScrimLayer");
+            MaterialLayout.Stretch(scrimWrap);
+            _scrimGroup = scrimWrap.gameObject.AddComponent<CanvasGroup>();
+
             var scrim = MaterialLayout.CreatePanel(
-                host,
+                scrimWrap,
                 "StageDockDimScrim",
                 new Color(6f / 255f, 5f / 255f, 5f / 255f, 0.985f),
                 radius: 0,
@@ -189,7 +199,7 @@ namespace YARG.Menu.Overshell
             MaterialLayout.Stretch(scrim);
 
             var topEdgeScrim = MaterialLayout.CreatePanel(
-                host,
+                scrimWrap,
                 "StageDockTopEdgeScrim",
                 new Color(5f / 255f, 4f / 255f, 4f / 255f, 0.99f),
                 radius: 0,
@@ -200,7 +210,7 @@ namespace YARG.Menu.Overshell
             topEdgeScrim.offsetMax = Vector2.zero;
 
             var bottomEdgeScrim = MaterialLayout.CreatePanel(
-                host,
+                scrimWrap,
                 "StageDockBottomEdgeScrim",
                 new Color(5f / 255f, 4f / 255f, 4f / 255f, 0.99f),
                 radius: 0,
@@ -209,6 +219,10 @@ namespace YARG.Menu.Overshell
             bottomEdgeScrim.anchorMax = new Vector2(1f, 0.10f);
             bottomEdgeScrim.offsetMin = Vector2.zero;
             bottomEdgeScrim.offsetMax = Vector2.zero;
+
+            _dockSheetHost = MaterialLayout.CreateChild(host, "StageDockSheetHost");
+            MaterialLayout.Stretch(_dockSheetHost);
+            _dockSheetGroup = _dockSheetHost.gameObject.AddComponent<CanvasGroup>();
 
             _shell = new MaterialScreenShell(new MaterialScreenShellOptions
             {
@@ -223,7 +237,7 @@ namespace YARG.Menu.Overshell
                 TransparentBackground = true,
                 TransparentFooter = true,
             });
-            _shell.Mount(host);
+            _shell.Mount(_dockSheetHost);
 
             BuildTopStatusCapsules(_shell.TopBarSlot);
 
@@ -242,6 +256,70 @@ namespace YARG.Menu.Overshell
                 padding: new RectOffset(4, 12, 8, 24));
             MaterialLayout.SetLayout(_dockScroll.GetComponent<RectTransform>(), flexW: 1f, flexH: 1f, minH: 0f);
             _dockContent = _dockScroll.content;
+        }
+
+        protected override void PlayScreenEntrance()
+        {
+            ResetScreenEntrance();
+            if (MaterialMotion.ReducedMotion || !isActiveAndEnabled)
+            {
+                return;
+            }
+
+            if (_scrimGroup != null)
+            {
+                _scrimGroup.alpha = 0f;
+                _scrimGroup.DOFade(1f, MaterialMotion.ModalScrimInSeconds)
+                    .SetEase(Ease.OutQuad)
+                    .SetUpdate(true)
+                    .SetLink(gameObject)
+                    .SetTarget(_scrimGroup);
+            }
+
+            if (_dockSheetHost != null && _dockSheetGroup != null)
+            {
+                _dockSheetGroup.alpha = 0f;
+                _dockSheetHost.anchoredPosition = new Vector2(0f, -26f);
+
+                _dockSheetGroup.DOFade(1f, MaterialMotion.ModalCardInSeconds)
+                    .SetEase(Ease.OutCubic)
+                    .SetUpdate(true)
+                    .SetLink(gameObject)
+                    .SetTarget(_dockSheetGroup);
+
+                DOTween.To(
+                        () => _dockSheetHost.anchoredPosition,
+                        pos => _dockSheetHost.anchoredPosition = pos,
+                        Vector2.zero,
+                        MaterialMotion.ModalCardInSeconds)
+                    .SetEase(Ease.OutCubic)
+                    .SetUpdate(true)
+                    .SetLink(gameObject)
+                    .SetTarget(_dockSheetHost);
+            }
+        }
+
+        protected override void ResetScreenEntrance()
+        {
+            base.ResetScreenEntrance();
+
+            if (_scrimGroup != null)
+            {
+                _scrimGroup.DOKill();
+                _scrimGroup.alpha = 1f;
+            }
+
+            if (_dockSheetGroup != null)
+            {
+                _dockSheetGroup.DOKill();
+                _dockSheetGroup.alpha = 1f;
+            }
+
+            if (_dockSheetHost != null)
+            {
+                _dockSheetHost.DOKill();
+                _dockSheetHost.anchoredPosition = Vector2.zero;
+            }
         }
 
         private void BuildTopStatusCapsules(RectTransform parent)
@@ -598,13 +676,13 @@ namespace YARG.Menu.Overshell
 
             // Compact Instrument / Difficulty / Bleed Guard / Speed / Lefty Controls
             string instVal = isMic ? "Vocals (Unison)" : prof.CurrentInstrument.ToString();
-            AddSeatOptionRow(card, "Instrument", instVal, onClick: () => CycleSeatInstrument(player));
-            AddSeatOptionRow(card, "Difficulty", prof.CurrentDifficulty.ToString(), onClick: () => CycleSeatDifficulty(prof));
+            AddSeatOptionRow(card, "Instrument", instVal, onClick: () => CycleSeatInstrument(player), pulseKey: $"{prof.Id}:Instrument");
+            AddSeatOptionRow(card, "Difficulty", prof.CurrentDifficulty.ToString(), onClick: () => CycleSeatDifficulty(prof), pulseKey: $"{prof.Id}:Difficulty");
             if (isMic)
             {
                 string gateLbl = DualVocalsRules.FormatBleedGuardLabel(hasCustomGate, customGateDbfs, globalSens);
                 var capturedVocalProf = prof;
-                AddSeatOptionRow(card, "Bleed Guard", gateLbl, valueColor: vocalAccent, onClick: () => StepSeatMicBleedGuard(capturedVocalProf));
+                AddSeatOptionRow(card, "Bleed Guard", gateLbl, valueColor: vocalAccent, onClick: () => StepSeatMicBleedGuard(capturedVocalProf), pulseKey: $"{prof.Id}:BleedGuard");
             }
 
             var spBox = MaterialLayout.CreateSdfSurface(card, "SpeedBox", MaterialTokens.SurfaceContainer, radius: 16f).rectTransform;
@@ -620,7 +698,12 @@ namespace YARG.Menu.Overshell
             MaterialLayout.CreateSdfSlider(spBox, "SeatSpeed", 1f, 15f, Mathf.Clamp(prof.NoteSpeed, 1f, 15f), v =>
             {
                 float snapped = Mathf.Clamp(Mathf.Round(v * 4f) * 0.25f, 1f, 15f);
-                spValTxt.text = $"{snapped:0.##}";
+                string formatted = $"{snapped:0.##}";
+                if (!string.Equals(spValTxt.text, formatted, StringComparison.Ordinal))
+                {
+                    spValTxt.text = formatted;
+                    MaterialMotion.PulseValueText(spValTxt);
+                }
                 capturedProf.NoteSpeed = snapped;
                 AccountContainer.CaptureRigFeelToActivePlayer(capturedProf);
                 PlayerContainer.SaveProfiles();
@@ -775,12 +858,13 @@ namespace YARG.Menu.Overshell
             MaterialLayout.MakeInteractive(card, OpenAddInstrumentModal);
         }
 
-        private static void AddSeatOptionRow(
+        private void AddSeatOptionRow(
             RectTransform parent,
             string label,
             string val,
             Color? valueColor = null,
-            Action? onClick = null)
+            Action? onClick = null,
+            string? pulseKey = null)
         {
             var row = MaterialLayout.CreateSdfPill(
                 parent,
@@ -793,9 +877,14 @@ namespace YARG.Menu.Overshell
             MaterialLayout.SetLayout(
                 MaterialLayout.CreateText(row, label, 12.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold, allowOverflow: true),
                 height: 17f);
-            MaterialLayout.SetLayout(
-                MaterialLayout.CreateText(row, val, 12.5f, valueColor ?? MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.MidlineRight),
-                height: 17f, flexW: 1f, flexH: 0f);
+            var valTxt = MaterialLayout.CreateText(row, val, 12.5f, valueColor ?? MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.MidlineRight);
+            MaterialLayout.SetLayout(valTxt, height: 17f, flexW: 1f, flexH: 0f);
+
+            if (pulseKey != null && _pendingOptionPulseKey == pulseKey)
+            {
+                _pendingOptionPulseKey = null;
+                MaterialMotion.PulseValueText(valTxt);
+            }
 
             if (onClick != null) MaterialLayout.MakeInteractive(row, onClick);
         }
@@ -908,6 +997,7 @@ namespace YARG.Menu.Overshell
                 ToastManager.ToastInformation($"Bleed Guard -> {next:0} dB");
             }
 
+            _pendingOptionPulseKey = $"{prof.Id}:BleedGuard";
             RefreshScreen();
         }
 
@@ -942,6 +1032,7 @@ namespace YARG.Menu.Overshell
 
             PlayerContainer.SaveProfiles();
             player.DeviceInfo?.RefreshGameMode();
+            _pendingOptionPulseKey = $"{prof.Id}:Instrument";
             RefreshScreen();
         }
 
@@ -952,6 +1043,7 @@ namespace YARG.Menu.Overshell
             prof.DifficultyFallback = prof.CurrentDifficulty;
             AccountContainer.CaptureRigFeelToActivePlayer(prof);
             PlayerContainer.SaveProfiles();
+            _pendingOptionPulseKey = $"{prof.Id}:Difficulty";
             RefreshScreen();
         }
 

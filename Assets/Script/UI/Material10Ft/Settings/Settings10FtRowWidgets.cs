@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using DG.Tweening;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -51,9 +52,12 @@ namespace YARG.UI.Material10Ft.Settings
         protected readonly LayoutElement _layout;
 
         private bool _focused;
+        private bool _hasFocusState;
         private bool _heroStyle;
         private Action<ISettingsRowWidget>? _onFocusRequested;
         private Action<ISettingsRowWidget>? _onValueMutated;
+
+        protected bool IsMutatingVisual { get; private set; }
 
         public RectTransform Root => _root;
         public abstract string WidgetKind { get; }
@@ -135,14 +139,23 @@ namespace YARG.UI.Material10Ft.Settings
             _subTxt.text = subtitle;
             _subTxt.gameObject.SetActive(!string.IsNullOrEmpty(subtitle));
 
-            ApplyVisualState();
+            _hasFocusState = false;
+            ApplyVisualState(animateFocus: false);
         }
 
         protected void RequestFocus() => _onFocusRequested?.Invoke(this);
 
         protected void NotifyMutated()
         {
-            RefreshValueVisual();
+            IsMutatingVisual = true;
+            try
+            {
+                RefreshValueVisual();
+            }
+            finally
+            {
+                IsMutatingVisual = false;
+            }
             _onValueMutated?.Invoke(this);
         }
 
@@ -155,36 +168,45 @@ namespace YARG.UI.Material10Ft.Settings
         {
             if (_root.gameObject.activeSelf != active)
             {
+                if (!active)
+                {
+                    _bgSdf.DOKill();
+                    _hasFocusState = false;
+                }
                 _root.gameObject.SetActive(active);
             }
         }
 
         public void SetFocused(bool focused)
         {
+            bool changed = _hasFocusState && _focused != focused;
             _focused = focused;
-            ApplyVisualState();
+            _hasFocusState = true;
+            ApplyVisualState(animateFocus: changed);
         }
 
-        protected void ApplyVisualState()
+        protected void ApplyVisualState(bool animateFocus = false)
         {
             bool editable = IsEditable;
             _group.alpha = editable ? 1f : 0.48f;
+            float dur = animateFocus ? MaterialMotion.FocusTransitionSeconds : 0f;
 
             if (_focused)
             {
-                _bgSdf.color = _heroStyle ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainerHigh;
+                Color targetCol = _heroStyle ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainerHigh;
+                MaterialMotion.TweenSdfColor(_bgSdf, targetCol, dur);
                 _bgSdf.SetBorder(2f, MaterialTokens.Primary);
                 _bgSdf.SetElevationShadow(18f, -6f, 0.34f);
             }
             else if (_heroStyle)
             {
-                _bgSdf.color = MaterialTokens.WithAlpha(MaterialTokens.PrimaryContainer, 0.72f);
+                MaterialMotion.TweenSdfColor(_bgSdf, MaterialTokens.WithAlpha(MaterialTokens.PrimaryContainer, 0.72f), dur);
                 _bgSdf.SetBorder(1.5f, MaterialTokens.PrimarySubtleRing);
                 _bgSdf.ClearShadow();
             }
             else
             {
-                _bgSdf.color = MaterialTokens.SurfaceContainer;
+                MaterialMotion.TweenSdfColor(_bgSdf, MaterialTokens.SurfaceContainer, dur);
                 _bgSdf.SetBorder(0f, Color.clear);
                 _bgSdf.ClearShadow();
             }
@@ -204,9 +226,8 @@ namespace YARG.UI.Material10Ft.Settings
     {
         private readonly TextMeshProUGUI _stateTxt;
         private readonly SdfRoundedImage _trackBg;
-        private readonly HorizontalLayoutGroup _trackLayout;
         private readonly SdfRoundedImage _thumbBg;
-        private readonly GameObject _checkIconObj;
+        private readonly RectTransform _checkRt;
 
         private Func<bool>? _getter;
         private Action<bool>? _setter;
@@ -225,20 +246,26 @@ namespace YARG.UI.Material10Ft.Settings
 
             _trackBg = MaterialLayout.CreateSdfPill(_controlsHost, "M3SwitchTrack", MaterialTokens.SurfaceContainerHighest, raycastTarget: true);
             MaterialLayout.SetLayout(_trackBg, width: 56f, height: 32f, flexW: 0f, flexH: 0f);
-            _trackLayout = MaterialLayout.AddHLayout(_trackBg, padding: new RectOffset(4, 4, 4, 4), align: TextAnchor.MiddleLeft);
 
             _thumbBg = MaterialLayout.CreateSdfPill(_trackBg.rectTransform, "Thumb", MaterialTokens.OnSurfaceVariant);
-            MaterialLayout.SetLayout(_thumbBg, width: 24f, height: 24f, flexW: 0f, flexH: 0f);
-            MaterialLayout.AddHLayout(_thumbBg, align: TextAnchor.MiddleCenter);
+            var thumbRt = _thumbBg.rectTransform;
+            thumbRt.anchorMin = new Vector2(0f, 0.5f);
+            thumbRt.anchorMax = new Vector2(0f, 0.5f);
+            thumbRt.pivot = new Vector2(0.5f, 0.5f);
+            thumbRt.sizeDelta = new Vector2(24f, 24f);
+            thumbRt.anchoredPosition = new Vector2(16f, 0f);
 
-            var chkRt = MaterialLayout.CreateChild(_thumbBg.rectTransform, "Check");
-            MaterialLayout.SetLayout(chkRt, width: 14f, height: 14f, flexW: 0f, flexH: 0f);
-            var chkImg = chkRt.gameObject.AddComponent<Image>();
+            _checkRt = MaterialLayout.CreateChild(thumbRt, "Check");
+            _checkRt.anchorMin = new Vector2(0.5f, 0.5f);
+            _checkRt.anchorMax = new Vector2(0.5f, 0.5f);
+            _checkRt.pivot = new Vector2(0.5f, 0.5f);
+            _checkRt.sizeDelta = new Vector2(14f, 14f);
+            _checkRt.anchoredPosition = Vector2.zero;
+            var chkImg = _checkRt.gameObject.AddComponent<Image>();
             chkImg.sprite = MaterialTokens.GetCheckmarkSprite();
             chkImg.preserveAspect = true;
             chkImg.color = MaterialTokens.Primary;
             chkImg.raycastTarget = false;
-            _checkIconObj = chkRt.gameObject;
 
             MaterialLayout.MakeInteractive(_trackBg.rectTransform, () =>
             {
@@ -340,11 +367,11 @@ namespace YARG.UI.Material10Ft.Settings
             _stateTxt.text = on ? _onLabel : _offLabel;
             _stateTxt.color = on ? MaterialTokens.Primary : MaterialTokens.OnSurfaceMuted;
 
-            _trackBg.color = on ? MaterialTokens.Primary : MaterialTokens.SurfaceContainerHighest;
-            _trackBg.SetBorder(on ? 0f : 1.5f, on ? Color.clear : MaterialTokens.EmptySeatDashedBorder);
-            _trackLayout.childAlignment = on ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft;
-            _thumbBg.color = on ? MaterialTokens.OnPrimary : MaterialTokens.OnSurfaceVariant;
-            _checkIconObj.SetActive(on);
+            MaterialMotion.ApplySwitchVisualState(_trackBg, _thumbBg, _checkRt, on, animate: IsMutatingVisual);
+            if (IsMutatingVisual)
+            {
+                MaterialMotion.PulseValueText(_stateTxt);
+            }
 
             ApplyVisualState();
         }
@@ -359,8 +386,10 @@ namespace YARG.UI.Material10Ft.Settings
         private readonly SdfRoundedImage _plusBg;
         private readonly SdfRoundedImage _fillImg;
         private readonly RectTransform _thumbRt;
+        private readonly GameObject _trackHitGo;
         private readonly TextMeshProUGUI _valueTxt;
         private readonly TrackPointerRelay _trackRelay;
+        private string _lastFormattedValue = string.Empty;
 
         private Func<double>? _getter;
         private Action<double>? _setter;
@@ -387,6 +416,7 @@ namespace YARG.UI.Material10Ft.Settings
             MaterialLayout.MakeInteractive(_minusBg.rectTransform, () => { RequestFocus(); StepHorizontal(-1, false); });
 
             var trackHit = MaterialLayout.CreatePanel(_controlsHost, "TrackHit", Color.clear, radius: 0, raycastTarget: true);
+            _trackHitGo = trackHit.gameObject;
             MaterialLayout.SetLayout(trackHit, width: 220f, height: 36f, flexW: 0f, flexH: 0f);
             _trackRelay = trackHit.gameObject.AddComponent<TrackPointerRelay>();
             _trackRelay.OnNormalizedDragged = HandleTrackDrag;
@@ -422,6 +452,7 @@ namespace YARG.UI.Material10Ft.Settings
             _thumbRt.anchorMax = new Vector2(0.5f, 0.5f);
             _thumbRt.pivot = new Vector2(0.5f, 0.5f);
             _thumbRt.sizeDelta = new Vector2(6f, 28f);
+            MaterialLayout.AttachSliderThumbFeedback(_trackHitGo, _thumbRt);
 
             _plusBg = MaterialLayout.CreateSdfPill(_controlsHost, "PlusBtn", MaterialTokens.SurfaceContainerHigh, raycastTarget: true);
             MaterialLayout.SetLayout(_plusBg, width: 36f, height: 36f, flexW: 0f, flexH: 0f);
@@ -517,6 +548,7 @@ namespace YARG.UI.Material10Ft.Settings
             }
 
             _setter(next);
+            MaterialLayout.PulseSliderThumbStep(_trackHitGo);
             NotifyMutated();
             return true;
         }
@@ -531,6 +563,7 @@ namespace YARG.UI.Material10Ft.Settings
             if (Math.Abs(_getter() - _defaultVal) > 1e-6)
             {
                 _setter(_defaultVal);
+                MaterialLayout.PulseSliderThumbStep(_trackHitGo);
                 NotifyMutated();
                 return true;
             }
@@ -558,9 +591,17 @@ namespace YARG.UI.Material10Ft.Settings
         public override void RefreshValueVisual()
         {
             double val = _getter != null ? _getter() : 0.0;
-            _valueTxt.text = _formatter != null ? _formatter(val) : val.ToString("0.##");
+            string formatted = _formatter != null ? _formatter(val) : val.ToString("0.##");
+            bool textChanged = !string.Equals(_lastFormattedValue, formatted, StringComparison.Ordinal);
+            _lastFormattedValue = formatted;
+            _valueTxt.text = formatted;
             _valueTxt.color = _fillAccent;
             _fillImg.SetGradient(MaterialTokens.PrimaryGradientEnd, _fillAccent, horizontal: true);
+
+            if (IsMutatingVisual && textChanged)
+            {
+                MaterialMotion.PulseValueText(_valueTxt);
+            }
 
             double lo = _unboundedVisual ? -250.0 : _min;
             double hi = _unboundedVisual ? 250.0 : _max;
@@ -777,6 +818,10 @@ namespace YARG.UI.Material10Ft.Settings
         {
             _valueTxt.text = GetCurrentDisplayLabel();
             _pillBg.color = MaterialTokens.SurfaceContainerHigh;
+            if (IsMutatingVisual)
+            {
+                MaterialMotion.PulseValueText(_valueTxt);
+            }
             ApplyVisualState();
         }
     }
@@ -1678,7 +1723,9 @@ namespace YARG.UI.Material10Ft.Settings
     public sealed class SettingsDropdownPopover
     {
         private readonly RectTransform _backdrop;
+        private readonly CanvasGroup _backdropGroup;
         private readonly RectTransform _card;
+        private readonly CanvasGroup _cardGroup;
         private readonly TextMeshProUGUI _headerTxt;
         private readonly ScrollRect _scroll;
         private readonly List<RectTransform> _optionPool = new();
@@ -1693,7 +1740,8 @@ namespace YARG.UI.Material10Ft.Settings
         {
             _backdrop = MaterialLayout.CreatePanel(canvasRoot, "DropdownPopoverBackdrop", MaterialTokens.Hex("#0F0E10", 0.78f), radius: 0, raycastTarget: true);
             MaterialLayout.Stretch(_backdrop);
-            MaterialLayout.MakeInteractive(_backdrop, Close);
+            _backdropGroup = _backdrop.gameObject.AddComponent<CanvasGroup>();
+            MaterialLayout.MakeInteractive(_backdrop, Close, tactileFeedback: false);
 
             _card = MaterialLayout.CreateSdfSurface(
                 _backdrop,
@@ -1710,6 +1758,7 @@ namespace YARG.UI.Material10Ft.Settings
             _card.anchorMax = new Vector2(0.5f, 0.5f);
             _card.pivot = new Vector2(0.5f, 0.5f);
             _card.sizeDelta = new Vector2(620f, 500f);
+            _cardGroup = _card.gameObject.AddComponent<CanvasGroup>();
             MaterialLayout.AddVLayout(_card, spacing: 12f, padding: new RectOffset(26, 26, 22, 22), expandWidth: true, expandHeight: false);
 
             var headRow = MaterialLayout.CreateChild(_card, "HeadRow");
@@ -1776,6 +1825,7 @@ namespace YARG.UI.Material10Ft.Settings
             _scroll.verticalNormalizedPosition = 1f;
             _backdrop.SetAsLastSibling();
             _backdrop.gameObject.SetActive(true);
+            MaterialMotion.PlayModalEntrance(_backdropGroup, _card, _cardGroup);
         }
 
         public void Close()

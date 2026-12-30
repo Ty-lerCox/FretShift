@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using DG.Tweening;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -41,6 +42,10 @@ namespace YARG.Gameplay.HUD
         private CancellationTokenSource? _albumCts;
         private HashWrapper? _loadedSongHash;
         private bool _suppressSliderCallback;
+        private CanvasGroup? _scrimGroup;
+        private RectTransform? _sheetStage;
+        private CanvasGroup? _sheetStageGroup;
+        private string? _pendingInlinePulseTitle;
 
         // Top Sheet Song & Adaptive Mode Header
         private SdfRoundedRawImage _songAlbumArt = null!;
@@ -118,6 +123,7 @@ namespace YARG.Gameplay.HUD
 
         protected override int SortingOrder => 140;
         protected override bool UseV3Native1080pCanvas => true;
+        protected override bool UseOpaqueTransitionBackdrop => false;
 
         protected override void OnScreenOpened()
         {
@@ -165,12 +171,19 @@ namespace YARG.Gameplay.HUD
         protected override void OnBuildScreen(RectTransform host)
         {
             // Dimmed scrim over live paused 3D note highway (allows live stage/highway atmosphere underneath!)
-            var scrim = host.gameObject.AddComponent<Image>();
+            var scrimRt = MaterialLayout.CreateChild(host, "PauseDimScrim");
+            MaterialLayout.Stretch(scrimRt);
+            var scrim = scrimRt.gameObject.AddComponent<Image>();
             scrim.color = MaterialTokens.Hex("#0F0E10", 0.74f);
             scrim.raycastTarget = true;
+            _scrimGroup = scrimRt.gameObject.AddComponent<CanvasGroup>();
+
+            _sheetStage = MaterialLayout.CreateChild(host, "PauseSheetStage");
+            MaterialLayout.Stretch(_sheetStage);
+            _sheetStageGroup = _sheetStage.gameObject.AddComponent<CanvasGroup>();
 
             MaterialLayout.AddVLayout(
-                host,
+                _sheetStage,
                 padding: new RectOffset(140, 140, 64, 54),
                 align: TextAnchor.MiddleCenter,
                 expandWidth: true,
@@ -178,7 +191,7 @@ namespace YARG.Gameplay.HUD
 
             // Floating Frosted M3 Expressive Sheet (radius: 40px, deep ambient shadow)
             var sheetSdf = MaterialLayout.CreateSdfSurface(
-                host,
+                _sheetStage,
                 "PauseFloatingSheet",
                 MaterialTokens.GlassModalLow,
                 radius: MaterialTokens.RadiusPauseShell,
@@ -214,6 +227,78 @@ namespace YARG.Gameplay.HUD
             // 3. Sheet Bottom Canonical 5-Fret Guitar Legend
             _footer = new FretFooterDock(height: 44f, padX: 4, transparent: true);
             _footer.Mount(sheet);
+        }
+
+        protected override void PlayScreenEntrance()
+        {
+            ResetScreenEntrance();
+            if (MaterialMotion.ReducedMotion || !isActiveAndEnabled)
+            {
+                return;
+            }
+
+            if (_scrimGroup != null)
+            {
+                _scrimGroup.alpha = 0f;
+                _scrimGroup.DOFade(1f, MaterialMotion.ModalScrimInSeconds)
+                    .SetEase(Ease.OutQuad)
+                    .SetUpdate(true)
+                    .SetLink(gameObject)
+                    .SetTarget(_scrimGroup);
+            }
+
+            if (_sheetStage != null && _sheetStageGroup != null)
+            {
+                _sheetStageGroup.alpha = 0f;
+                _sheetStage.localScale = new Vector3(0.96f, 0.96f, 1f);
+                _sheetStage.anchoredPosition = new Vector2(0f, -18f);
+
+                _sheetStageGroup.DOFade(1f, MaterialMotion.ModalCardInSeconds)
+                    .SetEase(Ease.OutCubic)
+                    .SetUpdate(true)
+                    .SetLink(gameObject)
+                    .SetTarget(_sheetStageGroup);
+
+                _sheetStage.DOScale(1f, MaterialMotion.ModalCardInSeconds)
+                    .SetEase(Ease.OutCubic)
+                    .SetUpdate(true)
+                    .SetLink(gameObject)
+                    .SetTarget(_sheetStage);
+
+                DOTween.To(
+                        () => _sheetStage.anchoredPosition,
+                        pos => _sheetStage.anchoredPosition = pos,
+                        Vector2.zero,
+                        MaterialMotion.ModalCardInSeconds)
+                    .SetEase(Ease.OutCubic)
+                    .SetUpdate(true)
+                    .SetLink(gameObject)
+                    .SetTarget(_sheetStage);
+            }
+        }
+
+        protected override void ResetScreenEntrance()
+        {
+            base.ResetScreenEntrance();
+
+            if (_scrimGroup != null)
+            {
+                _scrimGroup.DOKill();
+                _scrimGroup.alpha = 1f;
+            }
+
+            if (_sheetStageGroup != null)
+            {
+                _sheetStageGroup.DOKill();
+                _sheetStageGroup.alpha = 1f;
+            }
+
+            if (_sheetStage != null)
+            {
+                _sheetStage.DOKill();
+                _sheetStage.localScale = Vector3.one;
+                _sheetStage.anchoredPosition = Vector2.zero;
+            }
         }
 
         private void MountSheetHeader(RectTransform sheet)
@@ -937,6 +1022,7 @@ namespace YARG.Gameplay.HUD
             }
 
             RefreshScreen();
+            MaterialMotion.PulseValueText(_keyShiftValueTxt);
         }
 
         private void ApplyPendingKeyAndRestart()
@@ -1415,6 +1501,7 @@ namespace YARG.Gameplay.HUD
             GameplayManager?.UpdateCalibration();
             SettingsManager.SaveSettings();
             RefreshScreen();
+            MaterialMotion.PulseValueText(_audioOffsetValTxt);
         }
 
         private void StepLiveVideoOffset(int delta)
@@ -1429,6 +1516,7 @@ namespace YARG.Gameplay.HUD
             GameplayManager?.UpdateCalibration();
             SettingsManager.SaveSettings();
             RefreshScreen();
+            MaterialMotion.PulseValueText(_videoOffsetValTxt);
         }
 
         private void CycleLiveNoFailMode()
@@ -1663,7 +1751,7 @@ namespace YARG.Gameplay.HUD
             _instrumentControlsRow.gameObject.SetActive(added > 0);
         }
 
-        private static void MountInlineTogglePill(
+        private void MountInlineTogglePill(
             Transform parent,
             string label,
             bool active,
@@ -1683,13 +1771,25 @@ namespace YARG.Gameplay.HUD
             var txt = MaterialLayout.CreateText(pill.rectTransform, label, 13f, fg, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(txt, height: 18f, flexW: 0f, flexH: 0f);
 
+            if (!string.IsNullOrEmpty(_pendingInlinePulseTitle) &&
+                label.StartsWith(_pendingInlinePulseTitle, StringComparison.Ordinal))
+            {
+                _pendingInlinePulseTitle = null;
+                MaterialMotion.PulseValueText(txt);
+            }
+
             if (enabled && onClick != null)
             {
-                MaterialLayout.MakeInteractive(pill.rectTransform, onClick);
+                string pulsePrefix = label.StartsWith("Diff:", StringComparison.Ordinal) ? "Diff:" : label;
+                MaterialLayout.MakeInteractive(pill.rectTransform, () =>
+                {
+                    _pendingInlinePulseTitle = pulsePrefix;
+                    onClick();
+                });
             }
         }
 
-        private static void MountInlineStepperPill(
+        private void MountInlineStepperPill(
             Transform parent,
             string title,
             string valueText,
@@ -1707,17 +1807,30 @@ namespace YARG.Gameplay.HUD
             MaterialLayout.AddHLayout(minusBtn, align: TextAnchor.MiddleCenter);
             var minusTxt = MaterialLayout.CreateDisplayText(minusBtn, "-", 17f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(minusTxt, width: 20f, height: 20f);
-            MaterialLayout.MakeInteractive(minusBtn, () => onStep(-1));
+            MaterialLayout.MakeInteractive(minusBtn, () =>
+            {
+                _pendingInlinePulseTitle = title;
+                onStep(-1);
+            });
 
             var valTxt = MaterialLayout.CreateDisplayText(pill, valueText, 13f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(valTxt, height: 18f, flexW: 0f, flexH: 0f);
+            if (_pendingInlinePulseTitle == title)
+            {
+                _pendingInlinePulseTitle = null;
+                MaterialMotion.PulseValueText(valTxt);
+            }
 
             var plusBtn = MaterialLayout.CreateSdfPill(pill, "Plus", Color.clear, raycastTarget: true).rectTransform;
             MaterialLayout.SetLayout(plusBtn, width: 24f, height: 24f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(plusBtn, align: TextAnchor.MiddleCenter);
             var plusTxt = MaterialLayout.CreateDisplayText(plusBtn, "+", 17f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(plusTxt, width: 20f, height: 20f);
-            MaterialLayout.MakeInteractive(plusBtn, () => onStep(1));
+            MaterialLayout.MakeInteractive(plusBtn, () =>
+            {
+                _pendingInlinePulseTitle = title;
+                onStep(1);
+            });
         }
 
         private void OnPauseOptionConfirmed(int index)

@@ -375,12 +375,17 @@ namespace YARG.Gameplay.HUD
         {
             if (_suppressSlider) return;
             float snapped = Mathf.Clamp(Mathf.Round(val * 20f) * 0.05f, 0.50f, 1.25f);
+            string prevText = _speedValTxt != null ? _speedValTxt.text : string.Empty;
             GlobalVariables.State.SongSpeed = snapped;
             if (GameplayManager != null)
             {
                 GameplayManager.SetSongSpeed(snapped);
             }
             RefreshScreen();
+            if (_speedValTxt != null && !string.Equals(prevText, _speedValTxt.text, StringComparison.Ordinal))
+            {
+                MaterialMotion.PulseValueText(_speedValTxt);
+            }
         }
 
         protected override void RefreshScreen()

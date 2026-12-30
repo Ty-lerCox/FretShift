@@ -1,4 +1,5 @@
 #nullable enable
+using DG.Tweening;
 using TMPro;
 using UnityEngine;
 
@@ -41,6 +42,8 @@ namespace YARG.UI.Material10Ft
         private TextMeshProUGUI? _rightTxt;
         private RectTransform _fillRt = null!;
         private SdfRoundedImage _fillSdf = null!;
+        private bool _hasBoundOnce;
+        private float _lastRatio = -1f;
 
         public ProgressBar(float barHeight = 10f, bool showCaptionRow = true)
         {
@@ -97,11 +100,73 @@ namespace YARG.UI.Material10Ft
             }
 
             float ratio = props.Ratio;
-            _fillRt.gameObject.SetActive(ratio > 0.002f);
-            if (ratio > 0.002f)
+            bool ratioChanged = !_hasBoundOnce || !Mathf.Approximately(_lastRatio, ratio);
+            bool wasBoundBefore = _hasBoundOnce;
+            _hasBoundOnce = true;
+            _lastRatio = ratio;
+
+            _fillRt.DOKill();
+
+            if (ratio <= 0.002f)
             {
-                _fillRt.anchorMax = new Vector2(Mathf.Max(0.03f, ratio), 1f);
-                _fillSdf.SetGradient(props.FillLeft, props.FillRight, horizontal: true);
+                if (wasBoundBefore &&
+                    ratioChanged &&
+                    !MaterialMotion.ReducedMotion &&
+                    _fillRt.gameObject.activeInHierarchy)
+                {
+                    DOTween.To(
+                            () => _fillRt.anchorMax.x,
+                            x => _fillRt.anchorMax = new Vector2(x, 1f),
+                            0.02f,
+                            MaterialMotion.ProgressFillSeconds)
+                        .SetEase(Ease.OutCubic)
+                        .SetUpdate(true)
+                        .SetLink(_fillRt.gameObject)
+                        .SetTarget(_fillRt)
+                        .OnComplete(() =>
+                        {
+                            if (_fillRt != null && _lastRatio <= 0.002f)
+                            {
+                                _fillRt.gameObject.SetActive(false);
+                            }
+                        });
+                }
+                else
+                {
+                    _fillRt.anchorMax = new Vector2(0f, 1f);
+                    _fillRt.gameObject.SetActive(false);
+                }
+                return;
+            }
+
+            float targetX = Mathf.Max(0.03f, ratio);
+            _fillSdf.SetGradient(props.FillLeft, props.FillRight, horizontal: true);
+            bool wasInactive = !_fillRt.gameObject.activeSelf;
+            if (wasInactive)
+            {
+                _fillRt.gameObject.SetActive(true);
+            }
+
+            if (wasBoundBefore &&
+                ratioChanged &&
+                !MaterialMotion.ReducedMotion &&
+                _fillRt.gameObject.activeInHierarchy)
+            {
+                float startX = wasInactive ? 0.03f : Mathf.Max(0.03f, _fillRt.anchorMax.x);
+                _fillRt.anchorMax = new Vector2(startX, 1f);
+                DOTween.To(
+                        () => _fillRt.anchorMax.x,
+                        x => _fillRt.anchorMax = new Vector2(x, 1f),
+                        targetX,
+                        MaterialMotion.ProgressFillSeconds)
+                    .SetEase(Ease.OutCubic)
+                    .SetUpdate(true)
+                    .SetLink(_fillRt.gameObject)
+                    .SetTarget(_fillRt);
+            }
+            else
+            {
+                _fillRt.anchorMax = new Vector2(targetX, 1f);
             }
         }
     }

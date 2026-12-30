@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using DG.Tweening;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -72,7 +73,12 @@ namespace YARG.UI.Material10Ft
 
         private ModalKind _kind = ModalKind.None;
         private RectTransform _root = null!;
+        private CanvasGroup _rootGroup = null!;
+        private CanvasGroup _scrimGroup = null!;
         private RectTransform _cardHost = null!;
+        private RectTransform? _activeCard;
+        private CanvasGroup? _activeCardGroup;
+        private Sequence? _closeSequence;
         private NavigationScheme? _navScheme;
 
         private Action? _onCancel;
@@ -124,6 +130,7 @@ namespace YARG.UI.Material10Ft
         {
             _root = MaterialLayout.CreateChild(transform, "ModalRoot");
             MaterialLayout.Stretch(_root);
+            _rootGroup = _root.gameObject.AddComponent<CanvasGroup>();
 
             var scrim = MaterialLayout.CreatePanel(
                 _root,
@@ -132,7 +139,8 @@ namespace YARG.UI.Material10Ft
                 radius: 0,
                 raycastTarget: true);
             MaterialLayout.Stretch(scrim);
-            MaterialLayout.MakeInteractive(scrim, Cancel);
+            _scrimGroup = scrim.gameObject.AddComponent<CanvasGroup>();
+            MaterialLayout.MakeInteractive(scrim, Cancel, tactileFeedback: false);
 
             _cardHost = MaterialLayout.CreateChild(_root, "ModalCardHost");
             MaterialLayout.Stretch(_cardHost);
@@ -221,6 +229,14 @@ namespace YARG.UI.Material10Ft
 
         private void OpenInternal(ModalKind kind, Action? onCancel)
         {
+            _closeSequence?.Kill();
+            _closeSequence = null;
+            _rootGroup.DOKill();
+            _scrimGroup.DOKill();
+            _rootGroup.alpha = 1f;
+            _rootGroup.interactable = true;
+            _rootGroup.blocksRaycasts = true;
+
             _kind = kind;
             _onCancel = onCancel;
             _onConfirm = null;
@@ -232,6 +248,8 @@ namespace YARG.UI.Material10Ft
             _textErrorTxt = null;
             _confirmCancelBg = null;
             _confirmAcceptBg = null;
+            _activeCard = null;
+            _activeCardGroup = null;
             _openedFrame = Time.frameCount;
 
             _cardHost.DestroyChildren();
@@ -249,6 +267,11 @@ namespace YARG.UI.Material10Ft
 
         private void CloseInternal(bool notifyCancel)
         {
+            if (_kind == ModalKind.None)
+            {
+                return;
+            }
+
             var cancelCb = notifyCancel ? _onCancel : null;
             _kind = ModalKind.None;
             _onCancel = null;
@@ -259,11 +282,50 @@ namespace YARG.UI.Material10Ft
             _listScroll = null;
             _textInputField = null;
             _textErrorTxt = null;
-            _cardHost.DestroyChildren();
 
+            // Block double-clicks and restore parent navigation immediately
+            _rootGroup.interactable = false;
+            _rootGroup.blocksRaycasts = false;
             RemoveNavScheme();
-            gameObject.SetActive(false);
             StateChanged?.Invoke();
+
+            _closeSequence?.Kill();
+            _closeSequence = null;
+
+            if (MaterialMotion.ReducedMotion || !gameObject.activeInHierarchy)
+            {
+                _activeCard = null;
+                _activeCardGroup = null;
+                _cardHost.DestroyChildren();
+                gameObject.SetActive(false);
+                cancelCb?.Invoke();
+                return;
+            }
+
+            var closingCard = _activeCard;
+            _activeCard = null;
+            _activeCardGroup = null;
+
+            _closeSequence = DOTween.Sequence();
+            _closeSequence.Join(_rootGroup.DOFade(0f, MaterialMotion.ModalOutSeconds).SetEase(Ease.OutQuad));
+            if (closingCard != null)
+            {
+                closingCard.DOKill();
+                _closeSequence.Join(closingCard.DOScale(0.96f, MaterialMotion.ModalOutSeconds).SetEase(Ease.OutQuad));
+            }
+            _closeSequence
+                .SetUpdate(true)
+                .SetLink(gameObject)
+                .OnComplete(() =>
+                {
+                    _closeSequence = null;
+                    if (_kind == ModalKind.None)
+                    {
+                        _cardHost.DestroyChildren();
+                        _rootGroup.alpha = 1f;
+                        gameObject.SetActive(false);
+                    }
+                });
 
             cancelCb?.Invoke();
         }
@@ -335,6 +397,10 @@ namespace YARG.UI.Material10Ft
                 csf.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
                 csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             }
+
+            _activeCard = card;
+            _activeCardGroup = card.gameObject.AddComponent<CanvasGroup>();
+            MaterialMotion.PlayModalEntrance(_scrimGroup, _activeCard, _activeCardGroup);
 
             return card;
         }
@@ -482,17 +548,22 @@ namespace YARG.UI.Material10Ft
                             if (_focusIdx != capturedIdx)
                             {
                                 _focusIdx = capturedIdx;
-                                ApplyListFocusVisuals();
+                                ApplyListFocusVisuals(animate: true);
                             }
                         });
                 }
             }
 
-            ApplyListFocusVisuals();
+            ApplyListFocusVisuals(animate: false);
+            if (_listScroll != null && _focusIdx >= 0 && _focusIdx < _listRows.Count)
+            {
+                MaterialLayout.ScrollIntoView(_listScroll, _listRows[_focusIdx].Bg.rectTransform, instant: true);
+            }
         }
 
-        private void ApplyListFocusVisuals()
+        private void ApplyListFocusVisuals(bool animate = false)
         {
+            float dur = animate ? MaterialMotion.FocusTransitionSeconds : 0f;
             for (int i = 0; i < _listRows.Count; i++)
             {
                 var opt = _options[i];
@@ -501,38 +572,39 @@ namespace YARG.UI.Material10Ft
 
                 if (focused)
                 {
-                    bg.color = MaterialTokens.FocusSurface;
+                    MaterialMotion.TweenSdfColor(bg, MaterialTokens.FocusSurface, dur);
                     bg.SetBorder(0f, Color.clear);
                     bg.SetElevationShadow(10f, -4f, 0.24f, goldGlow: false);
-                    lbl.color = opt.IsDanger ? MaterialTokens.Hex("#9D2016") : MaterialTokens.OnFocusSurface;
+                    MaterialMotion.TweenGraphicColor(lbl, opt.IsDanger ? MaterialTokens.Hex("#9D2016") : MaterialTokens.OnFocusSurface, dur);
                     lbl.fontWeight = FontWeight.Heavy;
-                    if (sub != null) sub.color = MaterialTokens.OnFocusSubtext;
-                    if (icon != null) icon.color = opt.IsDanger ? MaterialTokens.Hex("#9D2016") : MaterialTokens.OnPrimary;
+                    if (sub != null) MaterialMotion.TweenGraphicColor(sub, MaterialTokens.OnFocusSubtext, dur);
+                    if (icon != null) MaterialMotion.TweenGraphicColor(icon, opt.IsDanger ? MaterialTokens.Hex("#9D2016") : MaterialTokens.OnPrimary, dur);
                     if (badgeBg != null && badgeTxt != null)
                     {
-                        badgeBg.color = opt.IsHighlighted ? MaterialTokens.Primary : MaterialTokens.WithAlpha(MaterialTokens.OnFocusSurface, 0.12f);
-                        badgeTxt.color = opt.IsHighlighted ? MaterialTokens.OnPrimary : MaterialTokens.OnFocusSurface;
+                        MaterialMotion.TweenSdfColor(badgeBg, opt.IsHighlighted ? MaterialTokens.Primary : MaterialTokens.WithAlpha(MaterialTokens.OnFocusSurface, 0.12f), dur);
+                        MaterialMotion.TweenGraphicColor(badgeTxt, opt.IsHighlighted ? MaterialTokens.OnPrimary : MaterialTokens.OnFocusSurface, dur);
                     }
                 }
                 else
                 {
-                    bg.color = opt.IsHighlighted
+                    Color targetBg = opt.IsHighlighted
                         ? MaterialTokens.PrimaryContainer
                         : opt.IsDanger
                             ? MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.14f)
                             : MaterialTokens.SurfaceContainer;
+                    MaterialMotion.TweenSdfColor(bg, targetBg, dur);
                     bg.SetBorder(
                         opt.IsHighlighted ? 1f : opt.IsDanger ? 1f : 0f,
                         opt.IsHighlighted ? MaterialTokens.PrimarySubtleRing : opt.IsDanger ? MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.42f) : Color.clear);
                     bg.ClearShadow();
-                    lbl.color = opt.IsDanger ? MaterialTokens.ErrorWarmCrimson : MaterialTokens.OnSurface;
+                    MaterialMotion.TweenGraphicColor(lbl, opt.IsDanger ? MaterialTokens.ErrorWarmCrimson : MaterialTokens.OnSurface, dur);
                     lbl.fontWeight = opt.IsHighlighted ? FontWeight.Heavy : FontWeight.Bold;
-                    if (sub != null) sub.color = opt.IsHighlighted ? MaterialTokens.OnPrimaryContainer : MaterialTokens.OnSurfaceVariant;
-                    if (icon != null) icon.color = opt.IsDanger ? MaterialTokens.ErrorWarmCrimson : opt.IsHighlighted ? MaterialTokens.Primary : MaterialTokens.OnSurfaceVariant;
+                    if (sub != null) MaterialMotion.TweenGraphicColor(sub, opt.IsHighlighted ? MaterialTokens.OnPrimaryContainer : MaterialTokens.OnSurfaceVariant, dur);
+                    if (icon != null) MaterialMotion.TweenGraphicColor(icon, opt.IsDanger ? MaterialTokens.ErrorWarmCrimson : opt.IsHighlighted ? MaterialTokens.Primary : MaterialTokens.OnSurfaceVariant, dur);
                     if (badgeBg != null && badgeTxt != null)
                     {
-                        badgeBg.color = opt.IsHighlighted ? MaterialTokens.TertiaryContainer : MaterialTokens.SurfaceContainerHigh;
-                        badgeTxt.color = opt.IsHighlighted ? MaterialTokens.StageSage : MaterialTokens.OnSurfaceVariant;
+                        MaterialMotion.TweenSdfColor(badgeBg, opt.IsHighlighted ? MaterialTokens.TertiaryContainer : MaterialTokens.SurfaceContainerHigh, dur);
+                        MaterialMotion.TweenGraphicColor(badgeTxt, opt.IsHighlighted ? MaterialTokens.StageSage : MaterialTokens.OnSurfaceVariant, dur);
                     }
                 }
             }
@@ -796,7 +868,7 @@ namespace YARG.UI.Material10Ft
             }
 
             _focusIdx = next;
-            ApplyListFocusVisuals();
+            ApplyListFocusVisuals(animate: true);
             if (_listScroll != null && _focusIdx >= 0 && _focusIdx < _listRows.Count)
             {
                 MaterialLayout.ScrollIntoView(_listScroll, _listRows[_focusIdx].Bg.rectTransform);
@@ -821,11 +893,23 @@ namespace YARG.UI.Material10Ft
             switch (_kind)
             {
                 case ModalKind.List:
+                    if (_focusIdx >= 0 && _focusIdx < _listRows.Count)
+                    {
+                        MaterialInteractiveFeedback.PulseConfirm(_listRows[_focusIdx].Bg.rectTransform);
+                    }
                     InvokeOptionAt(_focusIdx);
                     break;
                 case ModalKind.Confirm:
-                    if (_confirmFocusIsAccept) TriggerConfirmAccept();
-                    else Cancel();
+                    if (_confirmFocusIsAccept)
+                    {
+                        if (_confirmAcceptBg != null) MaterialInteractiveFeedback.PulseConfirm(_confirmAcceptBg.rectTransform);
+                        TriggerConfirmAccept();
+                    }
+                    else
+                    {
+                        if (_confirmCancelBg != null) MaterialInteractiveFeedback.PulseConfirm(_confirmCancelBg.rectTransform);
+                        Cancel();
+                    }
                     break;
                 case ModalKind.TextInput:
                     SubmitTextInput();

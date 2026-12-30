@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using DG.Tweening;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -54,6 +55,8 @@ namespace YARG.UI.Material10Ft
         private RectTransform _tabsHost = null!;
         private RectTransform _blueDotWrap = null!;
         private TextMeshProUGUI _rightHint = null!;
+        private string? _lastActiveId;
+        private bool _hasBoundOnce;
 
         public event Action<string>? TabSelected;
 
@@ -139,6 +142,14 @@ namespace YARG.UI.Material10Ft
                 _pillPool.Add(slot);
             }
 
+            bool animateSwitch = _hasBoundOnce &&
+                !string.Equals(_lastActiveId, props.ActiveId, StringComparison.OrdinalIgnoreCase) &&
+                _tabsHost.gameObject.activeInHierarchy &&
+                !MaterialMotion.ReducedMotion;
+            _hasBoundOnce = true;
+            _lastActiveId = props.ActiveId;
+            float fadeDur = animateSwitch ? MaterialMotion.TabCrossfadeSeconds : 0f;
+
             for (int i = 0; i < _pillPool.Count; i++)
             {
                 var slot = _pillPool[i];
@@ -168,15 +179,16 @@ namespace YARG.UI.Material10Ft
 
                     if (!slot.Root.gameObject.activeSelf) slot.Root.gameObject.SetActive(true);
                     slot.CapturedId = item.Id;
-                    slot.Bg.color = bg;
+                    MaterialMotion.TweenSdfColor(slot.Bg, bg, fadeDur, Ease.OutQuad);
 
                     bool hasDot = item.LeadingDotColor.HasValue;
                     if (slot.DotRt.gameObject.activeSelf != hasDot) slot.DotRt.gameObject.SetActive(hasDot);
                     if (hasDot)
                     {
-                        slot.DotImg.color = active
+                        Color dotCol = active
                             ? (props.InvertedActiveFill ? MaterialTokens.OnFocusSurface : MaterialTokens.Primary)
                             : item.LeadingDotColor!.Value;
+                        MaterialMotion.TweenGraphicColor(slot.DotImg, dotCol, fadeDur, Ease.OutQuad);
                     }
 
                     string text = !string.IsNullOrWhiteSpace(item.CountText)
@@ -186,11 +198,20 @@ namespace YARG.UI.Material10Ft
                     {
                         slot.LabelTxt.text = text;
                     }
-                    slot.LabelTxt.color = labelColor;
+                    MaterialMotion.TweenGraphicColor(slot.LabelTxt, labelColor, fadeDur, Ease.OutQuad);
                     slot.LabelTxt.fontWeight = active ? FontWeight.Heavy : FontWeight.SemiBold;
+
+                    if (animateSwitch && active)
+                    {
+                        MaterialMotion.PulsePill(slot.Root);
+                    }
                 }
                 else if (slot.Root.gameObject.activeSelf)
                 {
+                    slot.Bg.DOKill();
+                    slot.LabelTxt.DOKill();
+                    slot.Root.DOKill();
+                    slot.Root.localScale = Vector3.one;
                     slot.Root.gameObject.SetActive(false);
                 }
             }

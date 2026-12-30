@@ -1108,6 +1108,10 @@ namespace YARG.Menu.ProfileList
         // BUILD REAL GPU-SDF RENAME MODAL
         // =========================================================================
 
+        private CanvasGroup? _renameScrimGroup;
+        private RectTransform? _renameCardRt;
+        private CanvasGroup? _renameCardGroup;
+
         private void BuildRenameModal(RectTransform host)
         {
             _renameModalRoot = MaterialLayout.CreateChild(host, "RenameProfileModal");
@@ -1120,7 +1124,8 @@ namespace YARG.Menu.ProfileList
                 radius: 0,
                 raycastTarget: true);
             MaterialLayout.Stretch(scrim);
-            MaterialLayout.MakeInteractive(scrim, CloseRenameModal);
+            _renameScrimGroup = scrim.gameObject.AddComponent<CanvasGroup>();
+            MaterialLayout.MakeInteractive(scrim, CloseRenameModal, tactileFeedback: false);
 
             var card = MaterialLayout.CreateSdfSurface(
                 _renameModalRoot,
@@ -1133,6 +1138,8 @@ namespace YARG.Menu.ProfileList
                 shadowOffsetY: -12f,
                 shadowAlpha: 0.65f,
                 raycastTarget: true).rectTransform;
+            _renameCardRt = card;
+            _renameCardGroup = card.gameObject.AddComponent<CanvasGroup>();
             card.anchorMin = new Vector2(0.5f, 0.5f);
             card.anchorMax = new Vector2(0.5f, 0.5f);
             card.pivot = new Vector2(0.5f, 0.5f);
@@ -2513,6 +2520,7 @@ namespace YARG.Menu.ProfileList
             _renameModalRoot.gameObject.SetActive(true);
             _renameModalRoot.SetAsLastSibling();
             _renameModalOpen = true;
+            MaterialMotion.PlayModalEntrance(_renameScrimGroup, _renameCardRt, _renameCardGroup);
             _renameInputField.Select();
             _renameInputField.ActivateInputField();
             _renameInputField.caretPosition = rigName.Length;
@@ -2592,6 +2600,7 @@ namespace YARG.Menu.ProfileList
             PlayerContainer.SaveProfiles();
             ToastManager.ToastInformation($"Input Calibration -> {prof.InputCalibrationMilliseconds:+#;-#;0} ms");
             RefreshScreen();
+            MaterialMotion.PulseValueText(_edCalibVal);
         }
 
         private void ToggleBotAssistFocused()
@@ -2614,6 +2623,7 @@ namespace YARG.Menu.ProfileList
                 ? "Default Capo Policy: Move Physical Capo"
                 : "Default Capo Policy: Keep Original Capo (Drop Pedal)");
             RefreshScreen();
+            MaterialMotion.PulseValueText(_edCapoPolicyVal);
         }
 
         private static string FormatInstrumentTypeLabel(GameMode mode) => mode switch
@@ -2812,6 +2822,7 @@ namespace YARG.Menu.ProfileList
             }
 
             RefreshScreen();
+            MaterialMotion.PulseValueText(_edBleedGuardVal);
         }
 
         private void OpenQuickVocalMicPicker()

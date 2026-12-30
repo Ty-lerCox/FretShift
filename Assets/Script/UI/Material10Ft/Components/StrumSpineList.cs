@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using DG.Tweening;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -114,6 +115,8 @@ namespace YARG.UI.Material10Ft
 
             public RectTransform? FocusArrowCta;
             public int BoundIndex;
+            public bool? WasFocused;
+            public Tweener? FocusTween;
         }
 
         private readonly StrumSpineOptions _options;
@@ -198,12 +201,15 @@ namespace YARG.UI.Material10Ft
                 }
                 else if (row.Root.gameObject.activeSelf)
                 {
+                    row.FocusTween?.Kill();
+                    row.FocusTween = null;
+                    row.WasFocused = null;
                     row.Root.gameObject.SetActive(false);
                 }
             }
 
             _focusedIndex = _rows.Count > 0 ? Mathf.Clamp(_focusedIndex, 0, _rows.Count - 1) : 0;
-            ApplyFocusVisuals(scrollToFocused: false);
+            ApplyFocusVisuals(scrollToFocused: false, animate: false);
         }
 
         public void SetFocusHighlightVisible(bool visible)
@@ -213,7 +219,7 @@ namespace YARG.UI.Material10Ft
                 return;
             }
             _focusHighlightActive = visible;
-            ApplyFocusVisuals(scrollToFocused: false);
+            ApplyFocusVisuals(scrollToFocused: false, animate: true);
         }
 
         public void SetFocusedIndex(int index, bool notify = false, bool scrollToFocused = true)
@@ -227,7 +233,7 @@ namespace YARG.UI.Material10Ft
             int clamped = ((index % _rows.Count) + _rows.Count) % _rows.Count;
             bool changed = clamped != _focusedIndex;
             _focusedIndex = clamped;
-            ApplyFocusVisuals(scrollToFocused);
+            ApplyFocusVisuals(scrollToFocused, animate: changed);
 
             if (notify && changed)
             {
@@ -249,6 +255,7 @@ namespace YARG.UI.Material10Ft
         {
             if (_focusedIndex >= 0 && _focusedIndex < _rows.Count)
             {
+                MaterialInteractiveFeedback.PulseConfirm(_rows[_focusedIndex].Root);
                 ItemConfirmed?.Invoke(_focusedIndex);
             }
         }
@@ -421,6 +428,9 @@ namespace YARG.UI.Material10Ft
 
         private void BindPooledRow(MountedRow row, SpineRowProps props, int index)
         {
+            row.FocusTween?.Kill();
+            row.FocusTween = null;
+            row.WasFocused = null;
             row.Props = props;
             row.BoundIndex = index;
 
@@ -564,37 +574,45 @@ namespace YARG.UI.Material10Ft
             }
         }
 
-        private void ApplyFocusVisuals(bool scrollToFocused)
+        private void ApplyFocusVisuals(bool scrollToFocused, bool animate = false)
         {
+            bool allowTween = animate && !MaterialMotion.ReducedMotion;
+
             for (int i = 0; i < _rows.Count; i++)
             {
                 bool focused = _focusHighlightActive && i == _focusedIndex;
                 var row = _rows[i];
-                var props = row.Props;
 
-                float idleAlpha = props.IsLockedRow ? 0.56f : _options.UnfocusedAlpha;
-                row.Group.alpha = focused ? 1f : idleAlpha;
-
-                // M3 Expressive 10-Foot Warm Alabaster (#F6F3EC) Inverted Focus Pill
-                if (focused)
+                if (allowTween && row.WasFocused.HasValue && row.WasFocused.Value == focused)
                 {
-                    row.Bg.color = MaterialTokens.FocusSurface;
-                    row.Bg.SetUniformRadius(_options.FocusedRowRadius);
-                    row.Bg.SetBorder(0f, Color.clear);
-                    row.Bg.SetElevationShadow(28f, -12f, 0.52f, goldGlow: false);
+                    continue;
                 }
-                else
-                {
-                    row.Bg.color = _options.TransparentUnfocusedRows
+
+                bool rowTransition = allowTween && row.WasFocused.HasValue && row.WasFocused.Value != focused && row.Root.gameObject.activeInHierarchy;
+                row.WasFocused = focused;
+                row.FocusTween?.Kill();
+                row.FocusTween = null;
+
+                var props = row.Props;
+                float targetAlpha = focused ? 1f : (props.IsLockedRow ? 0.56f : _options.UnfocusedAlpha);
+                Color targetBgColor = focused
+                    ? MaterialTokens.FocusSurface
+                    : _options.TransparentUnfocusedRows
                         ? Color.clear
                         : props.IsCreateActionRow
                             ? MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerLow, 0.65f)
                             : MaterialTokens.SurfaceContainerLow;
-                    row.Bg.SetUniformRadius(_options.RowRadius);
+
+                row.Bg.SetUniformRadius(focused ? _options.FocusedRowRadius : _options.RowRadius);
+                if (focused)
+                {
+                    row.Bg.SetBorder(0f, Color.clear);
+                }
+                else
+                {
                     row.Bg.SetBorder(
                         props.IsCreateActionRow ? 1.5f : 0f,
                         props.IsCreateActionRow ? MaterialTokens.EmptySeatDashedBorder : Color.clear);
-                    row.Bg.ClearShadow();
                 }
 
                 float targetHeight = focused && (_options.FocusStyle == SpineFocusStyle.SolidCyanPill || _options.FocusedRowHeight > _options.RowHeight)
@@ -605,52 +623,64 @@ namespace YARG.UI.Material10Ft
                 float titleSize = focused ? _options.FocusedTitleFontSize : _options.TitleFontSize;
                 row.TitleTxt.fontSize = titleSize;
                 row.TitleTxt.fontWeight = focused ? FontWeight.Heavy : FontWeight.Bold;
-                row.TitleTxt.color = focused
+                Color targetTitleColor = focused
                     ? MaterialTokens.OnFocusSurface
                     : _options.TransparentUnfocusedRows
                         ? MaterialTokens.WithAlpha(MaterialTokens.OnSurface, 0.86f)
                         : MaterialTokens.OnSurface;
                 MaterialLayout.SetLayout(row.TitleTxt, height: MaterialLayout.SafeLineHeight(titleSize), flexW: 1f, flexH: 0f);
 
-                row.SubTxt.color = focused ? MaterialTokens.OnFocusSubtext : MaterialTokens.OnSurfaceVariant;
+                Color targetSubColor = focused ? MaterialTokens.OnFocusSubtext : MaterialTokens.OnSurfaceVariant;
                 row.SubTxt.fontWeight = focused ? FontWeight.SemiBold : FontWeight.Medium;
 
-                if (row.LeadIconImg != null && row.LeadIconWrap != null && row.LeadIconWrap.gameObject.activeSelf)
-                {
-                    row.LeadIconImg.color = focused ? MaterialTokens.OnPrimary : MaterialTokens.OnSurfaceVariant;
-                }
+                bool hasLeadIcon = row.LeadIconImg != null && row.LeadIconWrap != null && row.LeadIconWrap.gameObject.activeSelf;
+                Color targetIconColor = focused ? MaterialTokens.OnPrimary : MaterialTokens.OnSurfaceVariant;
 
-                if (row.EmblemBg != null && row.EmblemTxt != null && row.EmblemRt != null && row.EmblemRt.gameObject.activeSelf)
-                {
-                    row.EmblemBg.color = focused ? MaterialTokens.Primary : props.EmblemBg;
-                    row.EmblemTxt.color = focused ? MaterialTokens.OnPrimary : props.EmblemTextColor;
-                }
+                bool hasEmblem = row.EmblemBg != null && row.EmblemTxt != null && row.EmblemRt != null && row.EmblemRt.gameObject.activeSelf;
+                Color targetEmblemBg = focused ? MaterialTokens.Primary : props.EmblemBg;
+                Color targetEmblemTxt = focused ? MaterialTokens.OnPrimary : props.EmblemTextColor;
 
-                if (row.MidPillBg != null && row.MidPillTxt != null && row.MidPillRt != null && row.MidPillRt.gameObject.activeSelf)
+                bool hasMidPill = row.MidPillBg != null && row.MidPillTxt != null && row.MidPillRt != null && row.MidPillRt.gameObject.activeSelf;
+                Color targetMidBg = MaterialTokens.SurfaceContainerHigh;
+                Color targetMidTxt = MaterialTokens.OnSurfaceVariant;
+                if (hasMidPill)
                 {
                     if (focused)
                     {
-                        row.MidPillBg.color = MaterialTokens.OnPrimary;
-                        row.MidPillTxt.color = MaterialTokens.OnPrimaryContainer;
+                        targetMidBg = MaterialTokens.OnPrimary;
+                        targetMidTxt = MaterialTokens.OnPrimaryContainer;
                     }
                     else if (props.MiddlePillHighlighted)
                     {
-                        row.MidPillBg.color = MaterialTokens.WithAlpha(MaterialTokens.PrimaryContainer, 0.82f);
-                        row.MidPillTxt.color = MaterialTokens.OnPrimaryContainer;
-                    }
-                    else
-                    {
-                        row.MidPillBg.color = MaterialTokens.SurfaceContainerHigh;
-                        row.MidPillTxt.color = MaterialTokens.OnSurfaceVariant;
+                        targetMidBg = MaterialTokens.WithAlpha(MaterialTokens.PrimaryContainer, 0.82f);
+                        targetMidTxt = MaterialTokens.OnPrimaryContainer;
                     }
                 }
 
                 bool showFocusArrow = focused && _options.ShowFocusGoldArrowCta;
                 if (row.FocusArrowCta != null && row.FocusArrowCta.gameObject.activeSelf != showFocusArrow)
                 {
+                    row.FocusArrowCta.DOKill();
                     row.FocusArrowCta.gameObject.SetActive(showFocusArrow);
+                    if (showFocusArrow && rowTransition)
+                    {
+                        row.FocusArrowCta.localScale = new Vector3(0.75f, 0.75f, 1f);
+                        row.FocusArrowCta.DOScale(1f, 0.13f)
+                            .SetEase(Ease.OutBack)
+                            .SetUpdate(true)
+                            .SetLink(row.FocusArrowCta.gameObject)
+                            .SetTarget(row.FocusArrowCta);
+                    }
+                    else
+                    {
+                        row.FocusArrowCta.localScale = Vector3.one;
+                    }
                 }
 
+                bool showCue = false;
+                Color targetCueBg = Color.clear;
+                Color targetCueTxt = props.RightCueColor;
+                Color targetCueSubTxt = MaterialTokens.OnSurface;
                 if (row.CueWrap != null && row.CueBg != null && row.CueTxt != null)
                 {
                     if (showFocusArrow)
@@ -665,6 +695,7 @@ namespace YARG.UI.Material10Ft
                         row.CueWrap.gameObject.SetActive(hasCue);
                         if (hasCue)
                         {
+                            showCue = true;
                             string cueLabel = focused && !string.IsNullOrWhiteSpace(props.FocusedRightCueText)
                                 ? props.FocusedRightCueText!
                                 : props.RightCueText ?? string.Empty;
@@ -673,19 +704,134 @@ namespace YARG.UI.Material10Ft
                             if (focused)
                             {
                                 bool hadPill = props.RightCueBg.HasValue && props.RightCueBg.Value.a > 0.02f;
-                                row.CueBg.color = hadPill ? MaterialTokens.Primary : Color.clear;
-                                row.CueTxt.color = hadPill ? MaterialTokens.OnPrimary : MaterialTokens.Hex("#8B5700");
-                                if (row.CueSubTxt != null) row.CueSubTxt.color = MaterialTokens.OnFocusSurface;
+                                targetCueBg = hadPill ? MaterialTokens.Primary : Color.clear;
+                                targetCueTxt = hadPill ? MaterialTokens.OnPrimary : MaterialTokens.Hex("#8B5700");
+                                targetCueSubTxt = MaterialTokens.OnFocusSurface;
                             }
                             else
                             {
-                                row.CueBg.color = props.RightCueBg ?? Color.clear;
-                                row.CueTxt.color = props.RightCueColor;
-                                if (row.CueSubTxt != null) row.CueSubTxt.color = MaterialTokens.OnSurface;
+                                targetCueBg = props.RightCueBg ?? Color.clear;
+                                targetCueTxt = props.RightCueColor;
+                                targetCueSubTxt = MaterialTokens.OnSurface;
                             }
                         }
                     }
                 }
+
+                if (!rowTransition)
+                {
+                    row.Group.alpha = targetAlpha;
+                    row.Bg.color = targetBgColor;
+                    if (row.Bg.UseGradient)
+                    {
+                        row.Bg.GradientColor = targetBgColor;
+                    }
+                    if (focused)
+                    {
+                        row.Bg.SetElevationShadow(28f, -12f, 0.52f, goldGlow: false);
+                    }
+                    else
+                    {
+                        row.Bg.ClearShadow();
+                    }
+
+                    row.TitleTxt.color = targetTitleColor;
+                    row.SubTxt.color = targetSubColor;
+                    if (hasLeadIcon) row.LeadIconImg!.color = targetIconColor;
+                    if (hasEmblem)
+                    {
+                        row.EmblemBg!.color = targetEmblemBg;
+                        row.EmblemTxt!.color = targetEmblemTxt;
+                    }
+                    if (hasMidPill)
+                    {
+                        row.MidPillBg!.color = targetMidBg;
+                        row.MidPillTxt!.color = targetMidTxt;
+                    }
+                    if (showCue)
+                    {
+                        row.CueBg!.color = targetCueBg;
+                        row.CueTxt!.color = targetCueTxt;
+                        if (row.CueSubTxt != null) row.CueSubTxt.color = targetCueSubTxt;
+                    }
+                    continue;
+                }
+
+                // Cohesive single-tween 110 ms M3 focus transition (preserving SdfRoundedImage gradients cleanly)
+                float startAlpha = row.Group.alpha;
+                Color startBg1 = row.Bg.color;
+                bool bgHadGradient = row.Bg.UseGradient;
+                Color startBg2 = bgHadGradient ? row.Bg.GradientColor : startBg1;
+                float startShadowAlpha = row.Bg.ShadowAlpha;
+                float targetShadowAlpha = focused ? 0.52f : 0f;
+                if (focused)
+                {
+                    row.Bg.SetElevationShadow(28f, -12f, startShadowAlpha, goldGlow: false);
+                }
+
+                Color startTitleCol = row.TitleTxt.color;
+                Color startSubCol = row.SubTxt.color;
+                Color startIconCol = hasLeadIcon ? row.LeadIconImg!.color : targetIconColor;
+                Color startEmbBg = hasEmblem ? row.EmblemBg!.color : targetEmblemBg;
+                Color startEmbTxt = hasEmblem ? row.EmblemTxt!.color : targetEmblemTxt;
+                Color startMidBg = hasMidPill ? row.MidPillBg!.color : targetMidBg;
+                Color startMidTxt = hasMidPill ? row.MidPillTxt!.color : targetMidTxt;
+                Color startCueBg = showCue ? row.CueBg!.color : targetCueBg;
+                Color startCueTxt = showCue ? row.CueTxt!.color : targetCueTxt;
+                Color startCueSub = showCue && row.CueSubTxt != null ? row.CueSubTxt.color : targetCueSubTxt;
+
+                row.FocusTween = DOTween.To(
+                        () => 0f,
+                        t =>
+                        {
+                            row.Group.alpha = Mathf.Lerp(startAlpha, targetAlpha, t);
+                            row.Bg.color = Color.LerpUnclamped(startBg1, targetBgColor, t);
+                            if (bgHadGradient)
+                            {
+                                row.Bg.GradientColor = Color.LerpUnclamped(startBg2, targetBgColor, t);
+                            }
+                            row.Bg.ShadowAlpha = Mathf.Lerp(startShadowAlpha, targetShadowAlpha, t);
+
+                            row.TitleTxt.color = Color.LerpUnclamped(startTitleCol, targetTitleColor, t);
+                            row.SubTxt.color = Color.LerpUnclamped(startSubCol, targetSubColor, t);
+                            if (hasLeadIcon && row.LeadIconImg != null)
+                            {
+                                row.LeadIconImg.color = Color.LerpUnclamped(startIconCol, targetIconColor, t);
+                            }
+                            if (hasEmblem && row.EmblemBg != null && row.EmblemTxt != null)
+                            {
+                                row.EmblemBg.color = Color.LerpUnclamped(startEmbBg, targetEmblemBg, t);
+                                row.EmblemTxt.color = Color.LerpUnclamped(startEmbTxt, targetEmblemTxt, t);
+                            }
+                            if (hasMidPill && row.MidPillBg != null && row.MidPillTxt != null)
+                            {
+                                row.MidPillBg.color = Color.LerpUnclamped(startMidBg, targetMidBg, t);
+                                row.MidPillTxt.color = Color.LerpUnclamped(startMidTxt, targetMidTxt, t);
+                            }
+                            if (showCue && row.CueBg != null && row.CueTxt != null)
+                            {
+                                row.CueBg.color = Color.LerpUnclamped(startCueBg, targetCueBg, t);
+                                row.CueTxt.color = Color.LerpUnclamped(startCueTxt, targetCueTxt, t);
+                                if (row.CueSubTxt != null)
+                                {
+                                    row.CueSubTxt.color = Color.LerpUnclamped(startCueSub, targetCueSubTxt, t);
+                                }
+                            }
+                        },
+                        1f,
+                        MaterialMotion.FocusTransitionSeconds)
+                    .SetEase(Ease.OutCubic)
+                    .SetUpdate(true)
+                    .SetLink(row.Root.gameObject)
+                    .OnComplete(() =>
+                    {
+                        row.FocusTween = null;
+                        if (!focused && row.Bg != null)
+                        {
+                            row.Bg.ClearShadow();
+                        }
+                    })
+                    .OnKill(() => row.FocusTween = null);
             }
 
             if (scrollToFocused && _scroll != null && _focusedIndex >= 0 && _focusedIndex < _rows.Count)

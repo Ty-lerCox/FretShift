@@ -62,6 +62,7 @@ namespace YARG.Menu.DifficultySelect
         private int _focusedSeatIndex;
         private int _currentTranspose;
         private string _lastAutoResolvedSongHash = string.Empty;
+        private Guid? _pendingDiffPulseProfileId;
         private CancellationTokenSource? _albumCts;
         private HashWrapper? _loadedAlbumHash;
 
@@ -1165,6 +1166,12 @@ namespace YARG.Menu.DifficultySelect
                         MaterialLayout.SetLayout(dSub, height: 18f, flexW: 0f, flexH: 0f);
                     }
 
+                    if (selected && _pendingDiffPulseProfileId.HasValue && _pendingDiffPulseProfileId.Value == profile.Id)
+                    {
+                        _pendingDiffPulseProfileId = null;
+                        MaterialMotion.PulseValueText(dLbl);
+                    }
+
                     if (diffCharted)
                     {
                         var capturedDiff = diff;
@@ -1188,6 +1195,7 @@ namespace YARG.Menu.DifficultySelect
                             {
                                 YARG.Online.OnlineSessionManager.SyncLocalSeatsToSession();
                             }
+                            _pendingDiffPulseProfileId = capturedProf.Id;
                             RefreshScreen();
                         });
                     }
@@ -1370,6 +1378,7 @@ namespace YARG.Menu.DifficultySelect
                 {
                     YARG.Online.OnlineSessionManager.SyncLocalSeatsToSession();
                 }
+                _pendingDiffPulseProfileId = profile.Id;
                 RefreshScreen();
             }
         }
@@ -1476,6 +1485,7 @@ namespace YARG.Menu.DifficultySelect
             }
 
             RefreshScreen();
+            MaterialMotion.PulseValueText(_keyCapoValTxt);
         }
 
         private (PlayerAccountRecord? Account, int MinMidi, int MaxMidi) ResolveLobbyVocalistRange()
@@ -1913,6 +1923,7 @@ namespace YARG.Menu.DifficultySelect
                     (byte) YARG.Settings.SettingsManager.Settings.NoFail.Value);
             }
             RefreshScreen();
+            MaterialMotion.PulseValueText(_keyCapoValTxt);
         }
 
 #if UNITY_EDITOR || YARG_DEV_BUILD

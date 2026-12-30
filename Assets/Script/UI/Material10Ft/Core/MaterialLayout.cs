@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using DG.Tweening;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -543,6 +544,9 @@ namespace YARG.UI.Material10Ft
                 raycastTarget: true);
             handle.rectTransform.sizeDelta = new Vector2(8f, thumbHeight);
 
+            var thumbHalo = AttachSliderThumbFeedback(host.gameObject, handle.rectTransform);
+            _ = thumbHalo;
+
             var slider = host.gameObject.AddComponent<Slider>();
             slider.fillRect = fill.rectTransform;
             slider.handleRect = handle.rectTransform;
@@ -563,7 +567,42 @@ namespace YARG.UI.Material10Ft
         }
 
         /// <summary>
-        /// Creates an M3 Expressive 56x32px toggle switch with a 24px circular thumb &amp; inset checkmark.
+        /// Attaches a translucent Studio Gold M3 halo and smooth 100 ms <c>OutQuad</c> hover/drag thumb scale
+        /// (<c>1.0 -&gt; 1.18</c>) to any uGUI slider track + thumb handle pair.
+        /// </summary>
+        public static SdfRoundedImage AttachSliderThumbFeedback(GameObject pointerHost, RectTransform thumbRt)
+        {
+            var haloRt = CreateChild(thumbRt, "M3ThumbGoldHalo");
+            Stretch(haloRt, -6f, -5f, -6f, -5f);
+            SetLayout(haloRt, ignoreLayout: true);
+
+            var haloSdf = haloRt.gameObject.AddComponent<SdfRoundedImage>();
+            haloSdf.IsPill = true;
+            haloSdf.raycastTarget = false;
+            haloSdf.EnableDither = false;
+            haloSdf.color = MaterialTokens.WithAlpha(MaterialTokens.Primary, 0f);
+            haloSdf.SetBorder(2f, MaterialTokens.WithAlpha(MaterialTokens.Primary, 0f));
+
+            if (!pointerHost.TryGetComponent<SliderThumbFeedbackRelay>(out var relay))
+            {
+                relay = pointerHost.AddComponent<SliderThumbFeedbackRelay>();
+            }
+            relay.Bind(thumbRt, haloSdf);
+            return haloSdf;
+        }
+
+        public static void PulseSliderThumbStep(GameObject? pointerHost)
+        {
+            if (pointerHost != null && pointerHost.TryGetComponent<SliderThumbFeedbackRelay>(out var relay))
+            {
+                relay.PulseStep();
+            }
+        }
+
+        /// <summary>
+        /// Creates an M3 Expressive 56x32px toggle switch with an explicitly anchored 24px circular thumb
+        /// (<c>x = 16</c> Off, <c>x = 40</c> On), smooth 160 ms <c>OutBack</c> glide, track color interpolation,
+        /// brief thumb width stretch, and checkmark scale pop.
         /// </summary>
         public static RectTransform CreateSdfSwitch(
             Transform parent,
@@ -571,35 +610,57 @@ namespace YARG.UI.Material10Ft
             bool isOn,
             Action? onToggle = null)
         {
+            bool hasPreviousState = false;
+            bool previousIsOn = isOn;
+            if (parent.gameObject.activeInHierarchy)
+            {
+                if (!parent.TryGetComponent<SwitchHostStateMemory>(out var mem))
+                {
+                    mem = parent.gameObject.AddComponent<SwitchHostStateMemory>();
+                }
+                hasPreviousState = mem.TryRecordAndDiff(name, isOn, out previousIsOn);
+            }
+
+            bool animateTransition = hasPreviousState && previousIsOn != isOn && !MaterialMotion.ReducedMotion;
+            bool initialVisualOn = animateTransition ? previousIsOn : isOn;
+
             var track = CreateSdfPill(
                 parent,
                 name,
-                isOn ? MaterialTokens.Primary : MaterialTokens.SurfaceContainerHighest,
-                borderColor: isOn ? null : MaterialTokens.EmptySeatDashedBorder,
-                borderThickness: isOn ? 0f : 1.5f,
+                initialVisualOn ? MaterialTokens.Primary : MaterialTokens.SurfaceContainerHighest,
+                borderColor: initialVisualOn ? null : MaterialTokens.EmptySeatDashedBorder,
+                borderThickness: initialVisualOn ? 0f : 1.5f,
                 raycastTarget: onToggle != null);
             SetLayout(track, width: 56f, height: 32f, flexW: 0f, flexH: 0f);
-            AddHLayout(
-                track,
-                padding: new RectOffset(4, 4, 4, 4),
-                align: isOn ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft);
 
             var thumb = CreateSdfPill(
                 track.rectTransform,
                 "Thumb",
-                isOn ? MaterialTokens.OnPrimary : MaterialTokens.OnSurfaceVariant);
-            SetLayout(thumb, width: 24f, height: 24f, flexW: 0f, flexH: 0f);
-            AddHLayout(thumb, align: TextAnchor.MiddleCenter);
+                initialVisualOn ? MaterialTokens.OnPrimary : MaterialTokens.OnSurfaceVariant);
+            var thumbRt = thumb.rectTransform;
+            thumbRt.anchorMin = new Vector2(0f, 0.5f);
+            thumbRt.anchorMax = new Vector2(0f, 0.5f);
+            thumbRt.pivot = new Vector2(0.5f, 0.5f);
+            thumbRt.sizeDelta = new Vector2(24f, 24f);
+            thumbRt.anchoredPosition = new Vector2(initialVisualOn ? 40f : 16f, 0f);
 
-            if (isOn)
+            var chk = CreateChild(thumbRt, "Check");
+            chk.anchorMin = new Vector2(0.5f, 0.5f);
+            chk.anchorMax = new Vector2(0.5f, 0.5f);
+            chk.pivot = new Vector2(0.5f, 0.5f);
+            chk.sizeDelta = new Vector2(14f, 14f);
+            chk.anchoredPosition = Vector2.zero;
+            var chkImg = chk.gameObject.AddComponent<Image>();
+            chkImg.sprite = MaterialTokens.GetCheckmarkSprite();
+            chkImg.preserveAspect = true;
+            chkImg.color = MaterialTokens.Primary;
+            chkImg.raycastTarget = false;
+            chk.localScale = initialVisualOn ? Vector3.one : Vector3.zero;
+            chk.gameObject.SetActive(initialVisualOn);
+
+            if (animateTransition)
             {
-                var chk = CreateChild(thumb.rectTransform, "Check");
-                SetLayout(chk, width: 14f, height: 14f, flexW: 0f, flexH: 0f);
-                var chkImg = chk.gameObject.AddComponent<Image>();
-                chkImg.sprite = MaterialTokens.GetCheckmarkSprite();
-                chkImg.preserveAspect = true;
-                chkImg.color = MaterialTokens.Primary;
-                chkImg.raycastTarget = false;
+                MaterialMotion.ApplySwitchVisualState(track, thumb, chk, isOn, animate: true);
             }
 
             if (onToggle != null)
@@ -849,11 +910,12 @@ namespace YARG.UI.Material10Ft
             scroll.scrollSensitivity = 36f;
 
             scrollRt.gameObject.AddComponent<ScrollWheelHoverGuard>();
+            scrollRt.gameObject.AddComponent<ScrollTweenTracker>();
 
             return scroll;
         }
 
-        public static void StepScrollRect(ScrollRect? scroll, int direction, float pixelsPerStep = 104f)
+        public static void StepScrollRect(ScrollRect? scroll, int direction, float pixelsPerStep = 104f, bool instant = false)
         {
             if (scroll == null || scroll.viewport == null || scroll.content == null)
             {
@@ -870,10 +932,14 @@ namespace YARG.UI.Material10Ft
 
             ResetHoverGuardForNewScreen();
             float deltaNorm = (pixelsPerStep * direction) / scrollable;
-            scroll.verticalNormalizedPosition = Mathf.Clamp01(scroll.verticalNormalizedPosition - deltaNorm);
+
+            var tracker = GetOrAddScrollTracker(scroll);
+            float baseNorm = tracker.HasActiveTarget ? tracker.TargetNormalized : scroll.verticalNormalizedPosition;
+            float targetNorm = Mathf.Clamp01(baseNorm - deltaNorm);
+            tracker.TweenToVertical(scroll, targetNorm, instant);
         }
 
-        public static void ScrollIntoView(ScrollRect? scroll, RectTransform? item, float margin = 12f)
+        public static void ScrollIntoView(ScrollRect? scroll, RectTransform? item, float margin = 12f, bool instant = false)
         {
             if (scroll == null || item == null || scroll.viewport == null || scroll.content == null)
             {
@@ -883,10 +949,12 @@ namespace YARG.UI.Material10Ft
             Canvas.ForceUpdateCanvases();
             LayoutRebuilder.ForceRebuildLayoutImmediate(scroll.content);
 
+            var tracker = GetOrAddScrollTracker(scroll);
             float contentHeight = scroll.content.rect.height;
             float viewportHeight = scroll.viewport.rect.height;
             if (contentHeight <= viewportHeight + 1f)
             {
+                tracker.KillActiveTween();
                 scroll.verticalNormalizedPosition = 1f;
                 return;
             }
@@ -897,7 +965,8 @@ namespace YARG.UI.Material10Ft
             float bottomInContent = -scroll.content.InverseTransformPoint(itemWorldBottom).y;
 
             float scrollable = contentHeight - viewportHeight;
-            float currentOffset = (1f - scroll.verticalNormalizedPosition) * scrollable;
+            float referenceNorm = tracker.HasActiveTarget ? tracker.TargetNormalized : scroll.verticalNormalizedPosition;
+            float currentOffset = (1f - referenceNorm) * scrollable;
 
             float targetOffset = currentOffset;
             if (topInContent - margin < currentOffset)
@@ -909,10 +978,24 @@ namespace YARG.UI.Material10Ft
                 targetOffset = Mathf.Min(scrollable, bottomInContent + margin - viewportHeight);
             }
 
-            scroll.verticalNormalizedPosition = Mathf.Clamp01(1f - targetOffset / scrollable);
+            float targetNorm = Mathf.Clamp01(1f - targetOffset / scrollable);
+            tracker.TweenToVertical(scroll, targetNorm, instant);
         }
 
-        public static Button MakeInteractive(RectTransform target, Action onClick, Action? onHover = null)
+        private static ScrollTweenTracker GetOrAddScrollTracker(ScrollRect scroll)
+        {
+            if (!scroll.TryGetComponent<ScrollTweenTracker>(out var tracker))
+            {
+                tracker = scroll.gameObject.AddComponent<ScrollTweenTracker>();
+            }
+            return tracker;
+        }
+
+        public static Button MakeInteractive(
+            RectTransform target,
+            Action onClick,
+            Action? onHover = null,
+            bool tactileFeedback = true)
         {
             if (!target.TryGetComponent<Graphic>(out var graphic))
             {
@@ -939,6 +1022,19 @@ namespace YARG.UI.Material10Ft
             btn.onClick.RemoveAllListeners();
             btn.onClick.AddListener(() => onClick());
 
+            if (tactileFeedback)
+            {
+                if (!target.TryGetComponent<MaterialInteractiveFeedback>(out var feedback))
+                {
+                    feedback = target.gameObject.AddComponent<MaterialInteractiveFeedback>();
+                }
+                feedback.FeedbackEnabled = true;
+            }
+            else if (target.TryGetComponent<MaterialInteractiveFeedback>(out var existingFeedback))
+            {
+                existingFeedback.FeedbackEnabled = false;
+            }
+
             if (onHover != null)
             {
                 if (!target.TryGetComponent<HoverGuard>(out var relay))
@@ -952,6 +1048,269 @@ namespace YARG.UI.Material10Ft
         }
 
         public static void ResetHoverGuardForNewScreen() => HoverGuard.ResetForNewMenu();
+
+        private sealed class SwitchHostStateMemory : MonoBehaviour
+        {
+            private readonly Dictionary<string, bool> _states = new(StringComparer.Ordinal);
+
+            public bool TryRecordAndDiff(string key, bool newState, out bool previousState)
+            {
+                if (_states.TryGetValue(key, out previousState))
+                {
+                    _states[key] = newState;
+                    return true;
+                }
+
+                previousState = newState;
+                _states[key] = newState;
+                return false;
+            }
+
+            private void OnDisable()
+            {
+                _states.Clear();
+            }
+        }
+
+        private sealed class SliderThumbFeedbackRelay :
+            MonoBehaviour,
+            IPointerEnterHandler,
+            IPointerExitHandler,
+            IPointerDownHandler,
+            IPointerUpHandler,
+            IBeginDragHandler,
+            IEndDragHandler
+        {
+            private RectTransform? _thumbRt;
+            private SdfRoundedImage? _haloSdf;
+            private bool _hovered;
+            private bool _dragging;
+
+            public void Bind(RectTransform thumbRt, SdfRoundedImage haloSdf)
+            {
+                _thumbRt = thumbRt;
+                _haloSdf = haloSdf;
+            }
+
+            public void OnPointerEnter(PointerEventData eventData)
+            {
+                _hovered = true;
+                UpdateThumbState();
+            }
+
+            public void OnPointerExit(PointerEventData eventData)
+            {
+                _hovered = false;
+                UpdateThumbState();
+            }
+
+            public void OnPointerDown(PointerEventData eventData)
+            {
+                if (eventData.button == PointerEventData.InputButton.Left)
+                {
+                    _dragging = true;
+                    UpdateThumbState();
+                }
+            }
+
+            public void OnPointerUp(PointerEventData eventData)
+            {
+                if (eventData.button == PointerEventData.InputButton.Left)
+                {
+                    _dragging = false;
+                    UpdateThumbState();
+                }
+            }
+
+            public void OnBeginDrag(PointerEventData eventData)
+            {
+                _dragging = true;
+                UpdateThumbState();
+            }
+
+            public void OnEndDrag(PointerEventData eventData)
+            {
+                _dragging = false;
+                UpdateThumbState();
+            }
+
+            public void PulseStep()
+            {
+                if (_thumbRt == null || _haloSdf == null || MaterialMotion.ReducedMotion || !isActiveAndEnabled)
+                {
+                    return;
+                }
+
+                _thumbRt.DOKill();
+                _haloSdf.DOKill();
+
+                DOTween.Sequence()
+                    .Append(_thumbRt.DOScale(1.18f, 0.06f).SetEase(Ease.OutQuad))
+                    .Append(_thumbRt.DOScale(_hovered || _dragging ? 1.18f : 1f, 0.09f).SetEase(Ease.OutQuad))
+                    .SetUpdate(true)
+                    .SetLink(gameObject)
+                    .SetTarget(_thumbRt);
+
+                float restAlpha = _dragging ? 0.30f : (_hovered ? 0.20f : 0f);
+                float restBorder = _dragging ? 0.54f : (_hovered ? 0.36f : 0f);
+                DOTween.Sequence()
+                    .Append(DOTween.To(
+                        () => _haloSdf.color.a,
+                        a =>
+                        {
+                            _haloSdf.color = MaterialTokens.WithAlpha(MaterialTokens.Primary, a);
+                            _haloSdf.BorderColor = MaterialTokens.WithAlpha(MaterialTokens.Primary, Mathf.Clamp01(a * 1.8f));
+                        },
+                        0.28f,
+                        0.06f).SetEase(Ease.OutQuad))
+                    .Append(DOTween.To(
+                        () => _haloSdf.color.a,
+                        a =>
+                        {
+                            _haloSdf.color = MaterialTokens.WithAlpha(MaterialTokens.Primary, a);
+                            _haloSdf.BorderColor = MaterialTokens.WithAlpha(MaterialTokens.Primary, restAlpha > 0f ? restBorder : Mathf.Clamp01(a * 1.8f));
+                        },
+                        restAlpha,
+                        0.10f).SetEase(Ease.OutQuad))
+                    .SetUpdate(true)
+                    .SetLink(gameObject)
+                    .SetTarget(_haloSdf);
+            }
+
+            private void UpdateThumbState()
+            {
+                if (_thumbRt == null || _haloSdf == null)
+                {
+                    return;
+                }
+
+                bool active = _hovered || _dragging;
+                float targetScale = active ? 1.18f : 1f;
+                float targetFillAlpha = _dragging ? 0.30f : (_hovered ? 0.20f : 0f);
+                float targetBorderAlpha = _dragging ? 0.54f : (_hovered ? 0.36f : 0f);
+
+                _thumbRt.DOKill();
+                _haloSdf.DOKill();
+
+                if (MaterialMotion.ReducedMotion || !isActiveAndEnabled)
+                {
+                    _thumbRt.localScale = new Vector3(targetScale, targetScale, 1f);
+                    _haloSdf.color = MaterialTokens.WithAlpha(MaterialTokens.Primary, targetFillAlpha);
+                    _haloSdf.BorderColor = MaterialTokens.WithAlpha(MaterialTokens.Primary, targetBorderAlpha);
+                    return;
+                }
+
+                _thumbRt.DOScale(targetScale, MaterialMotion.SliderHaloSeconds)
+                    .SetEase(Ease.OutQuad)
+                    .SetUpdate(true)
+                    .SetLink(gameObject)
+                    .SetTarget(_thumbRt);
+
+                float startFill = _haloSdf.color.a;
+                float startBorder = _haloSdf.BorderColor.a;
+                DOTween.To(
+                        () => 0f,
+                        t =>
+                        {
+                            _haloSdf.color = MaterialTokens.WithAlpha(MaterialTokens.Primary, Mathf.Lerp(startFill, targetFillAlpha, t));
+                            _haloSdf.BorderColor = MaterialTokens.WithAlpha(MaterialTokens.Primary, Mathf.Lerp(startBorder, targetBorderAlpha, t));
+                        },
+                        1f,
+                        MaterialMotion.SliderHaloSeconds)
+                    .SetEase(Ease.OutQuad)
+                    .SetUpdate(true)
+                    .SetLink(gameObject)
+                    .SetTarget(_haloSdf);
+            }
+
+            private void OnDisable()
+            {
+                _hovered = false;
+                _dragging = false;
+                if (_thumbRt != null)
+                {
+                    _thumbRt.DOKill();
+                    _thumbRt.localScale = Vector3.one;
+                }
+                if (_haloSdf != null)
+                {
+                    _haloSdf.DOKill();
+                    _haloSdf.color = MaterialTokens.WithAlpha(MaterialTokens.Primary, 0f);
+                    _haloSdf.BorderColor = MaterialTokens.WithAlpha(MaterialTokens.Primary, 0f);
+                }
+            }
+        }
+
+        private sealed class ScrollTweenTracker :
+            MonoBehaviour,
+            IBeginDragHandler,
+            IPointerDownHandler,
+            IScrollHandler
+        {
+            private Tweener? _activeTween;
+
+            public bool HasActiveTarget { get; private set; }
+            public float TargetNormalized { get; private set; }
+
+            public void TweenToVertical(ScrollRect scroll, float targetNormalized, bool instant)
+            {
+                targetNormalized = Mathf.Clamp01(targetNormalized);
+                if (instant || MaterialMotion.ReducedMotion || !scroll.gameObject.activeInHierarchy)
+                {
+                    KillActiveTween();
+                    scroll.velocity = Vector2.zero;
+                    scroll.verticalNormalizedPosition = targetNormalized;
+                    return;
+                }
+
+                if (Mathf.Abs(scroll.verticalNormalizedPosition - targetNormalized) < 0.0005f && !HasActiveTarget)
+                {
+                    scroll.verticalNormalizedPosition = targetNormalized;
+                    return;
+                }
+
+                _activeTween?.Kill();
+                scroll.velocity = Vector2.zero;
+                HasActiveTarget = true;
+                TargetNormalized = targetNormalized;
+
+                _activeTween = DOTween.To(
+                        () => scroll.verticalNormalizedPosition,
+                        v => scroll.verticalNormalizedPosition = v,
+                        targetNormalized,
+                        MaterialMotion.ScrollTrackSeconds)
+                    .SetEase(Ease.OutCubic)
+                    .SetUpdate(true)
+                    .SetLink(scroll.gameObject)
+                    .SetTarget(this)
+                    .OnComplete(() =>
+                    {
+                        HasActiveTarget = false;
+                        _activeTween = null;
+                    })
+                    .OnKill(() =>
+                    {
+                        HasActiveTarget = false;
+                        _activeTween = null;
+                    });
+            }
+
+            public void KillActiveTween()
+            {
+                if (_activeTween != null)
+                {
+                    _activeTween.Kill();
+                    _activeTween = null;
+                }
+                HasActiveTarget = false;
+            }
+
+            public void OnBeginDrag(PointerEventData eventData) => KillActiveTween();
+            public void OnPointerDown(PointerEventData eventData) => KillActiveTween();
+            public void OnScroll(PointerEventData eventData) => KillActiveTween();
+
+            private void OnDisable() => KillActiveTween();
+        }
 
         private sealed class ScrollWheelHoverGuard : MonoBehaviour, IScrollHandler
         {

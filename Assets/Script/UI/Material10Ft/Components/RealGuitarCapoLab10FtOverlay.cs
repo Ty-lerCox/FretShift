@@ -96,6 +96,7 @@ namespace YARG.UI.Material10Ft
 
         protected override int SortingOrder => 162;
         protected override bool UseV3Native1080pCanvas => true;
+        protected override bool UseOpaqueTransitionBackdrop => false;
 
         public static RealGuitarCapoLab10FtOverlay Show(
             int initialCapoFret = 4,
