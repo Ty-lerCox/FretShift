@@ -206,6 +206,14 @@ namespace YARG.Gameplay.Player
             LaneElement.DefineLaneScale(Player.Profile.CurrentInstrument, WHITE_KEY_VISIBLE_COUNT);
         }
 
+        protected override void OnNoteSpeedVisualsRefreshed(double visualTime)
+        {
+            if (_rangeShifts != null && _rangeShifts.Count > 0)
+            {
+                ResetRangeShift(visualTime);
+            }
+        }
+
         protected override void ResetDifficulty(double time)
         {
             Engine.ReplaceChart(NoteTrack);

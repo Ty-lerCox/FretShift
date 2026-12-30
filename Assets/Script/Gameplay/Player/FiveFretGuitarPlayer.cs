@@ -265,6 +265,14 @@ namespace YARG.Gameplay.Player
             );
         }
 
+        protected override void OnNoteSpeedVisualsRefreshed(double visualTime)
+        {
+            if (Player.Profile.RangeEnabled)
+            {
+                ResetRangeShift(visualTime);
+            }
+        }
+
         protected override void ResetDifficulty(double time)
         {
             Engine.ReplaceChart(NoteTrack);

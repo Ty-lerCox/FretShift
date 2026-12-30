@@ -34,6 +34,14 @@ namespace YARG.Gameplay.HUD
         private readonly Stack<Menu> _openMenus = new();
         private PauseHud10FtOverlay _overlay10Ft;
         private PracticeStudio10FtOverlay _practiceStudioOverlay10Ft;
+        private CanvasGroup _legacyCanvasGroup;
+        private readonly List<Canvas> _suppressedChildCanvases = new();
+        private readonly List<CanvasGroup> _suppressedIgnoreParentGroups = new();
+
+        public bool AreLegacyPauseVisualsVisible { get; private set; } = true;
+
+        public static bool UsesV3Overlay(Menu menu) =>
+            GameplayOvershellRules.UsesV3PauseOverlay((int) menu);
 
         [Space]
         [SerializeField]
@@ -56,6 +64,7 @@ namespace YARG.Gameplay.HUD
             // Convert to dictionary with "Menu" as key
             var children = GetComponentsInChildren<PauseMenuObject>(true);
             _menus = children.ToDictionary(i => i.Menu, i => i);
+            EnsureLegacyCanvasGroup();
         }
 
         private void Start()
@@ -222,6 +231,7 @@ namespace YARG.Gameplay.HUD
             }
 
             _openMenus.Clear();
+            SetLegacyPauseVisualsVisible(true);
 
             if (this != null)
             {
@@ -320,9 +330,88 @@ namespace YARG.Gameplay.HUD
             }
         }
 
+        private CanvasGroup EnsureLegacyCanvasGroup()
+        {
+            if (_legacyCanvasGroup == null && !TryGetComponent(out _legacyCanvasGroup))
+            {
+                _legacyCanvasGroup = gameObject.AddComponent<CanvasGroup>();
+            }
+
+            return _legacyCanvasGroup;
+        }
+
+        /// <summary>
+        /// Hides or restores the legacy YARG pause visual tree while keeping the active
+        /// <see cref="PauseMenuObject"/> GameObject enabled underneath so <see cref="GenericPause"/>
+        /// NavigationScheme push/pop ordering stays LIFO-clean.
+        /// </summary>
+        public void SetLegacyPauseVisualsVisible(bool visible)
+        {
+            var rootGroup = EnsureLegacyCanvasGroup();
+            rootGroup.alpha = visible ? 1f : 0f;
+            rootGroup.interactable = visible;
+            rootGroup.blocksRaycasts = visible;
+            AreLegacyPauseVisualsVisible = visible;
+
+            if (!visible)
+            {
+                var childGroups = GetComponentsInChildren<CanvasGroup>(true);
+                for (int i = 0; i < childGroups.Length; i++)
+                {
+                    var cg = childGroups[i];
+                    if (cg != null && cg != rootGroup && cg.ignoreParentGroups)
+                    {
+                        cg.ignoreParentGroups = false;
+                        if (!_suppressedIgnoreParentGroups.Contains(cg))
+                        {
+                            _suppressedIgnoreParentGroups.Add(cg);
+                        }
+                    }
+                }
+
+                var childCanvases = GetComponentsInChildren<Canvas>(true);
+                for (int i = 0; i < childCanvases.Length; i++)
+                {
+                    var c = childCanvases[i];
+                    if (c != null && c.gameObject != gameObject && c.enabled)
+                    {
+                        c.enabled = false;
+                        if (!_suppressedChildCanvases.Contains(c))
+                        {
+                            _suppressedChildCanvases.Add(c);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < _suppressedIgnoreParentGroups.Count; i++)
+                {
+                    var cg = _suppressedIgnoreParentGroups[i];
+                    if (cg != null)
+                    {
+                        cg.ignoreParentGroups = true;
+                    }
+                }
+                _suppressedIgnoreParentGroups.Clear();
+
+                for (int i = 0; i < _suppressedChildCanvases.Count; i++)
+                {
+                    var c = _suppressedChildCanvases[i];
+                    if (c != null)
+                    {
+                        c.enabled = true;
+                    }
+                }
+                _suppressedChildCanvases.Clear();
+            }
+        }
+
         private void Sync10FtOverlay()
         {
             var top = _openMenus.Count > 0 ? _openMenus.Peek() : Menu.None;
+            SetLegacyPauseVisualsVisible(GameplayOvershellRules.ShouldShowLegacyPauseVisuals((int) top));
+
             if (top == Menu.SelectSections)
             {
                 if (_overlay10Ft != null && _overlay10Ft.gameObject.activeSelf)

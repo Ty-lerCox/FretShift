@@ -88,9 +88,17 @@ namespace YARG.Gameplay
 
         private List<BasePlayer> _players;
 
-        public int TotalPlayers      => _players.Count;
-        public int ActivePlayerCount => _players.Count(player => player.IsActive);
-        public int LocalActivePlayerCount => _players.Count(player => player.IsActive && !player.Player.IsRemote);
+        public int TotalPlayers           => _players?.Count ?? 0;
+        public int ActivePlayerCount      => _players?.Count(player => player.IsActive) ?? 0;
+        public int LocalActivePlayerCount => _players?.Count(player => player.IsActive && !player.Player.IsRemote) ?? 0;
+        public int HumanPlayerCount       => _players?.Count(player => !player.IsBot) ?? 0;
+
+        public bool IsMultiplayerOvershellActive => GameplayOvershellRules.IsMultiplayerOvershellActive(
+            IsReplay,
+            IsPractice,
+            PlayerHasFailed,
+            YARG.Online.OnlineSessionManager.IsOnline,
+            HumanPlayerCount);
 
         public bool IsSongStarted { get; private set; } = false;
 
@@ -560,7 +568,7 @@ namespace YARG.Gameplay
         public void HidePauseMenusForNetworkResume()
         {
             _pauseMenu.PopAllMenus();
-            CloseAllPlayerMenus();
+            CloseAllPlayerMenus(immediate: true);
         }
 
         public void ExecuteNetworkResume()
@@ -599,7 +607,7 @@ namespace YARG.Gameplay
         {
             if (showMenu)
             {
-                CloseAllPlayerMenus();
+                CloseAllPlayerMenus(immediate: true);
 
                 if (!GlobalVariables.State.PlayingWithReplay && ReplayInfo != null)
                 {
@@ -692,7 +700,7 @@ namespace YARG.Gameplay
                 _pauseInputHandledFrame = Time.frameCount;
                 _pauseMenu.PopAllMenus();
                 _songRunner.Resume();
-                CloseAllPlayerMenus();
+                CloseAllPlayerMenus(immediate: true);
                 ResumeCore();
                 return;
             }
@@ -725,7 +733,7 @@ namespace YARG.Gameplay
             try
             {
                 _pauseMenu.PopAllMenus();
-                CloseAllPlayerMenus();
+                CloseAllPlayerMenus(immediate: true);
                 Time.timeScale = 1f;
 
                 // Update the last PauseInfo with the pause length
@@ -1547,17 +1555,27 @@ namespace YARG.Gameplay
             return replayInfo;
         }
 
-        private void CloseAllPlayerMenus()
+        public void CloseAllPlayerMenus(bool immediate = false)
         {
-            foreach (var player in _players.OfType<TrackPlayer>())
+            if (_players == null)
             {
-                player.ClosePlayerMenu();
+                return;
+            }
+
+            foreach (var player in _players)
+            {
+                player.ClosePlayerMenu(immediate);
             }
         }
 
         public void RefreshAllPlayerMenus()
         {
-            foreach (var player in _players.OfType<TrackPlayer>())
+            if (_players == null)
+            {
+                return;
+            }
+
+            foreach (var player in _players)
             {
                 player.RefreshPlayerMenu();
             }

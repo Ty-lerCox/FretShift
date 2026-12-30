@@ -233,6 +233,14 @@ namespace YARG.Assets.Script.Gameplay.Player
             GameManager.BeatEventHandler.Visual.Subscribe(_fretArray.PulseFretColors, BeatEventType.StrongBeat);
         }
 
+        protected override void OnNoteSpeedVisualsRefreshed(double visualTime)
+        {
+            if (Player.Profile.RangeEnabled)
+            {
+                ResetRangeShift(visualTime);
+            }
+        }
+
         protected override void ResetDifficulty(double time)
         {
             Engine.ReplaceChart(NoteTrack);

@@ -427,7 +427,19 @@ namespace YARG.Gameplay.Player
             InputsToSendOnResume.Clear();
         }
 
-        protected virtual bool IsMenuOpen => false;
+        public virtual bool IsPlayerMenuOpen => false;
+
+        protected virtual bool WasPlayerMenuClosedThisFrame => false;
+
+        public virtual void ClosePlayerMenu(bool immediate = false)
+        {
+        }
+
+        public virtual void RefreshPlayerMenu()
+        {
+        }
+
+        protected virtual bool IsMenuOpen => IsPlayerMenuOpen;
 
         protected virtual void OnMenuInput(YargPlayer player, ref GameInput input)
         {
@@ -442,9 +454,18 @@ namespace YARG.Gameplay.Player
                 return;
             }
 
-            if (IsMenuOpen && !SettingsManager.Settings.PauseOnMenuOpen.Value)
+            if ((IsMenuOpen || WasPlayerMenuClosedThisFrame) && !GameManager.Paused)
             {
-                return;
+                // Allow physical fret/key releases for buttons already held before opening the live
+                // overshell so frets never stick, while blocking all menu presses and releases.
+                if (!input.Button && LastInputs.TryGetValue(input.Action, out var heldBeforeMenu) && heldBeforeMenu.Button)
+                {
+                    LastInputs[input.Action] = input;
+                }
+                else
+                {
+                    return;
+                }
             }
 
             // Ignore while paused

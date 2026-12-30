@@ -133,6 +133,9 @@ namespace YARG.Gameplay.Player
         // A long highway: notes are spread out further, so busy passages read more easily
         protected override float HighwayLengthScale => 2f;
 
+        // Real Guitar uses a fixed neck look-ahead window rather than profile NoteSpeed
+        public override bool CanAdjustNoteSpeed => false;
+
         // Fixed look-ahead regardless of the profile's note speed: the visible highway runs from the strike
         // line to the zero-fade position
         protected override float BaseNoteSpeed

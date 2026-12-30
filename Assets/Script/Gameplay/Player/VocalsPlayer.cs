@@ -182,6 +182,10 @@ namespace YARG.Gameplay.Player
                     connectedSlots[mic] = true;
             }
             _hud.ShowPlayerName(player, _needleIds, connectedSlots);
+            if (!player.IsReplay && !player.IsRemote)
+            {
+                _hud.CreatePlayerMenu(player, GameManager, vocalIndex);
+            }
 
             // Create and start an input context for the mics
             if (!Player.IsReplay && !Player.IsRemote && (player.DeviceInfo.Microphones.Count > 0 || _microphoneSlots?.Count > 0))
@@ -219,10 +223,161 @@ namespace YARG.Gameplay.Player
             _needleMaterials.Clear();
         }
 
+        public override bool IsPlayerMenuOpen => _hud != null && _hud.IsPlayerMenuOpen;
+
+        protected override bool WasPlayerMenuClosedThisFrame => _hud != null && _hud.WasPlayerMenuClosedThisFrame;
+
+        protected override bool IsMenuOpen => IsPlayerMenuOpen;
+
+        private bool CanDropOut => GameplayOvershellRules.CanDropOutLocal(
+            GameManager.LocalActivePlayerCount,
+            YARG.Online.OnlineSessionManager.IsOnline,
+            GameManager.IsReplay,
+            GameManager.IsPractice,
+            GameManager.PlayingAShow);
+
+        private bool CanOpenPlayerMenu => _hud != null && GetPlayerMenuItems().HasUsable();
+
+        public void OpenPlayerMenu() => _hud?.OpenPlayerMenu(GetPlayerMenuItems());
+
+        public override void ClosePlayerMenu(bool immediate = false)
+        {
+            _hud?.ClosePlayerMenu(immediate);
+        }
+
+        public override void RefreshPlayerMenu()
+        {
+            if (_hud == null)
+            {
+                return;
+            }
+
+            if (!GameManager.IsMultiplayerOvershellActive || !CanOpenPlayerMenu)
+            {
+                ClosePlayerMenu(immediate: true);
+                return;
+            }
+
+            if (IsPlayerMenuOpen)
+            {
+                _hud.SetPlayerMenuItems(GetPlayerMenuItems());
+            }
+        }
+
+        private void PauseSongFromOvershell()
+        {
+            ClosePlayerMenu(immediate: true);
+            if (GameManager.CanPause)
+            {
+                GameManager.Pause(showMenu: true);
+            }
+        }
+
+        private void LeaveOnlineBandFromOvershell()
+        {
+            ClosePlayerMenu(immediate: true);
+            GameManager.ForceQuitSong();
+        }
+
+        public void DropOut()
+        {
+            if (!CanDropOut)
+            {
+                return;
+            }
+
+            IsFc = false;
+            Player.IsScoreValid = false;
+            PlayerHasFailed = false;
+            EndStarPowerEffects();
+            _inputContext?.Stop();
+            foreach (var needle in _needles)
+            {
+                needle.View.Stop();
+            }
+
+            Player.DropOut();
+            if (EngineContainer != null)
+            {
+                GameManager.GetEngineManagerFor(Player).Unregister(EngineContainer);
+            }
+
+            ClosePlayerMenu(immediate: true);
+            if (_percussionTrack != null)
+            {
+                _percussionTrack.gameObject.SetActive(false);
+            }
+            if (_hud != null)
+            {
+                _hud.gameObject.SetActive(false);
+            }
+
+            bool anyRemainingVocalists = GameManager.Players.OfType<VocalsPlayer>().Any(vp => vp.IsActive);
+            if (!anyRemainingVocalists)
+            {
+                if (GameManager.VocalTrack != null)
+                {
+                    GameManager.VocalTrack.gameObject.SetActive(false);
+                }
+                _hud?.HideVocalStripContainerIfPresent();
+            }
+
+            GameManager.RefreshAllPlayerMenus();
+        }
+
+        private IReadOnlyList<PlayerMenuItem> GetPlayerMenuItems()
+        {
+            var items = new List<PlayerMenuItem>(3)
+            {
+                new(
+                    label: "Resume",
+                    onConfirm: () => ClosePlayerMenu()),
+                new(
+                    label: GameplayOvershellRules.ResolvePauseActionLabel(YARG.Online.OnlineSessionManager.IsClient),
+                    onConfirm: PauseSongFromOvershell),
+            };
+
+            string dropOrLeaveLabel = GameplayOvershellRules.ResolveDropOutOrLeaveLabel(
+                CanDropOut,
+                YARG.Online.OnlineSessionManager.IsClient);
+            if (!string.IsNullOrEmpty(dropOrLeaveLabel))
+            {
+                items.Add(new PlayerMenuItem(
+                    label: dropOrLeaveLabel,
+                    onConfirm: YARG.Online.OnlineSessionManager.IsClient
+                        ? LeaveOnlineBandFromOvershell
+                        : DropOut));
+            }
+
+            return items;
+        }
+
         protected override void OnMenuInput(YargPlayer _, ref GameInput input)
         {
-            if (input.Action != (int) MenuAction.Start || !input.Button || !GameManager.CanPause)
+            if (input.Action != (int) MenuAction.Start || !input.Button)
             {
+                return;
+            }
+
+            if (!IsActive || IsPlayerMenuOpen || WasPlayerMenuClosedThisFrame)
+            {
+                return;
+            }
+
+            if (RealGuitarTuner.Active != null)
+            {
+                GameManager.TogglePause();
+                return;
+            }
+
+            if (!GameManager.CanPause)
+            {
+                return;
+            }
+
+            if (GameManager.IsMultiplayerOvershellActive && CanOpenPlayerMenu)
+            {
+                OpenPlayerMenu();
                 return;
             }
 
@@ -462,6 +617,11 @@ namespace YARG.Gameplay.Player
 
         protected override void UpdateVisuals(double visualTime)
         {
+            if (!IsActive)
+            {
+                return;
+            }
+
             UpdatePercussionPhrase(visualTime);
             UpdateSingNeedle();
 

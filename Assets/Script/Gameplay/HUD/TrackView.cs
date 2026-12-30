@@ -38,6 +38,7 @@ namespace YARG.Gameplay.HUD
         private TrackPlayerMenu _playerMenu;
 
         public bool IsPlayerMenuOpen => _playerMenu?.IsOpen == true;
+        public bool WasPlayerMenuClosedThisFrame => _playerMenu != null && _playerMenu.ClosedFrame == Time.frameCount;
 
 
         private HighwayCameraRendering _highwayRenderer;
@@ -353,11 +354,26 @@ namespace YARG.Gameplay.HUD
             _playerMenu.Open();
         }
 
-        public void ClosePlayerMenu() => _playerMenu?.Close();
+        public void ClosePlayerMenu(bool immediate = false)
+        {
+            if (immediate)
+            {
+                _playerMenu?.HideImmediate();
+            }
+            else
+            {
+                _playerMenu?.Close();
+            }
+        }
 
         public void RefreshPlayerMenu() => _playerMenu?.Refresh();
 
         public void SetPlayerMenuItems(IReadOnlyList<PlayerMenuItem> items) => _playerMenu?.SetItems(items);
+
+        public void PushPlayerSubMenu(IReadOnlyList<PlayerMenuItem> items, Func<string> badgeTextGetter = null) =>
+            _playerMenu?.PushSubMenu(items, badgeTextGetter);
+
+        public bool PopPlayerSubMenu() => _playerMenu != null && _playerMenu.PopSubMenu();
 
         public void ForceReset()
         {

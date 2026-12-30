@@ -1,4 +1,5 @@
 // pattern: Imperative Shell
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using YARG.Core.Engine.Vocals;
@@ -66,6 +67,71 @@ namespace YARG.Gameplay.HUD
         private bool                             _shouldPulse;
         private bool                             _hudShowing = true;
         private TextMeshProUGUI[] _textCache;
+        private TrackPlayerMenu _playerMenu;
+
+        public bool IsPlayerMenuOpen => _playerMenu?.IsOpen == true;
+        public bool WasPlayerMenuClosedThisFrame => _playerMenu != null && _playerMenu.ClosedFrame == Time.frameCount;
+
+        public void CreatePlayerMenu(YargPlayer player, GameManager gameManager, int vocalIndex)
+        {
+            if (_playerMenu != null)
+            {
+                return;
+            }
+
+            // Parent to _vocalImage (top Vocal Track strip) rather than this rotating VocalsPlayerHUD
+            // so tambourine/percussion 90-degree HUD flips never hide the overshell, and dock it at the
+            // top-right corner so it never covers the 3D instrument highways below.
+            Transform hostParent = (transform.parent != null && transform.parent.parent is RectTransform vocalTrackStrip)
+                ? vocalTrackStrip
+                : (transform.parent ?? transform);
+
+            var go = new GameObject($"VocalsOvershellMenu_{vocalIndex}", typeof(RectTransform));
+            go.layer = 5;
+            go.transform.SetParent(hostParent, false);
+            _playerMenu = go.AddComponent<TrackPlayerMenu>();
+            _playerMenu.InitializeDockedTopRight(
+                player,
+                gameManager,
+                rightOffsetPx: 20f + (vocalIndex * 284f),
+                topOffsetPx: 10f,
+                widthPx: 268f);
+        }
+
+        public void OpenPlayerMenu(IReadOnlyList<PlayerMenuItem> items)
+        {
+            if (_playerMenu == null)
+            {
+                return;
+            }
+
+            _playerMenu.SetItems(items);
+            _playerMenu.Open();
+        }
+
+        public void ClosePlayerMenu(bool immediate = false)
+        {
+            if (immediate)
+            {
+                _playerMenu?.HideImmediate();
+            }
+            else
+            {
+                _playerMenu?.Close();
+            }
+        }
+
+        public void RefreshPlayerMenu() => _playerMenu?.Refresh();
+
+        public void SetPlayerMenuItems(IReadOnlyList<PlayerMenuItem> items) => _playerMenu?.SetItems(items);
+
+        public void HideVocalStripContainerIfPresent()
+        {
+            if (transform.parent != null && transform.parent.parent != null)
+            {
+                transform.parent.parent.gameObject.SetActive(false);
+            }
+        }
 
         public void Initialize(EnginePreset enginePreset)
         {
@@ -296,6 +362,11 @@ namespace YARG.Gameplay.HUD
         protected override void GameplayDestroy()
         {
             _multiplierIncreaseSequence?.Kill();
+            if (_playerMenu != null)
+            {
+                Destroy(_playerMenu.gameObject);
+                _playerMenu = null;
+            }
         }
     }
 }
