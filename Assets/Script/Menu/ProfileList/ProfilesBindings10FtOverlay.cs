@@ -186,6 +186,7 @@ namespace YARG.Menu.ProfileList
         private TextMeshProUGUI _edEnginePresetVal = null!;
         private TextMeshProUGUI _edHighwayPresetVal = null!;
         private TextMeshProUGUI _edCameraPresetVal = null!;
+        private TextMeshProUGUI _edCalibVal = null!;
         private RectTransform _edLeftySwitchHost = null!;
         private RectTransform _edBotSwitchHost = null!;
         private TextMeshProUGUI _edEligibilityTxt = null!;
@@ -266,10 +267,13 @@ namespace YARG.Menu.ProfileList
             {
                 _activeEditProfile = _profiles[0];
             }
+
+            InstrumentRigService.RigsChanged += MarkDirty;
         }
 
         protected override void OnScreenClosed()
         {
+            InstrumentRigService.RigsChanged -= MarkDirty;
             CancelBindingListen();
             CloseRenameModal();
             PlayerContainer.SaveProfiles();
@@ -972,6 +976,7 @@ namespace YARG.Menu.ProfileList
             _edEnginePresetVal = MountClickablePresetRow(prCard, "Engine Preset", () => CycleProfilePreset(0));
             _edHighwayPresetVal = MountClickablePresetRow(prCard, "Highway Preset", () => CycleProfilePreset(1));
             _edCameraPresetVal = MountClickablePresetRow(prCard, "Camera Preset", () => CycleProfilePreset(2));
+            _edCalibVal = MountClickablePresetRow(prCard, "Input Calibration", StepInputCalibration);
 
             var swCard = MaterialLayout.CreateSdfSurface(botRow, "SwitchesCard", MaterialTokens.SurfaceContainerLow, radius: 28f).rectTransform;
             MaterialLayout.SetLayout(swCard, width: 100f, flexW: 1f, flexH: 1f);
@@ -1279,29 +1284,38 @@ namespace YARG.Menu.ProfileList
 
             _header.Bind(new TopHeaderProps
             {
-                Title = "Profiles & Bindings",
-                LeftSubtitle = "Manage seated players, controllers, Real Guitar audio inputs, and highway feel",
+                Title = "Instruments & Audio",
+                LeftSubtitle = "Hardware rigs, live connection status, Real Guitar audio inputs, calibration & bindings",
                 TitleFontSize = 36f,
                 OnBackClick = () => MenuManager.Instance?.PopMenu(),
             });
 
-            _listKickerTxt.text = $"Player Profiles {dot} {connectedCount} Active on Couch";
+            var unconfigured = InstrumentRigService.GetUnconfiguredDetectedDevices();
+            _listKickerTxt.text = unconfigured.Count > 0
+                ? $"Configured Instruments {dot} {connectedCount} Seated {dot} +{unconfigured.Count} Detected"
+                : $"Configured Instruments {dot} {connectedCount} Seated on Stage";
 
-            var rows = new List<SpineRowProps>(_profiles.Count);
+            var rows = new List<SpineRowProps>(_profiles.Count + (unconfigured.Count > 0 ? 1 : 0));
             for (int i = 0; i < _profiles.Count; i++)
             {
                 var prof = _profiles[i];
-                var accId = AccountContainer.GetDefaultAccountId(prof.Id);
-                var acc = accId.HasValue ? AccountContainer.GetAccount(accId.Value) : null;
-                bool seated = PlayerContainer.IsProfileTaken(prof);
-                int seatNum = 0;
-                if (seated)
+                var rigStatus = InstrumentRigService.BuildRigStatus(prof);
+                bool seated = rigStatus.IsSeated;
+                string stateLabel = InstrumentRigService.FormatConnectionBadge(rigStatus);
+                Color cueCol = rigStatus.ConnectionState switch
                 {
-                    for (int pi = 0; pi < PlayerContainer.Players.Count; pi++)
-                    {
-                        if (PlayerContainer.Players[pi].Profile == prof) { seatNum = pi + 1; break; }
-                    }
-                }
+                    RigConnectionState.SeatedConnected => MaterialTokens.StageSage,
+                    RigConnectionState.SeatedDisconnected => MaterialTokens.ErrorWarmCrimson,
+                    RigConnectionState.StandbyConnected => MaterialTokens.Primary,
+                    _ => MaterialTokens.OnSurfaceMuted,
+                };
+                Color cueBg = rigStatus.ConnectionState switch
+                {
+                    RigConnectionState.SeatedConnected => MaterialTokens.TertiaryContainer,
+                    RigConnectionState.SeatedDisconnected => MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.20f),
+                    RigConnectionState.StandbyConnected => MaterialTokens.PrimaryContainer,
+                    _ => MaterialTokens.SurfaceContainerHigh,
+                };
 
                 string iconName = prof.GameMode switch
                 {
@@ -1316,11 +1330,11 @@ namespace YARG.Menu.ProfileList
                 {
                     Id = prof.Id.ToString(),
                     IconName = iconName,
-                    Title = prof.Name,
-                    Subtitle = $"{prof.CurrentInstrument} {dot} {(acc != null ? acc.DisplayName : "Guest")}",
-                    RightCueText = seated ? $"Seat {Math.Max(1, seatNum)}" : "Idle",
-                    RightCueColor = seated ? MaterialTokens.StageSage : MaterialTokens.OnSurfaceVariant,
-                    RightCueBg = seated ? MaterialTokens.TertiaryContainer : MaterialTokens.SurfaceContainerHigh,
+                    Title = rigStatus.RigName,
+                    Subtitle = $"{prof.CurrentInstrument} {dot} {(rigStatus.IsExplicitGuest ? "Guest" : $"Last: {rigStatus.LastAccountName}")}",
+                    RightCueText = stateLabel,
+                    RightCueColor = cueCol,
+                    RightCueBg = cueBg,
                 });
             }
 
@@ -1334,13 +1348,13 @@ namespace YARG.Menu.ProfileList
             {
                 Hints = new[]
                 {
-                    new FretHintItem(MaterialTokens.FretGreenFill, "Edit Profile", OnFretGreen, FretPromptKind.Green),
+                    new FretHintItem(MaterialTokens.FretGreenFill, "Edit Instrument", OnFretGreen, FretPromptKind.Green),
                     new FretHintItem(MaterialTokens.FretRedFill, "Main Menu", OnFretRed, FretPromptKind.Red),
-                    new FretHintItem(MaterialTokens.FretYellowFill, "Switch Account", OnFretYellow, FretPromptKind.Yellow),
+                    new FretHintItem(MaterialTokens.FretYellowFill, "Default Player", OnFretYellow, FretPromptKind.Yellow),
                     new FretHintItem(MaterialTokens.FretBlueFill, "Toggle Seat", OnFretBlue, FretPromptKind.Blue),
-                    new FretHintItem(MaterialTokens.FretOrangeFill, "New Profile", OnFretOrange, FretPromptKind.Orange),
+                    new FretHintItem(MaterialTokens.FretOrangeFill, "Add Instrument", OnFretOrange, FretPromptKind.Orange),
                 },
-                RightCaption = "Zero-Legacy AAA UI v3 · Profiles & Bindings",
+                RightCaption = "Instruments persist hardware & calibration · Players own feel & wallets",
             });
         }
 
@@ -1364,8 +1378,9 @@ namespace YARG.Menu.ProfileList
             _quickBindBtn.gameObject.SetActive(true);
 
             string dot = MaterialTokens.MidDot();
-            bool seated = PlayerContainer.IsProfileTaken(prof);
-            _detailTitle.text = $"{prof.Name} {dot} {prof.CurrentInstrument}";
+            var rigStatus = InstrumentRigService.BuildRigStatus(prof);
+            bool seated = rigStatus.IsSeated;
+            _detailTitle.text = $"{rigStatus.RigName} {dot} {prof.CurrentInstrument}";
 
             var accId = AccountContainer.GetDefaultAccountId(prof.Id);
             var acc = accId.HasValue ? AccountContainer.GetAccount(accId.Value) : null;
@@ -1374,13 +1389,17 @@ namespace YARG.Menu.ProfileList
 
             string bandPart = band != null ? $" {dot} Active in {band.BandName}" : string.Empty;
             _detailSub.text = acc != null
-                ? $"Linked to {acc.DisplayName}'s Account (${acc.CurrencyBalance:N0})" + (badge != null ? $" [{badge.Tag}]" : string.Empty) + bandPart
-                : $"Unlinked Guest Profile {dot} Press Yellow Fret to link an Account";
+                ? $"Default Player: {acc.DisplayName} (${acc.CurrencyBalance:N0})" + (badge != null ? $" [{badge.Tag}]" : string.Empty) + bandPart
+                : $"Guest {dot} Press Yellow Fret to assign a default Player";
 
+            bool isAlert = rigStatus.ConnectionState == RigConnectionState.SeatedDisconnected;
+            bool isReady = rigStatus.ConnectionState is RigConnectionState.SeatedConnected or RigConnectionState.StandbyConnected;
             _hardwareStatusPill.Bind(new BadgePillProps(
-                seated ? "Seated on Stage" : "Standby · Blue Fret to Seat",
-                seated ? MaterialTokens.TertiaryContainer : MaterialTokens.SurfaceContainerHigh,
-                seated ? MaterialTokens.StageSage : MaterialTokens.OnSurfaceVariant));
+                InstrumentRigService.FormatConnectionBadge(rigStatus),
+                isAlert ? MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.22f)
+                    : isReady ? MaterialTokens.TertiaryContainer : MaterialTokens.SurfaceContainerHigh,
+                isAlert ? MaterialTokens.ErrorWarmCrimson
+                    : isReady ? MaterialTokens.StageSage : MaterialTokens.OnSurfaceMuted));
 
             _hwModeVal.text = $"{prof.GameMode} ({prof.CurrentInstrument})";
             bool smartCapo = SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? false;
@@ -1428,13 +1447,19 @@ namespace YARG.Menu.ProfileList
             {
                 _quickBindBtnTxt.text = "Guitar Audio";
                 var settings = SettingsManager.Settings;
-                string inputName = settings != null
-                    ? RealGuitarInputs.DisplayName(settings.RealGuitarInput.Value)
-                    : "Auto";
+                var rigRec = AccountContainer.GetInstrumentRig(prof.Id);
+                string rgRaw = !string.IsNullOrEmpty(rigRec?.RealGuitarInputValue)
+                    ? rigRec!.RealGuitarInputValue
+                    : (settings?.RealGuitarInput?.Value ?? RealGuitarInputs.AUTO);
+                bool rgLive = InstrumentRigService.IsRealGuitarInputConnected(rgRaw, out string rgResolved);
                 string tone = settings?.RealGuitarMonitorTone?.Value.ToString() ?? "CleanAmp";
                 bool monitorOn = settings?.RealGuitarHearGuitar?.Value ?? false;
-                _hwAudioVal.text = inputName;
-                AddHealthChip($"Input: {inputName}", MaterialTokens.TertiaryContainer, MaterialTokens.StageSage, OpenRealGuitarInputPicker);
+                _hwAudioVal.text = rgResolved;
+                AddHealthChip(
+                    rgLive ? $"Connected: {rgResolved}" : $"Unplugged: {rgResolved}",
+                    rgLive ? MaterialTokens.TertiaryContainer : MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.20f),
+                    rgLive ? MaterialTokens.StageSage : MaterialTokens.ErrorWarmCrimson,
+                    OpenRealGuitarInputPicker);
                 AddHealthChip(monitorOn ? $"Monitor: {tone}" : "Monitor: Off", MaterialTokens.SurfaceContainerHigh, MaterialTokens.OnSurface, OpenSoundRealGuitarSettings);
             }
             else
@@ -1691,6 +1716,9 @@ namespace YARG.Menu.ProfileList
             _edEnginePresetVal.text = eng != null ? eng.Name : "Default";
             _edHighwayPresetVal.text = hwy != null ? hwy.Name.Replace("[Shop] ", string.Empty) : "Default";
             _edCameraPresetVal.text = cam != null ? cam.Name : "Default";
+            _edCalibVal.text = prof.InputCalibrationMilliseconds == 0
+                ? "0 ms"
+                : $"{prof.InputCalibrationMilliseconds:+#;-#;0} ms";
 
             _edLeftySwitchHost.DestroyChildren();
             MaterialLayout.CreateSdfSwitch(_edLeftySwitchHost, "LeftySw", prof.LeftyFlip, () => ToggleProfileBool(0));
@@ -2382,19 +2410,57 @@ namespace YARG.Menu.ProfileList
 
         private void CreateNewProfileAndEdit()
         {
-            var prof = new YargProfile
+            var unconfigured = InstrumentRigService.GetUnconfiguredDetectedDevices();
+            if (unconfigured.Count > 0 && DialogManager.Instance != null && !DialogManager.Instance.IsDialogShowing)
             {
-                Name = PlayerContainer.GetUniqueProfileName("New Player"),
-                NoteSpeed = 5f,
-                HighwayLength = 1f,
-                GameMode = GameMode.FiveFretGuitar,
-                CurrentInstrument = Instrument.FiveFretGuitar,
-            };
-            PlayerContainer.AddProfile(prof);
-            PlayerContainer.SaveProfiles();
+                var dlg = DialogManager.Instance.ShowList("Add Instrument Rig");
+                foreach (var dev in unconfigured)
+                {
+                    var captured = dev;
+                    dlg.AddListButton($"Set Up: {captured.DisplayName} ({captured.Detail})", () =>
+                    {
+                        DialogManager.Instance?.ClearDialog();
+                        var created = InstrumentRigService.CreateAndLinkRig(
+                            captured.DisplayName,
+                            captured.SuggestedGameMode,
+                            accountId: null,
+                            device: captured.Controller,
+                            realGuitarInput: captured.RealGuitarInputValue,
+                            seatImmediately: false);
+                        if (captured.Microphone.HasValue)
+                        {
+                            BindingsContainer.GetDeviceInfoForProfile(created)?.RememberMicrophone(captured.Microphone.Value);
+                            BindingsContainer.SaveBindings();
+                        }
+                        _activeEditProfile = created;
+                        _subView = ProfileSubView.Editor;
+                        ToastManager.ToastSuccess($"Added Instrument '{captured.DisplayName}'");
+                        if (isActiveAndEnabled) RefreshScreen();
+                    });
+                }
+                dlg.AddListButton("Create Blank 5-Fret Guitar Rig", () =>
+                {
+                    DialogManager.Instance?.ClearDialog();
+                    var blank = InstrumentRigService.CreateAndLinkRig(
+                        PlayerContainer.GetUniqueProfileName("5-Fret Rig"),
+                        GameMode.FiveFretGuitar,
+                        accountId: null,
+                        seatImmediately: false);
+                    _activeEditProfile = blank;
+                    _subView = ProfileSubView.Editor;
+                    if (isActiveAndEnabled) RefreshScreen();
+                });
+                return;
+            }
+
+            var prof = InstrumentRigService.CreateAndLinkRig(
+                PlayerContainer.GetUniqueProfileName("5-Fret Rig"),
+                GameMode.FiveFretGuitar,
+                accountId: null,
+                seatImmediately: false);
             _activeEditProfile = prof;
             _subView = ProfileSubView.Editor;
-            ToastManager.ToastSuccess($"Created profile '{prof.Name}'");
+            ToastManager.ToastSuccess($"Added Instrument '{prof.Name}'");
             RefreshScreen();
         }
 
@@ -2477,10 +2543,16 @@ namespace YARG.Menu.ProfileList
             }
 
             prof.Name = trimmed;
+            var rigRec = AccountContainer.GetInstrumentRig(prof.Id);
+            if (rigRec != null)
+            {
+                rigRec.RigName = trimmed;
+                AccountContainer.UpsertInstrumentRig(rigRec);
+            }
             ScoreContainer.RecordPlayerInfo(prof.Id, prof.Name);
             PlayerContainer.SaveProfiles();
             CloseRenameModal();
-            ToastManager.ToastSuccess($"Renamed profile to '{prof.Name}'");
+            ToastManager.ToastSuccess($"Renamed instrument to '{trimmed}'");
             RefreshScreen();
             return true;
         }
@@ -2523,12 +2595,25 @@ namespace YARG.Menu.ProfileList
             RefreshProfileEditor();
         }
 
+        private void StepInputCalibration()
+        {
+            var prof = _activeEditProfile;
+            if (prof == null) return;
+            long[] steps = { -25, -15, -10, -5, 0, 5, 10, 15, 25 };
+            int idx = Array.IndexOf(steps, prof.InputCalibrationMilliseconds);
+            prof.InputCalibrationMilliseconds = idx < 0 ? 0 : steps[(idx + 1) % steps.Length];
+            PlayerContainer.SaveProfiles();
+            ToastManager.ToastInformation($"Input Calibration -> {prof.InputCalibrationMilliseconds:+#;-#;0} ms");
+            RefreshProfileEditor();
+        }
+
         private void ToggleProfileBool(int kind)
         {
             var prof = _activeEditProfile;
             if (prof == null) return;
             if (kind == 0) prof.LeftyFlip = !prof.LeftyFlip;
             else prof.IsBot = !prof.IsBot;
+            if (kind == 0) AccountContainer.CaptureRigFeelToActivePlayer(prof);
             PlayerContainer.SaveProfiles();
             RefreshProfileEditor();
         }
@@ -2539,6 +2624,7 @@ namespace YARG.Menu.ProfileList
             var prof = FocusedProfile;
             if (prof == null) return;
             prof.NoteSpeed = Mathf.Clamp(Mathf.Round(val * 4f) * 0.25f, 1f, 15f);
+            AccountContainer.CaptureRigFeelToActivePlayer(prof);
             PlayerContainer.SaveProfiles();
             if (_noteSpeedValTxt != null) _noteSpeedValTxt.text = $"{prof.NoteSpeed:0.##}";
             if (_edSpeedValTxt != null) _edSpeedValTxt.text = $"{prof.NoteSpeed:0.##}";
@@ -2558,7 +2644,10 @@ namespace YARG.Menu.ProfileList
             int idx = current.HasValue ? accounts.FindIndex(a => a.Id == current.Value) : -1;
             var next = accounts[(idx + 1) % accounts.Count];
             AccountContainer.SetSessionAccount(prof.Id, next.Id, saveAsDefault: true);
-            ToastManager.ToastSuccess($"Linked '{prof.Name}' -> {next.DisplayName}");
+            AccountContainer.UpdateRigLastAccount(prof.Id, next.Id);
+            AccountContainer.ProjectActivePlayerOntoProfile(prof);
+            PlayerContainer.SaveProfiles();
+            ToastManager.ToastSuccess($"Default Player -> {next.DisplayName}");
             RefreshScreen();
         }
 
@@ -2761,6 +2850,17 @@ namespace YARG.Menu.ProfileList
                     DialogManager.Instance?.ClearDialog();
                     settings.RealGuitarInput.Value = captured;
                     SettingsManager.SaveSettings();
+                    var focusedRig = FocusedProfile;
+                    if (focusedRig != null && focusedRig.GameMode == GameMode.ProGuitar)
+                    {
+                        var rigRec = AccountContainer.GetInstrumentRig(focusedRig.Id);
+                        if (rigRec != null)
+                        {
+                            rigRec.RealGuitarInputValue = captured;
+                            AccountContainer.UpsertInstrumentRig(rigRec);
+                        }
+                    }
+                    InstrumentRigService.RefreshRealGuitarPresenceCache(force: true);
                     ToastManager.ToastSuccess($"Real Guitar Input -> {RealGuitarInputs.DisplayName(captured)}");
                     if (isActiveAndEnabled) RefreshScreen();
                 });
@@ -2880,7 +2980,7 @@ namespace YARG.Menu.ProfileList
                 }
                 else
                 {
-                    PlayerContainer.CreatePlayerFromProfile(prof, resolveDevices: true);
+                    InstrumentRigService.SeatRig(prof);
                     ToastManager.ToastSuccess($"Seated {prof.Name} into Couch Lineup");
                 }
                 RefreshScreen();

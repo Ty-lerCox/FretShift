@@ -499,7 +499,7 @@ namespace YARG.Menu.DifficultySelect
                     new FretHintItem(MaterialTokens.FretBlueFill, "Song Speed", OnFretBlue, FretPromptKind.Blue),
                     new FretHintItem(MaterialTokens.FretOrangeFill, "Sit Out Song", OnFretOrange, FretPromptKind.Orange),
                 },
-                RightCaption = "Instrument & controller switching happens cleanly at Main Menu or Profiles",
+                RightCaption = "Click any Player name to pass the instrument in 1 click",
             });
         }
 
@@ -663,10 +663,51 @@ namespace YARG.Menu.DifficultySelect
                     sittingOut ? MaterialTokens.PrimaryContainer : MaterialTokens.TertiaryContainer,
                     sittingOut ? MaterialTokens.OnPrimaryContainer : MaterialTokens.StageSage));
 
-                // Name + Clickable Instrument Part Switcher
-                string nameLine = badge != null ? $"{seatDisplayName} [{badge.Tag}]" : seatDisplayName;
-                var nm = MaterialLayout.CreateDisplayText(colCard, nameLine, 28f, MaterialTokens.OnSurface, FontWeight.Heavy);
-                MaterialLayout.SetLayout(nm, height: MaterialLayout.SafeLineHeight(28f), flexW: 1f, flexH: 0f);
+                // Hardware Rig Top Strip (always-visible connection status)
+                var rigStatus = InstrumentRigService.BuildRigStatus(profile);
+                bool rigAlert = rigStatus.ConnectionState == RigConnectionState.SeatedDisconnected;
+                var rigStrip = MaterialLayout.CreateSdfPill(
+                    colCard,
+                    "RigStatusStrip",
+                    rigAlert ? MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.16f) : MaterialTokens.SurfaceContainer,
+                    raycastTarget: false).rectTransform;
+                MaterialLayout.SetLayout(rigStrip, height: 28f, flexW: 1f, flexH: 0f);
+                MaterialLayout.AddHLayout(rigStrip, spacing: 8f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
+                MaterialLayout.CreateStatusDot(rigStrip, rigAlert ? MaterialTokens.ErrorWarmCrimson : MaterialTokens.StageSage, size: 8f);
+                var rigTxt = MaterialLayout.CreateText(
+                    rigStrip,
+                    rigAlert ? $"{rigStatus.RigName} · Unplugged!" : rigStatus.RigName,
+                    12f,
+                    rigAlert ? MaterialTokens.ErrorWarmCrimson : MaterialTokens.OnSurfaceVariant,
+                    FontWeight.Bold);
+                MaterialLayout.SetLayout(rigTxt, height: 16f, flexW: 1f, flexH: 0f);
+
+                // 1-Click Pass-the-Instrument Player Switcher Pill
+                string nameLine = rigStatus.IsExplicitGuest
+                    ? "Guest"
+                    : (badge != null ? $"{seatDisplayName} [{badge.Tag}]" : seatDisplayName);
+                var playerSwapPill = MaterialLayout.CreateSdfPill(
+                    colCard,
+                    "PlayerSwapPill",
+                    MaterialTokens.SurfaceContainerHigh,
+                    borderColor: isFocusedCol ? MaterialTokens.PrimarySubtleRing : MaterialTokens.OutlineVariant,
+                    borderThickness: 1f,
+                    raycastTarget: true).rectTransform;
+                MaterialLayout.SetLayout(playerSwapPill, height: 46f, flexW: 1f, flexH: 0f);
+                MaterialLayout.AddHLayout(playerSwapPill, spacing: 8f, padding: new RectOffset(14, 12, 0, 0), align: TextAnchor.MiddleLeft);
+                var nm = MaterialLayout.CreateDisplayText(playerSwapPill, nameLine, 22f, MaterialTokens.OnSurface, FontWeight.Heavy);
+                MaterialLayout.SetLayout(nm, height: 28f, flexW: 1f, flexH: 0f);
+                var swapTag = MaterialLayout.CreateText(playerSwapPill, "Swap", 12.5f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+                MaterialLayout.SetLayout(swapTag, height: 18f, flexW: 0f, flexH: 0f);
+                var capturedProfForSwap = profile;
+                MaterialLayout.MakeInteractive(playerSwapPill, () =>
+                {
+                    AccountDialogs.ShowSwapPlayerForRigDialog(capturedProfForSwap, () =>
+                    {
+                        _sittingOutProfileIds.Remove(capturedProfForSwap.Id);
+                        RefreshScreen();
+                    });
+                });
 
                 string partLabel = isUncharted
                     ? $"No {profile.GameMode} Part"
@@ -777,6 +818,7 @@ namespace YARG.Menu.DifficultySelect
                             _sittingOutProfileIds.Remove(capturedProf.Id);
                             capturedProf.CurrentDifficulty = capturedDiff;
                             capturedProf.DifficultyFallback = capturedDiff;
+                            AccountContainer.CaptureRigFeelToActivePlayer(capturedProf);
                             PlayerContainer.SaveProfiles();
                             if (YARG.Online.OnlineSessionManager.IsOnline)
                             {
@@ -930,6 +972,7 @@ namespace YARG.Menu.DifficultySelect
             {
                 profile.CurrentDifficulty = chartedOrder[next];
                 profile.DifficultyFallback = chartedOrder[next];
+                AccountContainer.CaptureRigFeelToActivePlayer(profile);
                 PlayerContainer.SaveProfiles();
                 if (YARG.Online.OnlineSessionManager.IsOnline)
                 {

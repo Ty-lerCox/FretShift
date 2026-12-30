@@ -713,5 +713,79 @@ namespace YARG.Accounts
                 row.SetBackgroundAndTextColor(LEDGER_CREDIT_COLOR);
             }
         }
+
+        /// <summary>
+        /// Reusable 1-click "Pass the Instrument" dialog for Pre-Song Lobby and Stage Dock.
+        /// Lists all Players (with wallet &amp; badge), Play as Guest, and + Quick New Player.
+        /// </summary>
+        public static void ShowSwapPlayerForRigDialog(YARG.Core.Game.YargProfile rigProfile, Action? onSwapped = null)
+        {
+            if (rigProfile == null || DialogManager.Instance == null || DialogManager.Instance.IsDialogShowing)
+            {
+                return;
+            }
+
+            var rigStatus = InstrumentRigService.BuildRigStatus(rigProfile);
+            var activeId = AccountContainer.GetActiveAccountId(rigProfile.Id);
+            bool isGuest = AccountContainer.IsExplicitGuestOverride(rigProfile.Id);
+
+            var dialog = DialogManager.Instance.ShowList($"Who Is Playing {rigStatus.RigName}?");
+            var accounts = AccountContainer.GetAllAccounts();
+
+            foreach (var acc in accounts)
+            {
+                var captured = acc;
+                bool isCurrent = !isGuest && activeId.HasValue && activeId.Value == captured.Id;
+                var badge = AccountContainer.GetEquippedBadge(captured.Id);
+                string badgePart = badge != null ? $" [{badge.Tag}]" : string.Empty;
+                string label = $"{captured.DisplayName}{badgePart}  |  ${captured.CurrencyBalance:N0}{(isCurrent ? "  [Playing]" : string.Empty)}";
+
+                var btn = dialog.AddListButton(label, () =>
+                {
+                    DialogManager.Instance?.ClearDialog();
+                    InstrumentRigService.SwapRigPlayer(rigProfile.Id, captured.Id, isExplicitGuest: false, persistLastUsed: true);
+                    ToastManager.ToastSuccess($"{rigStatus.RigName} -> {captured.DisplayName}");
+                    onSwapped?.Invoke();
+                });
+                if (isCurrent)
+                {
+                    btn.SetBackgroundAndTextColor(UNLOCKED_ROW_COLOR);
+                }
+            }
+
+            var guestBtn = dialog.AddListButton(
+                $"Play as Guest (Band Score Only){(isGuest ? "  [Playing]" : string.Empty)}",
+                () =>
+                {
+                    DialogManager.Instance?.ClearDialog();
+                    InstrumentRigService.SwapRigPlayer(rigProfile.Id, null, isExplicitGuest: true, persistLastUsed: false);
+                    ToastManager.ToastInformation($"{rigStatus.RigName} -> Guest");
+                    onSwapped?.Invoke();
+                });
+            if (isGuest)
+            {
+                guestBtn.SetBackgroundAndTextColor(SUMMARY_ROW_COLOR);
+            }
+
+            var newBtn = dialog.AddListButton("+ Quick New Player", () =>
+            {
+                DialogManager.Instance?.ClearDialog();
+                ShowCreateAccountDialog(created =>
+                {
+                    var band = AccountContainer.GetActiveBand();
+                    if (band != null)
+                    {
+                        AccountContainer.Database?.EnsureBandMember(
+                            band.Id,
+                            created.Id,
+                            SplitCareerCalculator.FormatRoleLabel(rigProfile.CurrentInstrument, rigProfile.GameMode));
+                    }
+
+                    InstrumentRigService.SwapRigPlayer(rigProfile.Id, created.Id, isExplicitGuest: false, persistLastUsed: true);
+                    onSwapped?.Invoke();
+                });
+            });
+            newBtn.SetBackgroundAndTextColor(ACTION_ROW_COLOR);
+        }
     }
 }

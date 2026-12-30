@@ -1,0 +1,852 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Cysharp.Threading.Tasks;
+using ManagedBass.Wasapi;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using YARG.Audio.BASS;
+using YARG.Core;
+using YARG.Core.Audio;
+using YARG.Core.Game;
+using YARG.Core.Logging;
+using YARG.Helpers;
+using YARG.Input;
+using YARG.Input.Bindings;
+using YARG.Input.Serialization;
+using YARG.Menu;
+using YARG.Menu.Persistent;
+using YARG.Menu.ProfileList;
+using YARG.Player;
+using YARG.Settings;
+
+namespace YARG.Accounts
+{
+    public sealed class DetectedUnconfiguredDevice
+    {
+        public string DisplayName = string.Empty;
+        public string Detail = string.Empty;
+        public InstrumentHardwareKind Kind;
+        public GameMode SuggestedGameMode;
+        public InputDevice? Controller;
+        public InputDeviceInfo? Microphone;
+        public string? RealGuitarInputValue;
+        public bool IsAmbiguousGamepad;
+    }
+
+    /// <summary>
+    /// Live runtime service managing Configured Instruments (Hardware Rigs), truthful 4-state
+    /// connection detection (Seated / Standby / Unplugged / NeedsSetup), zero-config auto-provisioning
+    /// of unambiguous plug-and-play gear, standard Gamepad Start-press onboarding, and 1-click
+    /// pass-the-instrument player swaps.
+    /// </summary>
+    public static class InstrumentRigService
+    {
+        private static bool _initialized;
+        private static bool _gamepadDialogShowing;
+        private static readonly HashSet<int> _menuOnlySessionDeviceIds = new();
+
+        private static double _nextRgScanTime;
+        private static bool _cachedRgAutoConnected;
+        private static string _cachedRgAutoName = string.Empty;
+        private static readonly Dictionary<string, (bool Connected, string Name)> _cachedRgInputs = new(StringComparer.Ordinal);
+
+        public static event Action? RigsChanged;
+
+        public static void Init()
+        {
+            if (_initialized)
+            {
+                return;
+            }
+
+            _initialized = true;
+            _menuOnlySessionDeviceIds.Clear();
+
+            InputManager.DeviceAdded += OnDeviceAdded;
+            InputManager.DeviceRemoved += OnDeviceRemoved;
+            MicrophoneWatcher.MicrophonesChanged += OnMicrophonesChanged;
+            PlayerContainer.PlayerAdded += OnPlayerLineupChanged;
+            PlayerContainer.PlayerRemoved += OnPlayerLineupChanged;
+            AccountContainer.AccountsChanged += OnAccountsChanged;
+            InputManager.AddUnclaimedDeviceHandler(HandleUnclaimedDevice);
+
+            RefreshRealGuitarPresenceCache(force: true);
+            AutoProvisionUnclaimedHardware();
+            RigsChanged?.Invoke();
+        }
+
+        public static void Destroy()
+        {
+            if (!_initialized)
+            {
+                return;
+            }
+
+            _initialized = false;
+            InputManager.DeviceAdded -= OnDeviceAdded;
+            InputManager.DeviceRemoved -= OnDeviceRemoved;
+            MicrophoneWatcher.MicrophonesChanged -= OnMicrophonesChanged;
+            PlayerContainer.PlayerAdded -= OnPlayerLineupChanged;
+            PlayerContainer.PlayerRemoved -= OnPlayerLineupChanged;
+            AccountContainer.AccountsChanged -= OnAccountsChanged;
+            InputManager.RemoveUnclaimedDeviceHandler(HandleUnclaimedDevice);
+            _menuOnlySessionDeviceIds.Clear();
+            _gamepadDialogShowing = false;
+        }
+
+        private static void OnDeviceAdded(InputDevice device)
+        {
+            if (device != null && !IgnoredDevices.IsIgnored(device))
+            {
+                // Keep LastKnownDeviceName fresh on whichever rig matches this device
+                foreach (var prof in PlayerContainer.Profiles)
+                {
+                    if (prof == null || prof.IsBot) continue;
+                    var devInfo = BindingsContainer.GetDeviceInfoForProfile(prof);
+                    if (devInfo != null && (devInfo.ContainsController(device) || devInfo.MatchesController(device)))
+                    {
+                        AccountContainer.UpdateRigDeviceName(prof.Id, device.displayName);
+                    }
+                }
+
+                TryAutoProvisionController(device);
+            }
+
+            RigsChanged?.Invoke();
+        }
+
+        private static void OnDeviceRemoved(InputDevice device)
+        {
+            if (device != null)
+            {
+                _menuOnlySessionDeviceIds.Remove(device.deviceId);
+            }
+            RigsChanged?.Invoke();
+        }
+
+        private static void OnMicrophonesChanged()
+        {
+            RefreshRealGuitarPresenceCache(force: true);
+            AutoProvisionUnclaimedMicrophonesAndRealGuitar();
+            RigsChanged?.Invoke();
+        }
+
+        private static void OnPlayerLineupChanged(YargPlayer _) => RigsChanged?.Invoke();
+        private static void OnAccountsChanged() => RigsChanged?.Invoke();
+
+        // =========================================================================
+        // 4-STATE LIVE HARDWARE STATUS (NON-BLOCKING)
+        // =========================================================================
+
+        public static void RefreshRealGuitarPresenceCache(bool force = false)
+        {
+            double now = Time.realtimeSinceStartupAsDouble;
+            if (!force && now < _nextRgScanTime)
+            {
+                return;
+            }
+
+            _nextRgScanTime = now + 2.5;
+            _cachedRgAutoConnected = false;
+            _cachedRgAutoName = string.Empty;
+            _cachedRgInputs.Clear();
+
+            try
+            {
+                for (int i = 0; BassWasapi.GetDeviceInfo(i, out var info); i++)
+                {
+                    if (!info.IsInput || info.IsLoopback || !info.IsEnabled || string.IsNullOrEmpty(info.ID))
+                    {
+                        continue;
+                    }
+
+                    string key = RealGuitarInputs.Wasapi(info.ID);
+                    _cachedRgInputs[key] = (true, info.Name);
+
+                    if (!_cachedRgAutoConnected && RealToneCable.IsCable(info.Name))
+                    {
+                        _cachedRgAutoConnected = true;
+                        _cachedRgAutoName = info.Name;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                YargLogger.LogWarning($"[RigService] Could not scan WASAPI inputs: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Truthful non-blocking Real Guitar connection check (never opens ASIO drivers in menus).
+        /// </summary>
+        public static bool IsRealGuitarInputConnected(string? inputValue, out string resolvedName)
+        {
+            RefreshRealGuitarPresenceCache(force: false);
+
+            var choice = RealGuitarInputs.Parse(inputValue);
+            if (choice.Kind == RealGuitarInputs.Kind.Auto)
+            {
+                resolvedName = _cachedRgAutoConnected ? _cachedRgAutoName : "Real Tone Cable (Not Detected)";
+                return _cachedRgAutoConnected;
+            }
+
+            if (choice.Kind == RealGuitarInputs.Kind.Wasapi)
+            {
+                string key = RealGuitarInputs.Wasapi(choice.Device);
+                if (_cachedRgInputs.TryGetValue(key, out var hit))
+                {
+                    resolvedName = hit.Name;
+                    return hit.Connected;
+                }
+
+                resolvedName = "Windows Audio Input (Unplugged)";
+                return false;
+            }
+
+            // ASIO: strictly lightweight BassAsio.GetDeviceInfo check (never BassAsio.Init!)
+            int driverIdx = RealGuitarInputs.FindAsioDriver(choice.Device);
+            if (driverIdx >= 0)
+            {
+                resolvedName = $"ASIO: {choice.Device} · In {choice.Channel + 1}";
+                return true;
+            }
+
+            resolvedName = $"ASIO: {choice.Device} (Not Detected)";
+            return false;
+        }
+
+        public static RigStatusSnapshot BuildRigStatus(YargProfile profile)
+        {
+            var rig = AccountContainer.GetInstrumentRig(profile.Id);
+            var player = PlayerContainer.GetPlayerFromProfile(profile);
+            var devInfo = player?.DeviceInfo ?? BindingsContainer.GetDeviceInfoForProfile(profile);
+            bool seated = player != null;
+            int seatIndex = -1;
+            if (seated)
+            {
+                int idx = 0;
+                foreach (var p in PlayerContainer.Players)
+                {
+                    if (p.Profile.IsBot) continue;
+                    if (p == player) { seatIndex = idx; break; }
+                    idx++;
+                }
+            }
+
+            bool isExplicitGuest = AccountContainer.IsExplicitGuestOverride(profile.Id);
+            Guid? activeAccId = AccountContainer.GetActiveAccountId(profile.Id);
+            var activeAcc = activeAccId.HasValue ? AccountContainer.GetAccount(activeAccId.Value) : null;
+
+            Guid? lastAccId = rig != null && rig.LastAccountId != Guid.Empty
+                ? rig.LastAccountId
+                : AccountContainer.GetDefaultAccountId(profile.Id);
+            var lastAcc = lastAccId.HasValue ? AccountContainer.GetAccount(lastAccId.Value) : null;
+
+            string rigName = rig != null && !string.IsNullOrWhiteSpace(rig.RigName)
+                ? rig.RigName
+                : RigProjectionEngine.DeriveRigName(profile.Name, profile.GameMode, rig?.LastKnownDeviceName);
+
+            var hwKind = rig != null
+                ? (InstrumentHardwareKind) rig.HardwareKind
+                : RigProjectionEngine.InferHardwareKind(profile.GameMode, rig?.LastKnownDeviceName);
+
+            RigConnectionState connState;
+            string deviceDisplay;
+
+            if (profile.GameMode == GameMode.ProGuitar)
+            {
+                string rgVal = !string.IsNullOrEmpty(rig?.RealGuitarInputValue)
+                    ? rig!.RealGuitarInputValue
+                    : (SettingsManager.Settings?.RealGuitarInput?.Value ?? RealGuitarInputs.AUTO);
+                bool rgConnected = IsRealGuitarInputConnected(rgVal, out deviceDisplay);
+                connState = seated
+                    ? (rgConnected ? RigConnectionState.SeatedConnected : RigConnectionState.SeatedDisconnected)
+                    : (rgConnected ? RigConnectionState.StandbyConnected : RigConnectionState.Unplugged);
+            }
+            else if (profile.GameMode is GameMode.Vocals or GameMode.PartyVocals)
+            {
+                var liveMic = devInfo?.Microphones.FirstOrDefault();
+                if (liveMic != null)
+                {
+                    deviceDisplay = liveMic.DisplayName;
+                    connState = seated ? RigConnectionState.SeatedConnected : RigConnectionState.StandbyConnected;
+                }
+                else
+                {
+                    bool foundConnectedMic = false;
+                    InputDeviceInfo matchingConnected = default;
+                    if (devInfo != null)
+                    {
+                        foreach (var m in MicrophoneWatcher.Connected)
+                        {
+                            if (!string.IsNullOrWhiteSpace(m.DisplayName) && devInfo.HasSavedMicrophone(m.Id))
+                            {
+                                matchingConnected = m;
+                                foundConnectedMic = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (foundConnectedMic)
+                    {
+                        deviceDisplay = matchingConnected.DisplayName;
+                        connState = seated ? RigConnectionState.SeatedConnected : RigConnectionState.StandbyConnected;
+                    }
+                    else if (devInfo != null && devInfo.UnresolvedMicrophones.Count > 0)
+                    {
+                        deviceDisplay = devInfo.UnresolvedMicrophones[0].Id.BaseName;
+                        connState = seated ? RigConnectionState.SeatedDisconnected : RigConnectionState.Unplugged;
+                    }
+                    else
+                    {
+                        deviceDisplay = !string.IsNullOrWhiteSpace(rig?.LastKnownDeviceName)
+                            ? $"{rig!.LastKnownDeviceName} (Unplugged)"
+                            : "No Mic Assigned";
+                        connState = !string.IsNullOrWhiteSpace(rig?.LastKnownDeviceName)
+                            ? (seated ? RigConnectionState.SeatedDisconnected : RigConnectionState.Unplugged)
+                            : RigConnectionState.NeedsSetup;
+                    }
+                }
+            }
+            else
+            {
+                var liveCtrl = devInfo?.Controllers.FirstOrDefault();
+                if (liveCtrl != null)
+                {
+                    deviceDisplay = liveCtrl.displayName;
+                    connState = seated ? RigConnectionState.SeatedConnected : RigConnectionState.StandbyConnected;
+                }
+                else
+                {
+                    InputDevice? matchingLive = null;
+                    if (devInfo != null)
+                    {
+                        foreach (var dev in InputSystem.devices)
+                        {
+                            if (dev == null || IgnoredDevices.IsIgnored(dev)) continue;
+                            if (devInfo.MatchesController(dev))
+                            {
+                                matchingLive = dev;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (matchingLive != null)
+                    {
+                        deviceDisplay = matchingLive.displayName;
+                        connState = seated ? RigConnectionState.SeatedConnected : RigConnectionState.StandbyConnected;
+                    }
+                    else if (!string.IsNullOrWhiteSpace(rig?.LastKnownDeviceName))
+                    {
+                        deviceDisplay = $"{rig!.LastKnownDeviceName} (Unplugged)";
+                        connState = seated ? RigConnectionState.SeatedDisconnected : RigConnectionState.Unplugged;
+                    }
+                    else
+                    {
+                        deviceDisplay = "No Controller Assigned";
+                        connState = RigConnectionState.NeedsSetup;
+                    }
+                }
+            }
+
+            return new RigStatusSnapshot
+            {
+                ProfileId = profile.Id,
+                RigName = rigName,
+                GameMode = profile.GameMode,
+                InstrumentFamily = InstrumentFamilyHelper.FromGameMode(profile.GameMode),
+                HardwareKind = hwKind,
+                ConnectionState = connState,
+                DeviceDisplayName = deviceDisplay,
+                ActiveAccountId = isExplicitGuest ? null : activeAcc?.Id,
+                ActiveAccountName = isExplicitGuest
+                    ? "Guest"
+                    : (activeAcc?.DisplayName ?? lastAcc?.DisplayName ?? "Player 1"),
+                LastAccountId = lastAcc?.Id,
+                LastAccountName = lastAcc?.DisplayName ?? "Player 1",
+                IsExplicitGuest = isExplicitGuest,
+                IsSeated = seated,
+                SeatIndex = seatIndex,
+                LastUsedUtc = profile.LastUsed.Kind == DateTimeKind.Utc ? profile.LastUsed : profile.LastUsed.ToUniversalTime(),
+                SortOrder = rig?.SortOrder ?? 100,
+                IsPinned = rig?.IsPinned ?? true,
+            };
+        }
+
+        public static List<RigStatusSnapshot> GetAllRigStatuses()
+        {
+            var list = new List<RigStatusSnapshot>();
+            foreach (var profile in PlayerContainer.Profiles)
+            {
+                if (profile == null || profile.IsBot) continue;
+                list.Add(BuildRigStatus(profile));
+            }
+            return list;
+        }
+
+        public static List<RigStatusSnapshot> GetRankedMainMenuRigs(int maxVisible, out int overflowCount)
+        {
+            var (visible, overflow) = RigProjectionEngine.RankRigsForStrip(GetAllRigStatuses(), maxVisible);
+            overflowCount = overflow;
+            return visible;
+        }
+
+        public static string FormatConnectionBadge(RigStatusSnapshot status) => status.ConnectionState switch
+        {
+            RigConnectionState.SeatedConnected => status.SeatIndex >= 0 ? $"Seat {status.SeatIndex + 1} · Ready" : "Seated",
+            RigConnectionState.SeatedDisconnected => "Unplugged!",
+            RigConnectionState.StandbyConnected => "Standby",
+            RigConnectionState.Unplugged => "Unplugged",
+            _ => "Setup",
+        };
+
+        // =========================================================================
+        // ZERO-CONFIG AUTO-PROVISIONING & UNCLAIMED GAMEPAD PROMPT (DECISION #2)
+        // =========================================================================
+
+        public static void AutoProvisionUnclaimedHardware()
+        {
+            if (!AccountContainer.IsInitialized)
+            {
+                return;
+            }
+
+            try
+            {
+                foreach (var dev in InputSystem.devices)
+                {
+                    if (dev == null || !dev.enabled || IgnoredDevices.IsIgnored(dev)) continue;
+                    TryAutoProvisionController(dev);
+                }
+            }
+            catch (Exception ex)
+            {
+                YargLogger.LogWarning($"[RigService] Controller auto-provision skipped: {ex.Message}");
+            }
+
+            AutoProvisionUnclaimedMicrophonesAndRealGuitar();
+        }
+
+        private static bool IsDeviceClaimedByAnyRig(InputDevice device)
+        {
+            if (PlayerContainer.IsControllerTaken(device))
+            {
+                return true;
+            }
+
+            foreach (var profile in PlayerContainer.Profiles)
+            {
+                if (profile == null || profile.IsBot) continue;
+                var devInfo = BindingsContainer.GetDeviceInfoForProfile(profile);
+                if (devInfo != null && (devInfo.ContainsController(device) || devInfo.MatchesController(device)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void TryAutoProvisionController(InputDevice device)
+        {
+            if (device is Keyboard or Mouse or Pen) return;
+            if (IsDeviceClaimedByAnyRig(device)) return;
+
+            var family = LayoutHelper.InputDeviceToControllerFamily(device);
+            var policy = RigProjectionEngine.ClassifyUnclaimedDevice(
+                family.ToString(),
+                device.displayName,
+                isKeyboard: device is Keyboard,
+                isMouse: device is Mouse,
+                isRealToneCable: false,
+                isNonBluetoothMic: false);
+
+            if (policy != UnclaimedDevicePolicy.AutoProvisionRig)
+            {
+                return;
+            }
+
+            var typicalModes = BindingsContainer.GetTypicalGameModesForControllerFamily(family);
+            var mode = typicalModes.Count > 0 ? typicalModes[0] : GameMode.FiveFretGuitar;
+            var primary = ResolvePrimaryAccount();
+            string rigName = RigProjectionEngine.DeriveRigName(null, mode, device.displayName);
+
+            CreateAndLinkRig(rigName, mode, primary?.Id, device: device, seatImmediately: false);
+            YargLogger.LogInfo($"[RigService] Auto-provisioned Rig '{rigName}' ({mode}) linked to '{primary?.DisplayName ?? "None"}'.");
+        }
+
+        private static void AutoProvisionUnclaimedMicrophonesAndRealGuitar()
+        {
+            if (!AccountContainer.IsInitialized)
+            {
+                return;
+            }
+
+            var primary = ResolvePrimaryAccount();
+
+            // 1. Real Tone Cable auto-provisioning if physically present and no ProGuitar rig exists yet
+            bool hasProGuitarRig = PlayerContainer.Profiles.Any(p => p != null && !p.IsBot && p.GameMode == GameMode.ProGuitar);
+            if (!hasProGuitarRig && _cachedRgAutoConnected)
+            {
+                string rigName = string.IsNullOrWhiteSpace(_cachedRgAutoName) ? "Real Guitar Cable" : _cachedRgAutoName;
+                CreateAndLinkRig(rigName, GameMode.ProGuitar, primary?.Id, realGuitarInput: RealGuitarInputs.AUTO, seatImmediately: false);
+                YargLogger.LogInfo($"[RigService] Auto-provisioned Real Guitar Rig '{rigName}'.");
+            }
+
+            // 2. Non-Bluetooth USB Microphone auto-provisioning if no Vocals rig claims it yet
+            bool hasAnyVocalsRig = PlayerContainer.Profiles.Any(p => p != null && !p.IsBot && p.GameMode is GameMode.Vocals or GameMode.PartyVocals);
+            if (!hasAnyVocalsRig)
+            {
+                foreach (var m in MicrophoneWatcher.Connected)
+                {
+                    if (string.IsNullOrWhiteSpace(m.DisplayName) ||
+                        MicrophoneClaim.IsBluetoothHandsFreeDevice(m.DisplayName) ||
+                        RealToneCable.IsCable(m.DisplayName))
+                    {
+                        continue;
+                    }
+
+                    var prof = CreateAndLinkRig(m.DisplayName, GameMode.Vocals, primary?.Id, seatImmediately: false);
+                    var devInfo = BindingsContainer.GetDeviceInfoForProfile(prof);
+                    devInfo?.RememberMicrophone(m);
+                    BindingsContainer.SaveBindings();
+                    YargLogger.LogInfo($"[RigService] Auto-provisioned Vocal Mic Rig '{m.DisplayName}'.");
+                    break;
+                }
+            }
+        }
+
+        public static List<DetectedUnconfiguredDevice> GetUnconfiguredDetectedDevices()
+        {
+            var results = new List<DetectedUnconfiguredDevice>();
+
+            try
+            {
+                foreach (var dev in InputSystem.devices)
+                {
+                    if (dev == null || !dev.enabled || dev is Keyboard or Mouse or Pen || IgnoredDevices.IsIgnored(dev))
+                    {
+                        continue;
+                    }
+                    if (IsDeviceClaimedByAnyRig(dev)) continue;
+
+                    var family = LayoutHelper.InputDeviceToControllerFamily(dev);
+                    var modes = BindingsContainer.GetTypicalGameModesForControllerFamily(family);
+                    var suggestedMode = modes.Count > 0 ? modes[0] : GameMode.FiveFretGuitar;
+                    results.Add(new DetectedUnconfiguredDevice
+                    {
+                        DisplayName = dev.displayName,
+                        Detail = family.ToString(),
+                        Kind = family == ControllerFamily.Gamepad ? InstrumentHardwareKind.Gamepad : InstrumentHardwareKind.Controller,
+                        SuggestedGameMode = suggestedMode,
+                        Controller = dev,
+                        IsAmbiguousGamepad = family == ControllerFamily.Gamepad,
+                    });
+                }
+            }
+            catch
+            {
+                // Ignore InputSystem unavailability during headless/shutdown transitions
+            }
+
+            foreach (var mic in MicrophoneWatcher.Connected)
+            {
+                if (MicrophoneClaim.IsBluetoothHandsFreeDevice(mic.DisplayName) || RealToneCable.IsCable(mic.DisplayName))
+                {
+                    continue;
+                }
+
+                bool claimed = PlayerContainer.Profiles.Any(p =>
+                {
+                    if (p == null || p.IsBot) return false;
+                    var di = BindingsContainer.GetDeviceInfoForProfile(p);
+                    return di != null && (di.Microphones.Any(m => m.Id == mic.Id) || di.HasSavedMicrophone(mic.Id));
+                });
+                if (claimed) continue;
+
+                results.Add(new DetectedUnconfiguredDevice
+                {
+                    DisplayName = mic.DisplayName,
+                    Detail = "USB / Interface Mic",
+                    Kind = InstrumentHardwareKind.Microphone,
+                    SuggestedGameMode = GameMode.Vocals,
+                    Microphone = mic,
+                });
+            }
+
+            RefreshRealGuitarPresenceCache(force: false);
+            if (_cachedRgAutoConnected && !PlayerContainer.Profiles.Any(p => p != null && !p.IsBot && p.GameMode == GameMode.ProGuitar))
+            {
+                results.Add(new DetectedUnconfiguredDevice
+                {
+                    DisplayName = string.IsNullOrWhiteSpace(_cachedRgAutoName) ? "Real Tone Cable" : _cachedRgAutoName,
+                    Detail = "Real Guitar Audio Input",
+                    Kind = InstrumentHardwareKind.RealGuitarAudio,
+                    SuggestedGameMode = GameMode.ProGuitar,
+                    RealGuitarInputValue = RealGuitarInputs.AUTO,
+                });
+            }
+
+            return results;
+        }
+
+        private static bool HandleUnclaimedDevice(InputDevice device)
+        {
+            if (device == null || device is Keyboard or Mouse or Pen || IgnoredDevices.IsIgnored(device))
+            {
+                return false;
+            }
+
+            if (_menuOnlySessionDeviceIds.Contains(device.deviceId))
+            {
+                return false;
+            }
+
+            // If an existing unseated Rig matches this device, seat it immediately!
+            var matchingProfile = PlayerContainer.GetProfileForDevice(device);
+            if (matchingProfile != null)
+            {
+                SeatRig(matchingProfile);
+                ToastManager.ToastSuccess($"Joined: {matchingProfile.Name}");
+                return true;
+            }
+
+            // Decision #2: Standard Xbox/PS Gamepads wait for Start press and ask Menu-Only vs Instrument Rig
+            var family = LayoutHelper.InputDeviceToControllerFamily(device);
+            var policy = RigProjectionEngine.ClassifyUnclaimedDevice(
+                family.ToString(),
+                device.displayName,
+                isKeyboard: device is Keyboard,
+                isMouse: device is Mouse,
+                isRealToneCable: false,
+                isNonBluetoothMic: false);
+
+            if (policy == UnclaimedDevicePolicy.PromptGamepadOnStart &&
+                DialogManager.Instance != null &&
+                !DialogManager.Instance.IsDialogShowing &&
+                !_gamepadDialogShowing)
+            {
+                ShowGamepadOnboardingDialog(device);
+                return true;
+            }
+
+            return false;
+        }
+
+        private static void ShowGamepadOnboardingDialog(InputDevice device)
+        {
+            _gamepadDialogShowing = true;
+            var dialog = DialogManager.Instance.ShowList($"Controller Detected · {device.displayName}");
+            dialog.AddListButton("Use as Menu Controller Only", () =>
+            {
+                _menuOnlySessionDeviceIds.Add(device.deviceId);
+                _gamepadDialogShowing = false;
+                DialogManager.Instance?.ClearDialog();
+                ToastManager.ToastInformation($"{device.displayName} set to Menu Navigation only.");
+            });
+            dialog.AddListButton("Set Up as 5-Fret / Instrument Rig", () =>
+            {
+                _gamepadDialogShowing = false;
+                DialogManager.Instance?.ClearDialog();
+                var primary = ResolvePrimaryAccount();
+                var prof = CreateAndLinkRig(device.displayName, GameMode.FiveFretGuitar, primary?.Id, device: device, seatImmediately: true);
+                ToastManager.ToastSuccess($"Created & seated '{prof.Name}'");
+                MenuManager.Instance?.Overshell?.OpenStageDock();
+            });
+            dialog.AddListButton("Open Instruments & Audio", () =>
+            {
+                _gamepadDialogShowing = false;
+                DialogManager.Instance?.ClearDialog();
+                MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.ProfileList);
+            });
+            // Reset guard if dialog closes externally
+            UniTask.Void(async () =>
+            {
+                await UniTask.WaitUntil(() => DialogManager.Instance == null || !DialogManager.Instance.IsDialogShowing);
+                _gamepadDialogShowing = false;
+            });
+        }
+
+        // =========================================================================
+        // 1-CLICK SEAT, CREATE & PASS-THE-INSTRUMENT PLAYER SWAP
+        // =========================================================================
+
+        public static YargPlayer? SeatRig(YargProfile rigProfile)
+        {
+            if (rigProfile == null) return null;
+            var existing = PlayerContainer.GetPlayerFromProfile(rigProfile);
+            if (existing != null)
+            {
+                SyncRealGuitarSettingIfNeeded(rigProfile);
+                return existing;
+            }
+
+            // Ensure rig remembers a player and projects their human feel before seating
+            var rig = AccountContainer.GetInstrumentRig(rigProfile.Id);
+            if (!AccountContainer.IsExplicitGuestOverride(rigProfile.Id) &&
+                rig != null && rig.LastAccountId != Guid.Empty &&
+                AccountContainer.GetAccount(rig.LastAccountId) != null)
+            {
+                AccountContainer.SetSessionAccount(rigProfile.Id, rig.LastAccountId, saveAsDefault: false);
+            }
+
+            AccountContainer.ProjectActivePlayerOntoProfile(rigProfile);
+            var player = PlayerContainer.CreatePlayerFromProfile(rigProfile, resolveDevices: true);
+            SyncRealGuitarSettingIfNeeded(rigProfile);
+            RigsChanged?.Invoke();
+            return player;
+        }
+
+        /// <summary>
+        /// Swaps which human Player (or Guest) holds a Hardware Rig in 1 click without touching
+        /// physical USB/mic bindings or calling <see cref="PlayerContainer.SwapPlayerToProfile"/>.
+        /// </summary>
+        public static void SwapRigPlayer(
+            Guid profileId,
+            Guid? newAccountId,
+            bool isExplicitGuest,
+            bool persistLastUsed = true)
+        {
+            var rigProfile = PlayerContainer.GetProfileById(profileId);
+            if (rigProfile == null)
+            {
+                return;
+            }
+
+            if (isExplicitGuest)
+            {
+                // Leave InstrumentRigs.LastAccountId intact so next boot returns to the main owner!
+                AccountContainer.SetSessionAccount(profileId, null, saveAsDefault: false);
+            }
+            else if (newAccountId.HasValue && newAccountId.Value != Guid.Empty)
+            {
+                AccountContainer.SetSessionAccount(profileId, newAccountId.Value, saveAsDefault: false);
+                if (persistLastUsed)
+                {
+                    AccountContainer.UpdateRigLastAccount(profileId, newAccountId.Value);
+                }
+            }
+
+            AccountContainer.ProjectActivePlayerOntoProfile(rigProfile);
+            var activePlayer = PlayerContainer.GetPlayerFromProfile(rigProfile);
+            activePlayer?.RefreshPresets();
+
+            PlayerContainer.NotifyProfileChanged(rigProfile);
+            PlayerContainer.SaveProfiles();
+
+            if (YARG.Online.OnlineSessionManager.IsOnline)
+            {
+                YARG.Online.OnlineSessionManager.SyncLocalSeatsToSession();
+            }
+
+            RigsChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Creates a new Configured Instrument Rig, always linked to a real Player Account
+        /// (eliminating the unlinked "$0" Guest trap).
+        /// </summary>
+        public static YargProfile CreateAndLinkRig(
+            string rigName,
+            GameMode mode,
+            Guid? accountId = null,
+            InputDevice? device = null,
+            string? realGuitarInput = null,
+            bool seatImmediately = false)
+        {
+            var owner = accountId.HasValue && accountId.Value != Guid.Empty
+                ? AccountContainer.GetAccount(accountId.Value)
+                : ResolvePrimaryAccount();
+
+            string cleanName = string.IsNullOrWhiteSpace(rigName)
+                ? RigProjectionEngine.DeriveRigName(null, mode, device?.displayName)
+                : rigName.Trim();
+
+            var prof = new YargProfile
+            {
+                Name = PlayerContainer.GetUniqueProfileName(owner?.DisplayName ?? cleanName),
+                GameMode = mode,
+                CurrentInstrument = InstrumentFamilyHelper.DefaultInstrumentFor(mode),
+                CurrentDifficulty = Difficulty.Medium,
+                DifficultyFallback = Difficulty.Medium,
+                NoteSpeed = 6f,
+                HighwayLength = 1f,
+            };
+
+            PlayerContainer.AddProfile(prof);
+
+            var rigRecord = new InstrumentRigRecord
+            {
+                ProfileId = prof.Id,
+                RigName = cleanName,
+                HardwareKind = (int) RigProjectionEngine.InferHardwareKind(mode, device?.displayName),
+                LastKnownDeviceName = device?.displayName ?? string.Empty,
+                RealGuitarInputValue = realGuitarInput ?? string.Empty,
+                LastAccountId = owner?.Id ?? Guid.Empty,
+                IsPinned = true,
+                SortOrder = AccountContainer.GetAllInstrumentRigs().Count,
+                UpdatedAt = DateTime.UtcNow,
+            };
+            AccountContainer.UpsertInstrumentRig(rigRecord);
+
+            if (owner != null)
+            {
+                AccountContainer.SetSessionAccount(prof.Id, owner.Id, saveAsDefault: true);
+                AccountContainer.ProjectActivePlayerOntoProfile(prof);
+            }
+
+            if (device != null)
+            {
+                var devInfo = BindingsContainer.GetDeviceInfoForProfile(prof);
+                devInfo?.AddController(device);
+                BindingsContainer.SaveBindings();
+            }
+
+            PlayerContainer.SaveProfiles();
+
+            if (seatImmediately)
+            {
+                SeatRig(prof);
+            }
+
+            RigsChanged?.Invoke();
+            return prof;
+        }
+
+        public static void SyncRealGuitarSettingIfNeeded(YargProfile profile)
+        {
+            if (profile.GameMode != GameMode.ProGuitar || SettingsManager.Settings == null)
+            {
+                return;
+            }
+
+            var rig = AccountContainer.GetInstrumentRig(profile.Id);
+            if (rig != null && !string.IsNullOrWhiteSpace(rig.RealGuitarInputValue))
+            {
+                if (!string.Equals(SettingsManager.Settings.RealGuitarInput.Value, rig.RealGuitarInputValue, StringComparison.Ordinal))
+                {
+                    SettingsManager.Settings.RealGuitarInput.Value = rig.RealGuitarInputValue;
+                    SettingsManager.SaveSettings();
+                }
+            }
+        }
+
+        public static PlayerAccountRecord? ResolvePrimaryAccount()
+        {
+            var all = AccountContainer.GetAllAccounts();
+            if (all.Count == 0)
+            {
+                return null;
+            }
+
+            return all
+                .OrderByDescending(a => a.LifetimeCurrencyEarned)
+                .ThenBy(a => a.CreatedAt)
+                .FirstOrDefault();
+        }
+    }
+}

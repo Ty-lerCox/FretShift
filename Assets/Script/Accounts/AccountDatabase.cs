@@ -36,6 +36,8 @@ namespace YARG.Accounts
             _db.CreateTable<AccountTourUnlockRecord>();
             _db.CreateTable<AccountMetaRecord>();
             _db.CreateTable<ForgedItemRecord>();
+            _db.CreateTable<InstrumentRigRecord>();
+            _db.CreateTable<AccountModePreferenceRecord>();
 
             EnsureAdditiveMigrations();
 
@@ -66,6 +68,9 @@ namespace YARG.Accounts
             _db.Execute(
                 @"CREATE INDEX IF NOT EXISTS IX_ForgedItems_Account
                   ON ForgedItems(AccountId, ForgedAt)");
+            _db.Execute(
+                @"CREATE INDEX IF NOT EXISTS IX_AccountModePreferences_Account
+                  ON AccountModePreferences(AccountId)");
         }
 
         public List<PlayerAccountRecord> GetAllAccounts()
@@ -106,9 +111,12 @@ namespace YARG.Accounts
                     TotalFans = 0,
                     VocalRangeMinMidi = VocalAutoFitCalculator.DEFAULT_MIN_MIDI,
                     VocalRangeMaxMidi = VocalAutoFitCalculator.DEFAULT_MAX_MIDI,
+                    DefaultNoteSpeed = 6f,
+                    DefaultHighwayLength = 1f,
                     CreatedAt = now,
                     LastPlayedAt = now,
                 };
+                record.ScorePlayerId = record.Id.ToString("D");
                 _db.Insert(record);
                 return record;
             }
@@ -608,6 +616,44 @@ namespace YARG.Accounts
             EnsureAdditiveTextColumn("PlayerAccounts", columns, "EquippedForgedBadgeId");
             EnsureAdditiveTextColumn("PlayerAccounts", columns, "EquippedForgedPerkId");
 
+            // Unified Instruments & Players: Strictly additive human feel, cosmetic loadout & score identity
+            EnsureAdditiveTextColumn("PlayerAccounts", columns, "ScorePlayerId");
+            EnsureAdditiveIntColumn("PlayerAccounts", columns, "LeftyFlip", 0);
+            EnsureAdditiveRealColumn("PlayerAccounts", columns, "DefaultNoteSpeed", 6.0, minValidValue: 0.5);
+            EnsureAdditiveRealColumn("PlayerAccounts", columns, "DefaultHighwayLength", 1.0, minValidValue: 0.1);
+            EnsureAdditiveTextColumn("PlayerAccounts", columns, "HighwayPresetId");
+            EnsureAdditiveTextColumn("PlayerAccounts", columns, "ColorProfileId");
+            EnsureAdditiveTextColumn("PlayerAccounts", columns, "CameraPresetId");
+            EnsureAdditiveTextColumn("PlayerAccounts", columns, "EnginePresetId");
+            EnsureAdditiveTextColumn("PlayerAccounts", columns, "ThemePresetId");
+            EnsureAdditiveTextColumn("PlayerAccounts", columns, "RockMeterPresetId");
+            EnsureAdditiveTextColumn("PlayerAccounts", columns, "CustomCharacter");
+            EnsureAdditiveTextColumn("PlayerAccounts", columns, "CustomInstrumentsJson");
+
+            var rigColumns = _db.GetTableInfo("InstrumentRigs");
+            if (rigColumns.Count > 0)
+            {
+                EnsureAdditiveTextColumn("InstrumentRigs", rigColumns, "RigName");
+                EnsureAdditiveTextColumn("InstrumentRigs", rigColumns, "LastKnownDeviceName");
+                EnsureAdditiveTextColumn("InstrumentRigs", rigColumns, "RealGuitarInputValue");
+                EnsureAdditiveIntColumn("InstrumentRigs", rigColumns, "RealGuitarWasapiChannel", 0);
+                EnsureAdditiveIntColumn("InstrumentRigs", rigColumns, "RealGuitarMonitorEnabled", 0);
+                EnsureAdditiveIntColumn("InstrumentRigs", rigColumns, "RealGuitarMonitorTone", 1);
+                EnsureAdditiveIntColumn("InstrumentRigs", rigColumns, "IsPinned", 1);
+                EnsureAdditiveIntColumn("InstrumentRigs", rigColumns, "SortOrder", 0);
+            }
+
+            var modePrefColumns = _db.GetTableInfo("AccountModePreferences");
+            if (modePrefColumns.Count > 0)
+            {
+                EnsureAdditiveIntColumn("AccountModePreferences", modePrefColumns, "PreferredDifficulty", (int) YARG.Core.Difficulty.Expert);
+                EnsureAdditiveRealColumn("AccountModePreferences", modePrefColumns, "NoteSpeed", 6.0, minValidValue: 0.5);
+                EnsureAdditiveRealColumn("AccountModePreferences", modePrefColumns, "HighwayLength", 1.0, minValidValue: 0.1);
+                EnsureAdditiveIntColumn("AccountModePreferences", modePrefColumns, "StarPowerActivationType", 0);
+                EnsureAdditiveIntColumn("AccountModePreferences", modePrefColumns, "HarmonyIndex", 0);
+                EnsureAdditiveIntColumn("AccountModePreferences", modePrefColumns, "PartyVocalsChartPreference", 0);
+            }
+
             // Strictly additive Active Tour Commitment columns on Bands
             var bandColumns = _db.GetTableInfo("Bands");
             EnsureAdditiveTextColumn("Bands", bandColumns, "ActiveTourId");
@@ -665,6 +711,231 @@ namespace YARG.Accounts
             else
             {
                 _db.Execute($"UPDATE {tableName} SET {colName} = '' WHERE {colName} IS NULL");
+            }
+        }
+
+        private void EnsureAdditiveRealColumn(
+            string tableName,
+            List<SQLiteConnection.ColumnInfo> existingCols,
+            string colName,
+            double defaultValue,
+            double? minValidValue = null)
+        {
+            bool exists = existingCols.Any(c => string.Equals(c.Name, colName, StringComparison.OrdinalIgnoreCase));
+            string defaultSql = defaultValue.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+            if (!exists)
+            {
+                _db.Execute($"ALTER TABLE {tableName} ADD COLUMN {colName} REAL NOT NULL DEFAULT {defaultSql}");
+            }
+            else if (minValidValue.HasValue)
+            {
+                string minSql = minValidValue.Value.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+                _db.Execute($"UPDATE {tableName} SET {colName} = {defaultSql} WHERE {colName} IS NULL OR {colName} < {minSql}");
+            }
+            else
+            {
+                _db.Execute($"UPDATE {tableName} SET {colName} = {defaultSql} WHERE {colName} IS NULL");
+            }
+        }
+
+        // ---- Unified Instruments & Players CRUD ----
+
+        public Guid GetEffectiveScorePlayerId(Guid accountId)
+        {
+            if (accountId == Guid.Empty)
+            {
+                return Guid.Empty;
+            }
+
+            lock (_lock)
+            {
+                var account = _db.Find<PlayerAccountRecord>(accountId);
+                if (account == null)
+                {
+                    return accountId;
+                }
+
+                if (!string.IsNullOrWhiteSpace(account.ScorePlayerId) &&
+                    Guid.TryParse(account.ScorePlayerId, out var parsed) &&
+                    parsed != Guid.Empty)
+                {
+                    return parsed;
+                }
+
+                return account.Id;
+            }
+        }
+
+        public bool UpdateAccountFeelAndPresets(Guid accountId, Action<PlayerAccountRecord> mutator)
+        {
+            if (accountId == Guid.Empty || mutator == null)
+            {
+                return false;
+            }
+
+            lock (_lock)
+            {
+                var account = _db.Find<PlayerAccountRecord>(accountId);
+                if (account == null)
+                {
+                    return false;
+                }
+
+                mutator(account);
+                _db.Update(account);
+                return true;
+            }
+        }
+
+        public List<InstrumentRigRecord> GetAllInstrumentRigs()
+        {
+            lock (_lock)
+            {
+                return _db.Table<InstrumentRigRecord>()
+                    .ToList()
+                    .OrderBy(r => r.SortOrder)
+                    .ThenBy(r => r.RigName, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+        }
+
+        public InstrumentRigRecord? GetInstrumentRig(Guid profileId)
+        {
+            if (profileId == Guid.Empty)
+            {
+                return null;
+            }
+
+            lock (_lock)
+            {
+                return _db.Find<InstrumentRigRecord>(profileId);
+            }
+        }
+
+        public void UpsertInstrumentRig(InstrumentRigRecord rig)
+        {
+            if (rig == null || rig.ProfileId == Guid.Empty)
+            {
+                return;
+            }
+
+            rig.RigName = SanitizeName(rig.RigName);
+            rig.UpdatedAt = DateTime.UtcNow;
+            lock (_lock)
+            {
+                _db.InsertOrReplace(rig);
+            }
+        }
+
+        public void DeleteInstrumentRig(Guid profileId)
+        {
+            if (profileId == Guid.Empty)
+            {
+                return;
+            }
+
+            lock (_lock)
+            {
+                _db.Delete<InstrumentRigRecord>(profileId);
+            }
+        }
+
+        public bool UpdateRigLastAccount(Guid profileId, Guid accountId)
+        {
+            if (profileId == Guid.Empty)
+            {
+                return false;
+            }
+
+            lock (_lock)
+            {
+                var rig = _db.Find<InstrumentRigRecord>(profileId);
+                if (rig == null)
+                {
+                    return false;
+                }
+
+                rig.LastAccountId = accountId;
+                rig.UpdatedAt = DateTime.UtcNow;
+                _db.Update(rig);
+                return true;
+            }
+        }
+
+        public bool UpdateRigDeviceName(Guid profileId, string? deviceName)
+        {
+            if (profileId == Guid.Empty || string.IsNullOrWhiteSpace(deviceName))
+            {
+                return false;
+            }
+
+            lock (_lock)
+            {
+                var rig = _db.Find<InstrumentRigRecord>(profileId);
+                if (rig == null)
+                {
+                    return false;
+                }
+
+                string clean = deviceName!.Trim();
+                if (string.Equals(rig.LastKnownDeviceName, clean, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                rig.LastKnownDeviceName = clean;
+                rig.UpdatedAt = DateTime.UtcNow;
+                _db.Update(rig);
+                return true;
+            }
+        }
+
+        public AccountModePreferenceRecord? GetModePreference(Guid accountId, InstrumentFamily family)
+        {
+            if (accountId == Guid.Empty)
+            {
+                return null;
+            }
+
+            string key = AccountModePreferenceRecord.BuildKey(accountId, family);
+            lock (_lock)
+            {
+                return _db.Find<AccountModePreferenceRecord>(key);
+            }
+        }
+
+        public List<AccountModePreferenceRecord> GetAllModePreferences(Guid accountId)
+        {
+            if (accountId == Guid.Empty)
+            {
+                return new List<AccountModePreferenceRecord>();
+            }
+
+            lock (_lock)
+            {
+                return _db.Table<AccountModePreferenceRecord>()
+                    .Where(p => p.AccountId == accountId)
+                    .OrderBy(p => p.InstrumentFamily)
+                    .ToList();
+            }
+        }
+
+        public void UpsertModePreference(AccountModePreferenceRecord pref)
+        {
+            if (pref == null || pref.AccountId == Guid.Empty)
+            {
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(pref.PreferenceKey))
+            {
+                pref.PreferenceKey = AccountModePreferenceRecord.BuildKey(pref.AccountId, (InstrumentFamily) pref.InstrumentFamily);
+            }
+            pref.UpdatedAt = DateTime.UtcNow;
+
+            lock (_lock)
+            {
+                _db.InsertOrReplace(pref);
             }
         }
 

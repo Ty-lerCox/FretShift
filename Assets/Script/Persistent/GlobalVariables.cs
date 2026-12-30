@@ -110,6 +110,7 @@ namespace YARG
         {
             SettingsManager.LoadSettings();
             InputManager.Initialize();
+            YARG.Accounts.InstrumentRigService.Init();
 
             LoadScene(SceneIndex.Menu);
         }

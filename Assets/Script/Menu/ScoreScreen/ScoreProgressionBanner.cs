@@ -24,6 +24,9 @@ namespace YARG.Menu.ScoreScreen
         public float GigAvgStars;
         public string? TourCompletionSummary;
         public bool TourFailed;
+        public GuestScoreClaimCandidate? GuestClaim;
+        public Action? OnSwapPlayersLobby;
+        public Action? OnClaimGuestScore;
         public DateTime RecordedAtUtc = DateTime.UtcNow;
     }
 
@@ -67,7 +70,7 @@ namespace YARG.Menu.ScoreScreen
 
         protected override void OnMount(RectTransform root)
         {
-            MaterialLayout.SetLayout(root, height: 96f, flexW: 1f, flexH: 0f);
+            MaterialLayout.SetLayout(root, height: 112f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(root, spacing: 22f, padding: new RectOffset(28, 28, 12, 12), align: TextAnchor.MiddleLeft);
 
             // Section 1: New Fans & Band Era
@@ -228,6 +231,45 @@ namespace YARG.Menu.ScoreScreen
             {
                 var info = MaterialLayout.CreateText(_playersChipsHost, $"Scores & Career Progress Saved {dot} FretShift", 14f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold);
                 MaterialLayout.SetLayout(info, height: 20f, flexW: 1f, flexH: 0f);
+            }
+
+            if (snap.OnSwapPlayersLobby != null || (snap.GuestClaim != null && !snap.GuestClaim.Claimed && snap.OnClaimGuestScore != null))
+            {
+                var actionRow = MaterialLayout.CreateChild(_playersChipsHost, "BannerQuickActions");
+                MaterialLayout.SetLayout(actionRow, height: 30f, flexW: 1f, flexH: 0f);
+                MaterialLayout.AddHLayout(actionRow, spacing: 10f, align: TextAnchor.MiddleLeft);
+
+                if (snap.OnSwapPlayersLobby != null)
+                {
+                    var swapBtn = MaterialLayout.CreateSdfPill(
+                        actionRow,
+                        "SwapPlayersLobbyBtn",
+                        MaterialTokens.SurfaceContainerHigh,
+                        borderColor: MaterialTokens.OutlineVariant,
+                        borderThickness: 1f,
+                        raycastTarget: true).rectTransform;
+                    MaterialLayout.SetLayout(swapBtn, height: 28f, flexW: 0f, flexH: 0f);
+                    MaterialLayout.AddHLayout(swapBtn, spacing: 6f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleCenter);
+                    MaterialLayout.SetLayout(MaterialLayout.CreateText(swapBtn, "Swap Players / Lobby", 12f, MaterialTokens.OnSurface, FontWeight.Bold, allowOverflow: true), height: 16f);
+                    var swapAction = snap.OnSwapPlayersLobby;
+                    MaterialLayout.MakeInteractive(swapBtn, () => swapAction());
+                }
+
+                if (snap.GuestClaim != null && !snap.GuestClaim.Claimed && snap.OnClaimGuestScore != null)
+                {
+                    var claimBtn = MaterialLayout.CreateSdfPill(
+                        actionRow,
+                        "ClaimGuestScoreBtn",
+                        MaterialTokens.PrimaryContainer,
+                        borderColor: MaterialTokens.PrimarySubtleRing,
+                        borderThickness: 1f,
+                        raycastTarget: true).rectTransform;
+                    MaterialLayout.SetLayout(claimBtn, height: 28f, flexW: 0f, flexH: 0f);
+                    MaterialLayout.AddHLayout(claimBtn, spacing: 6f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleCenter);
+                    MaterialLayout.SetLayout(MaterialLayout.CreateText(claimBtn, "Save Guest Score as Player", 12f, MaterialTokens.Primary, FontWeight.Bold, allowOverflow: true), height: 16f);
+                    var claimAction = snap.OnClaimGuestScore;
+                    MaterialLayout.MakeInteractive(claimBtn, () => claimAction());
+                }
             }
         }
     }

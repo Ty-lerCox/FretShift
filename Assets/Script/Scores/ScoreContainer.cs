@@ -165,7 +165,10 @@ namespace YARG.Scores
                     }
                 }
 
-                _db.InsertSoloRecords(playerEntries);
+                if (playerEntries.Count > 0)
+                {
+                    _db.InsertSoloRecords(playerEntries);
+                }
 
                 // Update cached high scores
                 var songChecksum = HashWrapper.Create(gameRecord.SongChecksum);
@@ -303,6 +306,57 @@ namespace YARG.Scores
 
                 if (bestPercent is not null)
                     UpdateBestPercentCache(songChecksum, bestPercent);
+            }
+        }
+
+        public static void RecordGuestClaimedSoloScore(YARG.Accounts.GuestScoreClaimCandidate candidate, Guid scorePlayerId, string displayName)
+        {
+            if (candidate == null || scorePlayerId == Guid.Empty || candidate.SongChecksum == null || candidate.SongChecksum.Length == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                RecordPlayerInfo(scorePlayerId, displayName);
+                var gameRecord = new GameRecord
+                {
+                    Date = DateTime.Now,
+                    GameVersion = GlobalVariables.Instance.CurrentVersion,
+                    SongChecksum = candidate.SongChecksum,
+                    SongName = candidate.SongName,
+                    SongArtist = candidate.SongArtist,
+                    SongCharter = candidate.SongCharter,
+                    BandScore = candidate.BandScore,
+                    BandStars = StarAmountHelper.GetStarsFromInt(candidate.BandStars),
+                    SongSpeed = candidate.SongSpeed,
+                    PlayedWithReplay = false,
+                    HasBots = false,
+                };
+                _db.InsertBandRecord(gameRecord);
+
+                var entry = new PlayerScoreRecord
+                {
+                    GameRecordId = gameRecord.Id,
+                    PlayerId = scorePlayerId,
+                    Instrument = candidate.Instrument,
+                    Difficulty = candidate.Difficulty,
+                    EnginePresetId = candidate.EnginePresetId,
+                    Score = candidate.Score,
+                    Stars = StarAmountHelper.GetStarsFromInt(candidate.Stars),
+                    NotesHit = candidate.NotesHit,
+                    NotesMissed = candidate.NotesMissed,
+                    IsFc = candidate.IsFc,
+                    IsReplay = false,
+                    Percent = candidate.Percent,
+                };
+                _db.InsertSoloRecords(new List<PlayerScoreRecord> { entry });
+                InvalidateScoreCache();
+                SongContainer.InvalidateStarsCache();
+            }
+            catch (Exception e)
+            {
+                YargLogger.LogException(e, "Failed to save claimed guest solo score.");
             }
         }
 
@@ -453,12 +507,19 @@ namespace YARG.Scores
                 return;
             }
 
+            var scorePlayerId = YARG.Accounts.AccountContainer.GetActiveScorePlayerId(player.Profile);
+            if (!scorePlayerId.HasValue)
+            {
+                bandScoreRecord = GetBandHighScore(songChecksum);
+                return;
+            }
+
             var drumInstruments = MidiDrumkitHelper.GetInstruments(player.Profile.GameMode);
             playerScoreRecord = drumInstruments != null
                 ? GetPreferredHighScoreForInstruments(
-                    songChecksum, player.Profile.Id, drumInstruments)
+                    songChecksum, scorePlayerId.Value, drumInstruments)
                 : GetPreferredHighScore(
-                    songChecksum, player.Profile.Id, player.Profile.CurrentInstrument);
+                    songChecksum, scorePlayerId.Value, player.Profile.CurrentInstrument);
         }
 
         private static Difficulty CurrentDifficultyOf(Guid playerId) =>
@@ -840,14 +901,20 @@ namespace YARG.Scores
         {
             try
             {
+                var scorePlayerId = YARG.Accounts.AccountContainer.GetActiveScorePlayerId(profile);
+                if (!scorePlayerId.HasValue)
+                {
+                    return new Dictionary<HashWrapper, StarAmount>();
+                }
+
                 var drumInstruments = MidiDrumkitHelper.GetInstruments(profile.GameMode);
                 List<PlayerScoreWithChecksum> records = drumInstruments != null
                     ? _db.QueryPlayerBestStarsForInstruments(
                         profile, drumInstruments, SettingsManager.Settings.HighScoreHistory,
-                        SongContainer.SongsByHash.Keys, SongContainer.LibraryRevision)
+                        SongContainer.SongsByHash.Keys, SongContainer.LibraryRevision, scorePlayerId.Value)
                     : _db.QueryPlayerBestStars(
                         profile, SettingsManager.Settings.HighScoreHistory, SongContainer.SongsByHash.Keys,
-                        SongContainer.LibraryRevision);
+                        SongContainer.LibraryRevision, scorePlayerId.Value);
                 Dictionary<HashWrapper, StarAmount> result = new Dictionary<HashWrapper, StarAmount>();
                 var vocalPreference = GetRequestedVocalChartSelection();
 

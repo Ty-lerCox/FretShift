@@ -24,6 +24,7 @@ namespace YARG.Tour
         public List<SongEntry> Songs { get; set; } = new();
         public List<TourGigSongOutcome> Outcomes { get; set; } = new();
         public HashSet<Guid> ParticipatingAccounts { get; set; } = new();
+        public HashSet<Guid> WagerEscrowAccounts { get; set; } = new();
         public Guid WagerPayerAccountId { get; set; }
     }
 
@@ -492,17 +493,13 @@ namespace YARG.Tour
                 return false;
             }
 
-            var initialParticipants = new HashSet<Guid>();
-            foreach (var p in PlayerContainer.Players)
+            // Do NOT pre-seed ParticipatingAccounts before Song 1's Pre-Song Lobby:
+            // participants are recorded strictly as each song actually finishes so pass-the-instrument
+            // swaps before Song 1 never award phantom bonuses.
+            var initialEscrow = new HashSet<Guid>();
+            if (gig.IsWager && wagerPayerAccountId.HasValue && wagerPayerAccountId.Value != Guid.Empty)
             {
-                if (p.Profile.IsBot) continue;
-                var accId = AccountContainer.GetActiveAccountId(p.Profile.Id);
-                if (accId.HasValue) initialParticipants.Add(accId.Value);
-            }
-
-            if (wagerPayerAccountId.HasValue && wagerPayerAccountId.Value != Guid.Empty)
-            {
-                initialParticipants.Add(wagerPayerAccountId.Value);
+                initialEscrow.Add(wagerPayerAccountId.Value);
             }
 
             ActiveSession = new ActiveTourGigSession
@@ -510,7 +507,8 @@ namespace YARG.Tour
                 BandId = band.Id,
                 Gig = gig,
                 Songs = new List<SongEntry>(songs),
-                ParticipatingAccounts = initialParticipants,
+                ParticipatingAccounts = new HashSet<Guid>(),
+                WagerEscrowAccounts = initialEscrow,
                 WagerPayerAccountId = wagerPayerAccountId ?? Guid.Empty,
             };
             LastCompletedResult = null;
@@ -577,7 +575,8 @@ namespace YARG.Tour
                 session.Outcomes,
                 session.ParticipatingAccounts,
                 aborted: false,
-                explicitPerkContext: livePerkContext);
+                explicitPerkContext: livePerkContext,
+                wagerEscrowAccountIds: session.WagerEscrowAccounts);
 
             if (result != null && result.Passed)
             {

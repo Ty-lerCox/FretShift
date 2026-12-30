@@ -126,6 +126,7 @@ namespace YARG.Menu.Main
 
             PlayerContainer.PlayerAdded += OnLineupChanged;
             PlayerContainer.PlayerRemoved += OnLineupChanged;
+            InstrumentRigService.RigsChanged += HandleRigsChanged;
             SongContainer.LibraryRefreshed += HandleLibraryRefreshed;
             YARG.Online.OnlineSessionManager.SessionStateChanged += HandleOnlineStateChanged;
             YARG.Online.OnlineSessionManager.SetLocalActivity(YARG.Core.Networking.Protocol.OnlinePeerActivity.InMainMenu);
@@ -139,6 +140,7 @@ namespace YARG.Menu.Main
         {
             PlayerContainer.PlayerAdded -= OnLineupChanged;
             PlayerContainer.PlayerRemoved -= OnLineupChanged;
+            InstrumentRigService.RigsChanged -= HandleRigsChanged;
             SongContainer.LibraryRefreshed -= HandleLibraryRefreshed;
             YARG.Online.OnlineSessionManager.SessionStateChanged -= HandleOnlineStateChanged;
             if (!YARG.Online.OnlineSessionManager.IsOnline)
@@ -148,6 +150,7 @@ namespace YARG.Menu.Main
         }
 
         private void HandleLibraryRefreshed() => MarkDirty();
+        private void HandleRigsChanged() => MarkDirty();
         private void HandleOnlineStateChanged() => MarkDirty();
         private void OnLineupChanged(YargPlayer _) => MarkDirty();
 
@@ -259,14 +262,14 @@ namespace YARG.Menu.Main
             var div = MaterialLayout.CreateDivider(divWrap, MaterialTokens.OutlineVariant, 1f);
             MaterialLayout.SetLayout(div, width: 320f, height: 1f, flexW: 0f, flexH: 0f);
 
-            // Secondary Quick-Access Pill Row (Accounts & Badges, Settings, Profiles)
+            // Secondary Quick-Access Pill Row (Players & Badges, Settings, Instruments & Audio)
             var secRow = MaterialLayout.CreateChild(leftCol, "SecondaryNavPills");
             MaterialLayout.SetLayout(secRow, height: 48f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(secRow, spacing: 12f, padding: new RectOffset(14, 0, 0, 0), align: TextAnchor.MiddleLeft);
 
-            MountSecondaryPill(secRow, "accounts_shop", "person", "Accounts & Badges", () => MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.AccountHub));
+            MountSecondaryPill(secRow, "accounts_shop", "person", "Players & Badges", () => MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.AccountHub));
             MountSecondaryPill(secRow, "settings", "tune", "Settings", Settings);
-            MountSecondaryPill(secRow, "profiles", "sports_esports", "Profiles", Profiles);
+            MountSecondaryPill(secRow, "profiles", "sports_esports", "Instruments & Audio", Profiles);
 
             MaterialLayout.CreateSpacer(mainGrid, flexW: true);
 
@@ -582,9 +585,9 @@ namespace YARG.Menu.Main
                     new FretHintItem(MaterialTokens.FretGreenFill, "Open", OnFretGreen),
                     new FretHintItem(MaterialTokens.FretRedFill, "Exit", OnFretRed),
                     new FretHintItem(MaterialTokens.FretYellowFill, "Switch Band", OnFretYellow),
-                    new FretHintItem(MaterialTokens.FretBlueFill, "Lineup", OnFretBlue),
+                    new FretHintItem(MaterialTokens.FretBlueFill, "Stage Dock", OnFretBlue),
                     new FretHintItem(MaterialTokens.FretOrangeFill, "Gear Shop", OnFretOrange),
-                    new FretHintItem(MaterialTokens.FretPillFill, "Profiles", Profiles, FretPromptKind.Start),
+                    new FretHintItem(MaterialTokens.FretPillFill, "Instruments", Profiles, FretPromptKind.Start),
                 },
                 RightCaption = FretShiftBranding.FooterAttribution,
             });
@@ -768,7 +771,6 @@ namespace YARG.Menu.Main
         private void BindSeatedLineup()
         {
             _seatsRowHost.DestroyChildren();
-            var seated = PlayerContainer.Players.Where(p => !p.Profile.IsBot).ToList();
             var remoteSeats = YARG.Online.OnlineSessionManager.IsOnline
                 ? YARG.Online.OnlineSessionManager.GetRemoteSeats()
                 : new List<YARG.Core.Networking.Protocol.NetSeatDescriptor>();
@@ -776,129 +778,237 @@ namespace YARG.Menu.Main
                 .ToDictionary(p => p.PeerId, p => p);
             string dot = MaterialTokens.MidDot();
 
-            int totalFilled = seated.Count + remoteSeats.Count;
-            for (int i = 0; i < 4; i++)
+            int maxLocalSlots = Math.Max(0, 4 - remoteSeats.Count);
+            var rankedRigs = InstrumentRigService.GetRankedMainMenuRigs(maxLocalSlots, out int overflowCount);
+            int filledSlots = rankedRigs.Count + remoteSeats.Count;
+
+            for (int i = 0; i < rankedRigs.Count; i++)
             {
-                if (i < seated.Count)
+                var rigStatus = rankedRigs[i];
+                var rigProfile = PlayerContainer.GetProfileById(rigStatus.ProfileId);
+                bool isSeated = rigStatus.IsSeated;
+                bool isStandby = rigStatus.ConnectionState == RigConnectionState.StandbyConnected;
+                bool isUnplugged = rigStatus.ConnectionState is RigConnectionState.Unplugged or RigConnectionState.SeatedDisconnected;
+                bool isAlert = rigStatus.ConnectionState == RigConnectionState.SeatedDisconnected;
+
+                string iconName = rigStatus.GameMode is GameMode.Vocals or GameMode.PartyVocals
+                    ? "mic"
+                    : rigStatus.GameMode == GameMode.ProGuitar
+                        ? "music_note"
+                        : "album";
+
+                Color cardBg = isSeated
+                    ? (i == 0 ? MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerHigh, 0.94f) : MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainer, 0.90f))
+                    : isStandby
+                        ? MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainer, 0.86f)
+                        : MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerLow, 0.72f);
+
+                Color? borderCol = isAlert
+                    ? MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.72f)
+                    : isSeated
+                        ? MaterialTokens.WithAlpha(MaterialTokens.StageSage, 0.55f)
+                        : isStandby
+                            ? MaterialTokens.PrimarySubtleRing
+                            : MaterialTokens.EmptySeatDashedBorder;
+
+                var seatCard = MaterialLayout.CreateSdfSurface(
+                    _seatsRowHost,
+                    $"RigCard_{i}",
+                    cardBg,
+                    radius: 22f,
+                    borderColor: borderCol,
+                    borderThickness: isAlert || isSeated || isStandby ? 1.5f : 1f,
+                    raycastTarget: true).rectTransform;
+                MaterialLayout.SetLayout(seatCard, width: 120f, flexW: 1f, flexH: 1f);
+                if (isUnplugged && !isSeated)
                 {
-                    var p = seated[i];
-                    var acc = AccountContainer.GetActiveAccount(p.Profile.Id);
-                    string name = acc?.DisplayName ?? p.Profile.Name;
-                    string inst = $"{p.Profile.CurrentInstrument} {dot} {p.Profile.CurrentDifficulty}";
-                    bool isLeader = i == 0;
-
-                    string iconName = p.Profile.GameMode == GameMode.Vocals
-                        ? "mic"
-                        : p.Profile.GameMode == GameMode.ProGuitar
-                            ? "music_note"
-                            : "album";
-
-                    var seatSdf = MaterialLayout.CreateSdfSurface(
-                        _seatsRowHost,
-                        $"Seat_{i}",
-                        isLeader ? MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerHigh, 0.94f) : MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainer, 0.88f),
-                        radius: 22f,
-                        borderColor: isLeader ? MaterialTokens.PrimarySubtleRing : null,
-                        borderThickness: isLeader ? 1.5f : 0f,
-                        raycastTarget: true);
-                    var seatCard = seatSdf.rectTransform;
-                    MaterialLayout.SetLayout(seatCard, width: 120f, flexW: 1f, flexH: 1f);
-                    MaterialLayout.AddHLayout(seatCard, spacing: 14f, padding: new RectOffset(14, 20, 0, 0), align: TextAnchor.MiddleLeft);
-
-                    var iconTile = MaterialLayout.CreateSdfSurface(
-                        seatCard,
-                        "SeatIcon",
-                        isLeader ? MaterialTokens.PrimaryContainer : MaterialTokens.SurfaceContainerHigh,
-                        radius: 14f).rectTransform;
-                    MaterialLayout.SetLayout(iconTile, width: 42f, height: 42f, flexW: 0f, flexH: 0f);
-                    MaterialLayout.AddHLayout(iconTile, align: TextAnchor.MiddleCenter);
-                    MaterialLayout.CreateIcon(iconTile, iconName, 22f, MaterialTokens.Primary);
-
-                    var col = MaterialLayout.CreateChild(seatCard, "Info");
-                    MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f, minW: 0f);
-                    MaterialLayout.AddVLayout(col, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
-
-                    var nm = MaterialLayout.CreateText(col, name, 16f, MaterialTokens.OnSurface, FontWeight.Bold);
-                    MaterialLayout.SetLayout(nm, height: 21f, flexW: 1f, flexH: 0f);
-
-                    var ins = MaterialLayout.CreateText(col, inst, 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
-                    MaterialLayout.SetLayout(ins, height: 18f, flexW: 1f, flexH: 0f);
-
-                    MaterialLayout.MakeInteractive(seatCard, ToggleOvershellLineup);
+                    seatCard.gameObject.AddComponent<CanvasGroup>().alpha = 0.62f;
                 }
-                else if (i < totalFilled)
+                MaterialLayout.AddHLayout(seatCard, spacing: 12f, padding: new RectOffset(14, 16, 0, 0), align: TextAnchor.MiddleLeft);
+
+                Color iconBg = isAlert
+                    ? MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.22f)
+                    : isSeated
+                        ? MaterialTokens.TertiaryContainer
+                        : isStandby
+                            ? MaterialTokens.PrimaryContainer
+                            : MaterialTokens.SurfaceContainerHigh;
+                Color iconTint = isAlert
+                    ? MaterialTokens.ErrorWarmCrimson
+                    : isSeated
+                        ? MaterialTokens.StageSage
+                        : isStandby
+                            ? MaterialTokens.Primary
+                            : MaterialTokens.OnSurfaceVariant;
+
+                var iconTile = MaterialLayout.CreateSdfSurface(seatCard, "SeatIcon", iconBg, radius: 14f).rectTransform;
+                MaterialLayout.SetLayout(iconTile, width: 42f, height: 42f, flexW: 0f, flexH: 0f);
+                MaterialLayout.AddHLayout(iconTile, align: TextAnchor.MiddleCenter);
+                MaterialLayout.CreateIcon(iconTile, iconName, 22f, iconTint);
+
+                var col = MaterialLayout.CreateChild(seatCard, "Info");
+                MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f, minW: 0f);
+                MaterialLayout.AddVLayout(col, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+
+                string topLine;
+                string subLine;
+                Color subColor;
+                if (isSeated)
                 {
-                    var rs = remoteSeats[i - seated.Count];
-                    bool isHostSeat = rs.OwnerPeerId == YARG.Core.Networking.Transport.NetPeerId.Host.Value;
-                    peerMap.TryGetValue(rs.OwnerPeerId, out var peerInfo);
-                    string rttTag = isHostSeat
-                        ? "Host"
-                        : peerInfo != null && peerInfo.RttMs > 0
-                            ? $"{peerInfo.RttMs} ms"
-                            : "Online";
-
-                    var seatCard = MaterialLayout.CreateSdfSurface(
-                        _seatsRowHost,
-                        $"OnlineSeat_{rs.SeatId}",
-                        MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerHigh, 0.92f),
-                        radius: 22f,
-                        borderColor: MaterialTokens.WithAlpha(MaterialTokens.StageSage, 0.35f),
-                        borderThickness: 1.5f,
-                        raycastTarget: true).rectTransform;
-                    MaterialLayout.SetLayout(seatCard, width: 120f, flexW: 1f, flexH: 1f);
-                    MaterialLayout.AddHLayout(seatCard, spacing: 14f, padding: new RectOffset(14, 20, 0, 0), align: TextAnchor.MiddleLeft);
-
-                    var iconTile = MaterialLayout.CreateSdfSurface(seatCard, "SeatIcon", MaterialTokens.TertiaryContainer, radius: 14f).rectTransform;
-                    MaterialLayout.SetLayout(iconTile, width: 42f, height: 42f, flexW: 0f, flexH: 0f);
-                    MaterialLayout.AddHLayout(iconTile, align: TextAnchor.MiddleCenter);
-                    MaterialLayout.CreateIcon(iconTile, "groups", 22f, MaterialTokens.StageSage);
-
-                    var col = MaterialLayout.CreateChild(seatCard, "Info");
-                    MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f, minW: 0f);
-                    MaterialLayout.AddVLayout(col, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
-
-                    var nm = MaterialLayout.CreateText(col, $"{rs.DisplayName} ({rttTag})", 16f, MaterialTokens.OnSurface, FontWeight.Bold);
-                    MaterialLayout.SetLayout(nm, height: 21f, flexW: 1f, flexH: 0f);
-
-                    var ins = MaterialLayout.CreateText(col, $"{rs.Instrument} {dot} {rs.Difficulty}", 13.5f, MaterialTokens.StageSage, FontWeight.Medium);
-                    MaterialLayout.SetLayout(ins, height: 18f, flexW: 1f, flexH: 0f);
-
-                    MaterialLayout.MakeInteractive(seatCard, () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby));
+                    var acc = rigStatus.ActiveAccountId.HasValue ? AccountContainer.GetAccount(rigStatus.ActiveAccountId.Value) : null;
+                    var badge = acc != null ? AccountContainer.GetEquippedBadge(acc.Id) : null;
+                    string badgeTag = badge != null ? $" [{badge.Tag}]" : string.Empty;
+                    topLine = $"{rigStatus.ActiveAccountName}{badgeTag}";
+                    subLine = isAlert
+                        ? $"{rigStatus.RigName} {dot} Unplugged!"
+                        : $"{rigStatus.RigName} {dot} Seated";
+                    subColor = isAlert ? MaterialTokens.ErrorWarmCrimson : MaterialTokens.StageSage;
+                }
+                else if (isStandby)
+                {
+                    topLine = rigStatus.RigName;
+                    subLine = $"Last: {rigStatus.LastAccountName} {dot} Plugged In";
+                    subColor = MaterialTokens.Primary;
                 }
                 else
                 {
-                    var emptyCard = MaterialLayout.CreateSdfSurface(
-                        _seatsRowHost,
-                        $"EmptySeat_{i}",
-                        MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerLow, 0.72f),
-                        radius: 22f,
-                        borderColor: MaterialTokens.EmptySeatDashedBorder,
-                        borderThickness: 1f,
-                        raycastTarget: true).rectTransform;
-                    MaterialLayout.SetLayout(emptyCard, width: 120f, flexW: 1f, flexH: 1f);
-                    MaterialLayout.AddHLayout(emptyCard, spacing: 14f, padding: new RectOffset(14, 18, 0, 0), align: TextAnchor.MiddleLeft);
-
-                    var iconTile = MaterialLayout.CreateSdfSurface(emptyCard, "AddIcon", MaterialTokens.OutlineVariant, radius: 14f).rectTransform;
-                    MaterialLayout.SetLayout(iconTile, width: 42f, height: 42f, flexW: 0f, flexH: 0f);
-                    MaterialLayout.AddHLayout(iconTile, align: TextAnchor.MiddleCenter);
-                    if (MaterialLayout.CreateIcon(iconTile, "add", 20f, MaterialTokens.OnSurfaceVariant) == null)
-                    {
-                        var plus = MaterialLayout.CreateDisplayText(iconTile, "+", 22f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
-                        MaterialLayout.SetLayout(plus, width: 24f, height: 24f);
-                    }
-
-                    var col = MaterialLayout.CreateChild(emptyCard, "EmptyInfo");
-                    MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f, minW: 0f);
-                    MaterialLayout.AddVLayout(col, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
-
-                    var prompt = MaterialLayout.CreateText(col, "Press Start to Join", 15.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold);
-                    MaterialLayout.SetLayout(prompt, height: 20f, flexW: 1f, flexH: 0f);
-
-                    var sub = MaterialLayout.CreateText(col, "Guitar, Drums, Mic or Online", 13f, MaterialTokens.OnSurfaceMuted, FontWeight.Regular);
-                    MaterialLayout.SetLayout(sub, height: 18f, flexW: 1f, flexH: 0f);
-
-                    MaterialLayout.MakeInteractive(emptyCard, ToggleOvershellLineup);
+                    topLine = rigStatus.RigName;
+                    subLine = rigStatus.ConnectionState == RigConnectionState.NeedsSetup
+                        ? $"Needs Setup {dot} Click to Assign"
+                        : $"Unplugged {dot} Check USB / Audio";
+                    subColor = MaterialTokens.OnSurfaceMuted;
                 }
+
+                var nm = MaterialLayout.CreateText(col, topLine, 15.5f, MaterialTokens.OnSurface, FontWeight.Bold);
+                MaterialLayout.SetLayout(nm, height: 21f, flexW: 1f, flexH: 0f);
+
+                var ins = MaterialLayout.CreateText(col, subLine, 12.8f, subColor, FontWeight.Medium);
+                MaterialLayout.SetLayout(ins, height: 18f, flexW: 1f, flexH: 0f);
+
+                Color dotCol = isAlert
+                    ? MaterialTokens.ErrorWarmCrimson
+                    : isSeated
+                        ? MaterialTokens.StageSage
+                        : isStandby
+                            ? MaterialTokens.Primary
+                            : MaterialTokens.OnSurfaceMuted;
+                MaterialLayout.CreateStatusDot(seatCard, dotCol, size: 9f);
+
+                var capturedProf = rigProfile;
+                MaterialLayout.MakeInteractive(seatCard, () =>
+                {
+                    if (isSeated)
+                    {
+                        var dock = MenuManager.Instance?.Overshell?.StageDockOverlay;
+                        if (dock != null)
+                        {
+                            dock.SetInitialDockMode(YARG.Menu.Overshell.StageDock10FtOverlay.DockMode.SeatDrawers);
+                        }
+                        MenuManager.Instance?.Overshell?.OpenStageDock();
+                    }
+                    else if (isStandby && capturedProf != null)
+                    {
+                        InstrumentRigService.SeatRig(capturedProf);
+                        ToastManager.ToastSuccess($"Seated {rigStatus.RigName} ({rigStatus.LastAccountName})");
+                        BindSeatedLineup();
+                    }
+                    else
+                    {
+                        YARG.Menu.ProfileList.ProfilesBindings10FtOverlay.RequestOpenEditorForProfile(capturedProf, openBindings: false);
+                        MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.ProfileList);
+                    }
+                });
+            }
+
+            for (int r = 0; r < remoteSeats.Count && r + rankedRigs.Count < 4; r++)
+            {
+                var rs = remoteSeats[r];
+                bool isHostSeat = rs.OwnerPeerId == YARG.Core.Networking.Transport.NetPeerId.Host.Value;
+                peerMap.TryGetValue(rs.OwnerPeerId, out var peerInfo);
+                string rttTag = isHostSeat
+                    ? "Host"
+                    : peerInfo != null && peerInfo.RttMs > 0
+                        ? $"{peerInfo.RttMs} ms"
+                        : "Online";
+
+                var seatCard = MaterialLayout.CreateSdfSurface(
+                    _seatsRowHost,
+                    $"OnlineSeat_{rs.SeatId}",
+                    MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerHigh, 0.92f),
+                    radius: 22f,
+                    borderColor: MaterialTokens.WithAlpha(MaterialTokens.StageSage, 0.35f),
+                    borderThickness: 1.5f,
+                    raycastTarget: true).rectTransform;
+                MaterialLayout.SetLayout(seatCard, width: 120f, flexW: 1f, flexH: 1f);
+                MaterialLayout.AddHLayout(seatCard, spacing: 14f, padding: new RectOffset(14, 20, 0, 0), align: TextAnchor.MiddleLeft);
+
+                var iconTile = MaterialLayout.CreateSdfSurface(seatCard, "SeatIcon", MaterialTokens.TertiaryContainer, radius: 14f).rectTransform;
+                MaterialLayout.SetLayout(iconTile, width: 42f, height: 42f, flexW: 0f, flexH: 0f);
+                MaterialLayout.AddHLayout(iconTile, align: TextAnchor.MiddleCenter);
+                MaterialLayout.CreateIcon(iconTile, "groups", 22f, MaterialTokens.StageSage);
+
+                var col = MaterialLayout.CreateChild(seatCard, "Info");
+                MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f, minW: 0f);
+                MaterialLayout.AddVLayout(col, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+
+                var nm = MaterialLayout.CreateText(col, $"{rs.DisplayName} ({rttTag})", 15.5f, MaterialTokens.OnSurface, FontWeight.Bold);
+                MaterialLayout.SetLayout(nm, height: 21f, flexW: 1f, flexH: 0f);
+
+                var ins = MaterialLayout.CreateText(col, $"{rs.Instrument} {dot} {rs.Difficulty}", 12.8f, MaterialTokens.StageSage, FontWeight.Medium);
+                MaterialLayout.SetLayout(ins, height: 18f, flexW: 1f, flexH: 0f);
+
+                MaterialLayout.MakeInteractive(seatCard, () => MenuManager.Instance?.OpenOrFocusMenu(MenuManager.Menu.OnlineLobby));
+            }
+
+            for (int i = filledSlots; i < 4; i++)
+            {
+                var emptyCard = MaterialLayout.CreateSdfSurface(
+                    _seatsRowHost,
+                    $"EmptySeat_{i}",
+                    MaterialTokens.WithAlpha(MaterialTokens.SurfaceContainerLow, 0.72f),
+                    radius: 22f,
+                    borderColor: MaterialTokens.EmptySeatDashedBorder,
+                    borderThickness: 1f,
+                    raycastTarget: true).rectTransform;
+                MaterialLayout.SetLayout(emptyCard, width: 120f, flexW: 1f, flexH: 1f);
+                MaterialLayout.AddHLayout(emptyCard, spacing: 14f, padding: new RectOffset(14, 18, 0, 0), align: TextAnchor.MiddleLeft);
+
+                var iconTile = MaterialLayout.CreateSdfSurface(emptyCard, "AddIcon", MaterialTokens.OutlineVariant, radius: 14f).rectTransform;
+                MaterialLayout.SetLayout(iconTile, width: 42f, height: 42f, flexW: 0f, flexH: 0f);
+                MaterialLayout.AddHLayout(iconTile, align: TextAnchor.MiddleCenter);
+                if (MaterialLayout.CreateIcon(iconTile, "add", 20f, MaterialTokens.OnSurfaceVariant) == null)
+                {
+                    var plus = MaterialLayout.CreateDisplayText(iconTile, "+", 22f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
+                    MaterialLayout.SetLayout(plus, width: 24f, height: 24f);
+                }
+
+                var col = MaterialLayout.CreateChild(emptyCard, "EmptyInfo");
+                MaterialLayout.SetLayout(col, flexW: 1f, flexH: 0f, minW: 0f);
+                MaterialLayout.AddVLayout(col, spacing: 2f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
+
+                var prompt = MaterialLayout.CreateText(col, "Press Start to Join", 15.5f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold);
+                MaterialLayout.SetLayout(prompt, height: 20f, flexW: 1f, flexH: 0f);
+
+                var sub = MaterialLayout.CreateText(col, "Guitar, Drums, Mic or Online", 12.8f, MaterialTokens.OnSurfaceMuted, FontWeight.Regular);
+                MaterialLayout.SetLayout(sub, height: 18f, flexW: 1f, flexH: 0f);
+
+                MaterialLayout.MakeInteractive(emptyCard, ToggleOvershellLineup);
+            }
+
+            if (overflowCount > 0)
+            {
+                var morePill = MaterialLayout.CreateSdfPill(
+                    _seatsRowHost,
+                    "MoreRigsPill",
+                    MaterialTokens.PrimaryContainer,
+                    borderColor: MaterialTokens.PrimarySubtleRing,
+                    borderThickness: 1f,
+                    raycastTarget: true).rectTransform;
+                MaterialLayout.SetLayout(morePill, width: 108f, flexW: 0f, flexH: 1f);
+                MaterialLayout.AddVLayout(morePill, spacing: 1f, align: TextAnchor.MiddleCenter, expandWidth: false, expandHeight: false);
+                MaterialLayout.SetLayout(MaterialLayout.CreateDisplayText(morePill, $"+{overflowCount}", 22f, MaterialTokens.Primary, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true), height: 26f);
+                MaterialLayout.SetLayout(MaterialLayout.CreateText(morePill, "More Rigs", 12f, MaterialTokens.OnPrimaryContainer, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true), height: 16f);
+                MaterialLayout.MakeInteractive(morePill, ToggleOvershellLineup);
             }
         }
 
@@ -1036,13 +1146,13 @@ namespace YARG.Menu.Main
         {
             var overshell = MenuManager.Instance?.Overshell;
             if (overshell == null) return;
-            if (overshell.IsEverywhere)
+            if (overshell.IsStageDockOpen)
             {
-                overshell.CloseStrip();
+                overshell.CloseStageDock();
             }
             else
             {
-                overshell.OpenMenuStrip();
+                overshell.OpenStageDock();
             }
         }
 

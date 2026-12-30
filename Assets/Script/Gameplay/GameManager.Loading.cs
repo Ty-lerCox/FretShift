@@ -621,10 +621,13 @@ namespace YARG.Gameplay
                         }
                     }
 
-                    int? lastHighScore = (player.IsReplay || player.IsRemote) ? null : isVocalist
-                        ? ScoreContainer.GetHighScoreForSelection(Song.Hash, player.Profile.Id,
+                    Guid? effectiveScorePlayerId = (player.IsReplay || player.IsRemote)
+                        ? null
+                        : YARG.Accounts.AccountContainer.GetActiveScorePlayerId(player.Profile);
+                    int? lastHighScore = !effectiveScorePlayerId.HasValue ? null : isVocalist
+                        ? ScoreContainer.GetHighScoreForSelection(Song.Hash, effectiveScorePlayerId.Value,
                             player.VocalSession.ScoreInstrument, player.VocalSession.EffectiveSelection, false)?.Score
-                        : ScoreContainer.GetHighScore(Song.Hash, player.Profile.Id, player.Profile.CurrentInstrument, false)?.Score;
+                        : ScoreContainer.GetHighScore(Song.Hash, effectiveScorePlayerId.Value, player.Profile.CurrentInstrument, false)?.Score;
                     YargLogger.LogFormatInfo("Current high score for player {0} on {1} (remote={2}): {3}",
                         player.Profile.Name, player.Profile.CurrentInstrument, player.IsRemote, lastHighScore ?? 0);
 

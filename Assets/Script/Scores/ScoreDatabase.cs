@@ -712,8 +712,10 @@ namespace YARG.Scores
             YargProfile profile,
             HighScoreHistoryMode mode,
             IEnumerable<HashWrapper> currentLibrarySongHashes,
-            int libraryRevision)
+            int libraryRevision,
+            Guid? playerIdOverride = null)
         {
+            Guid effectivePlayerId = playerIdOverride ?? profile.Id;
             SetCurrentLibrarySongHashes(currentLibrarySongHashes, libraryRevision);
 
             bool currentDifficultyOnly = mode is
@@ -762,12 +764,12 @@ namespace YARG.Scores
             var result = currentDifficultyOnly
                 ? Query<PlayerScoreWithChecksum>(
                     query,
-                    profile.Id,
+                    effectivePlayerId,
                     (int) profile.CurrentInstrument,
                     (int) profile.CurrentDifficulty)
                 : Query<PlayerScoreWithChecksum>(
                     query,
-                    profile.Id,
+                    effectivePlayerId,
                     (int) profile.CurrentInstrument);
             return result;
         }
@@ -777,8 +779,10 @@ namespace YARG.Scores
             IReadOnlyList<Instrument> instruments,
             HighScoreHistoryMode mode,
             IEnumerable<HashWrapper> currentLibrarySongHashes,
-            int libraryRevision)
+            int libraryRevision,
+            Guid? playerIdOverride = null)
         {
+            Guid effectivePlayerId = playerIdOverride ?? profile.Id;
             SetCurrentLibrarySongHashes(currentLibrarySongHashes, libraryRevision);
 
             bool currentDifficultyOnly = mode is
@@ -825,7 +829,7 @@ namespace YARG.Scores
                 )
                 SELECT * FROM RankedScores WHERE ScoreRank = 1";
 
-            var parameters = new List<object> { profile.Id };
+            var parameters = new List<object> { effectivePlayerId };
             parameters.AddRange(BuildInstrumentParams(instruments));
             if (currentDifficultyOnly)
             {

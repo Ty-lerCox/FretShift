@@ -993,6 +993,7 @@ namespace YARG.Gameplay
             // Get all of the individual player score entries
             var playerEntries = new List<PlayerScoreRecord>();
             var realPlayerEngineContainers = new List<EngineManager.EngineContainer>();
+            int validHumanOrGuestCount = 0;
             foreach (var player in localActive)
             {
                 var profile = player.Player.Profile;
@@ -1003,11 +1004,30 @@ namespace YARG.Gameplay
                     continue;
                 }
 
+                validHumanOrGuestCount++;
+                realPlayerEngineContainers.Add(player.EngineContainer);
+
+                // Resolve human ScorePlayerId (null = explicit Guest: included in Band Score/Fans,
+                // never written as a solo PlayerScoreRecord in scores.db).
+                Guid? scorePlayerId = player.Player.IsReplay
+                    ? Guid.Empty
+                    : AccountContainer.GetActiveScorePlayerId(profile);
+                if (!scorePlayerId.HasValue)
+                {
+                    continue;
+                }
+
+                if (!player.Player.IsReplay && scorePlayerId.Value != Guid.Empty)
+                {
+                    var activeAcc = AccountContainer.GetActiveAccount(profile.Id);
+                    ScoreContainer.RecordPlayerInfo(scorePlayerId.Value, activeAcc?.DisplayName ?? profile.Name);
+                }
+
                 var vocalSession = player.Player.VocalSession;
                 var scoreInstrument = vocalSession?.ScoreInstrument ?? profile.CurrentInstrument;
                 playerEntries.Add(new PlayerScoreRecord
                 {
-                    PlayerId = player.Player.IsReplay ? Guid.Empty : profile.Id,
+                    PlayerId = scorePlayerId.Value,
 
                     Instrument = scoreInstrument,
                     VocalChartSource = scoreInstrument == Instrument.PartyVocals ? vocalSession?.SourceInstrument : null,
@@ -1026,19 +1046,16 @@ namespace YARG.Gameplay
 
                     Percent = player.BaseStats.Percent
                 });
-
-                realPlayerEngineContainers.Add(player.EngineContainer);
             }
 
-            var validScoreCount = playerEntries.Count(entry => !entry.IsReplay);
-            if (validScoreCount == 0)
+            if (validHumanOrGuestCount == 0)
             {
                 return;
             }
 
             int humanBandScore = 0;
             float humanBandStars = 0;
-            int humanCount = playerEntries.Count;
+            int humanCount = validHumanOrGuestCount;
             if (HasBots && SaveScoresWithBots)
             {
                 // Simulate the replay with only human players to calculate the correct score.
@@ -1233,6 +1250,41 @@ namespace YARG.Gameplay
                     gigAvgStars = TourSessionManager.LastCompletedResult.AverageStars;
                 }
 
+                // Capture optional Guest Claim candidate so ScoreScreenMenu can offer 1-click "Save Guest Score as Player"
+                GuestScoreClaimCandidate guestClaim = null;
+                var guestTrackPlayer = humanPlayers.FirstOrDefault(p => AccountContainer.IsExplicitGuestOverride(p.Player.Profile.Id));
+                if (guestTrackPlayer != null && guestTrackPlayer.Player.IsScoreValid)
+                {
+                    var gp = guestTrackPlayer.Player.Profile;
+                    var rigRec = AccountContainer.GetInstrumentRig(gp.Id);
+                    var vocalSession = guestTrackPlayer.Player.VocalSession;
+                    guestClaim = new GuestScoreClaimCandidate
+                    {
+                        RigProfileId = gp.Id,
+                        RigName = rigRec?.RigName ?? gp.Name,
+                        SongHash = Song.Hash.ToString(),
+                        SongName = Song.Name,
+                        SongArtist = Song.Artist,
+                        SongCharter = Song.Charter,
+                        SongChecksum = Song.Hash.HashBytes,
+                        SongSpeed = SongSpeed,
+                        BandScore = humanBandScore,
+                        BandStars = humanBandStars,
+                        HumanBandSize = humanBandSize,
+                        Instrument = vocalSession?.ScoreInstrument ?? gp.CurrentInstrument,
+                        GameMode = gp.GameMode,
+                        Difficulty = gp.CurrentDifficulty,
+                        Score = guestTrackPlayer.Score,
+                        Stars = Mathf.Clamp((int) guestTrackPlayer.Stars, 0, 6),
+                        Percent = guestTrackPlayer.BaseStats.Percent,
+                        NotesHit = guestTrackPlayer.BaseStats.NotesHit,
+                        NotesMissed = guestTrackPlayer.BaseStats.NotesMissed,
+                        MaxCombo = guestTrackPlayer.BaseStats.MaxCombo,
+                        IsFc = guestTrackPlayer.IsFc,
+                        EnginePresetId = gp.EnginePreset,
+                    };
+                }
+
                 // Store compact progression snapshot for ScoreScreenMenu's 10-Foot Progression Summary Strip
                 YARG.Menu.ScoreScreen.ScoreProgressionBanner.LastSnapshot = new YARG.Menu.ScoreScreen.SongProgressionSnapshot
                 {
@@ -1246,6 +1298,7 @@ namespace YARG.Gameplay
                     GigAvgStars = gigAvgStars,
                     TourCompletionSummary = tourSummary,
                     TourFailed = tourFailed,
+                    GuestClaim = guestClaim,
                     RecordedAtUtc = DateTime.UtcNow,
                 };
 

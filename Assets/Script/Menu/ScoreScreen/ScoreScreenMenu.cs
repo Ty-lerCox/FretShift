@@ -235,9 +235,40 @@ namespace YARG.Menu.ScoreScreen
             wrap.anchorMin = new Vector2(0f, 1f);
             wrap.anchorMax = new Vector2(1f, 1f);
             wrap.pivot = new Vector2(0.5f, 1f);
-            wrap.offsetMin = new Vector2(56f, -224f);
+            wrap.offsetMin = new Vector2(56f, -238f);
             wrap.offsetMax = new Vector2(-56f, -124f);
             YARG.UI.Material10Ft.MaterialLayout.AddHLayout(wrap, align: TextAnchor.MiddleCenter, expandWidth: true, expandHeight: false);
+
+            snap.OnSwapPlayersLobby = (Setlist.HasNext && !YARG.Online.OnlineSessionManager.IsClient)
+                ? OpenNextSongDifficultySelect
+                : null;
+            snap.OnClaimGuestScore = () =>
+            {
+                if (snap.GuestClaim == null || snap.GuestClaim.Claimed || DialogManager.Instance == null)
+                {
+                    return;
+                }
+
+                DialogManager.Instance.ShowRenameDialog("Save Guest Score as Player", name =>
+                {
+                    string clean = (name ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(clean))
+                    {
+                        return;
+                    }
+
+                    var created = YARG.Accounts.AccountContainer.ClaimGuestRunAsNewPlayer(
+                        clean,
+                        snap.GuestClaim,
+                        out var scorePlayerId);
+                    if (created != null)
+                    {
+                        ScoreContainer.RecordGuestClaimedSoloScore(snap.GuestClaim, scorePlayerId, created.DisplayName);
+                        ToastManager.ToastSuccess($"Saved score & wallet for {created.DisplayName}!");
+                        _progressionBanner?.Bind(snap);
+                    }
+                });
+            };
 
             _progressionBanner = new ScoreProgressionBanner();
             _progressionBanner.Mount(wrap);

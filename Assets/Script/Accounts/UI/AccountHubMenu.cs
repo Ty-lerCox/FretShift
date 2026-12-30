@@ -83,6 +83,10 @@ namespace YARG.Accounts.UI
         private TextMeshProUGUI _vocalMinNoteTxt = null!;
         private TextMeshProUGUI _vocalMaxNoteTxt = null!;
 
+        private RectTransform _leftySwitchHost = null!;
+        private TextMeshProUGUI _defaultSpeedValTxt = null!;
+        private TextMeshProUGUI _familyDiffsTxt = null!;
+
         private FretActionButton _shopCtaBtn = null!;
 
         // Right Showcase Pane (Achievements 3-Col Grid | Trophy Wall | Full Wallet Ledger)
@@ -213,6 +217,7 @@ namespace YARG.Accounts.UI
 
             _acctNameTxt = MaterialLayout.CreateDisplayText(nameRow, "Player", 36f, MaterialTokens.OnSurface, FontWeight.Heavy, allowOverflow: true);
             MaterialLayout.SetLayout(_acctNameTxt, height: MaterialLayout.SafeLineHeight(36f), flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(_acctNameTxt.rectTransform, RenameActivePlayer);
 
             _acctBadgePill = new BadgePill(12.5f, 12, 4, MaterialTokens.RadiusFullPill, FontWeight.Bold);
             _acctBadgePill.Mount(nameRow);
@@ -265,8 +270,9 @@ namespace YARG.Accounts.UI
             _statFcVal = MountMiniStatTile(r2, "Full Combos & Forge", MaterialTokens.OnSurface, OpenAiForgeShop);
             _statBadgesVal = MountMiniStatTile(r2, "Badges Earned", MaterialTokens.StageSage, CycleEquippedBadge);
 
-            // 4. Compact Vocal Range Tuner
+            // 4. Compact Vocal Range Tuner + Personal Gameplay Feel Box
             MountCompactVocalTuner(card);
+            MountPersonalFeelBox(card);
 
             MaterialLayout.CreateSpacer(card, flexH: true);
 
@@ -360,6 +366,33 @@ namespace YARG.Accounts.UI
             MaterialLayout.MakeInteractive(plus, onPlus);
         }
 
+        private void MountPersonalFeelBox(RectTransform parent)
+        {
+            var feelCard = MaterialLayout.CreateSdfSurface(parent, "PersonalFeelBox", MaterialTokens.SurfaceContainer, radius: 20f).rectTransform;
+            MaterialLayout.SetLayout(feelCard, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddVLayout(feelCard, spacing: 6f, padding: new RectOffset(18, 18, 10, 10), align: TextAnchor.UpperLeft, expandWidth: true, expandHeight: false);
+
+            var row = MaterialLayout.CreateChild(feelCard, "FeelTopRow");
+            MaterialLayout.SetLayout(row, height: 30f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(row, spacing: 10f, align: TextAnchor.MiddleLeft);
+
+            var spdLbl = MaterialLayout.CreateText(row, "Speed", 13f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(spdLbl, height: 18f, flexW: 0f, flexH: 0f);
+            MountMiniNoteStepper(row, "Spd", () => StepDefaultNoteSpeed(-0.5f), () => StepDefaultNoteSpeed(0.5f), out _defaultSpeedValTxt);
+
+            MaterialLayout.CreateSpacer(row, flexW: true);
+
+            var leftyLbl = MaterialLayout.CreateText(row, "Lefty Flip", 13f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(leftyLbl, height: 18f, flexW: 0f, flexH: 0f);
+            _leftySwitchHost = MaterialLayout.CreateChild(row, "LeftySwitchHost");
+            MaterialLayout.SetLayout(_leftySwitchHost, width: 52f, height: 28f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_leftySwitchHost, align: TextAnchor.MiddleRight);
+            MaterialLayout.MakeInteractive(_leftySwitchHost, TogglePlayerLeftyFlip);
+
+            _familyDiffsTxt = MaterialLayout.CreateText(feelCard, "Per-instrument difficulty remembered automatically", 12f, MaterialTokens.OnSurfaceMuted, FontWeight.Medium);
+            MaterialLayout.SetLayout(_familyDiffsTxt, height: 16f, flexW: 1f, flexH: 0f);
+        }
+
         private void MountRightShowcaseColumn(RectTransform parent)
         {
             var col = MaterialLayout.CreateChild(parent, "RightShowcaseCol");
@@ -434,13 +467,13 @@ namespace YARG.Accounts.UI
 
             _header.Bind(new TopHeaderProps
             {
-                Title = "Account & Achievements",
+                Title = "Players & Badges",
                 TitleFontSize = 38f,
-                LeftSubtitle = "Personal progression, badges, and wallet across all bands",
+                LeftSubtitle = "Personal progression, gameplay feel, badges, and wallet across all instruments",
                 OnBackClick = () => MenuManager.Instance?.PopMenu(),
             });
 
-            // Top-right M3 Connected Account Switcher
+            // Top-right M3 Connected Player Switcher + Quick New Player button
             _topSwitcherHost.DestroyChildren();
             if (seats.Count > 0)
             {
@@ -465,6 +498,19 @@ namespace YARG.Accounts.UI
                     padX: 22,
                     invertedActive: true);
             }
+
+            var addPlayerPill = MaterialLayout.CreateSdfPill(
+                _topSwitcherHost,
+                "NewPlayerPill",
+                MaterialTokens.PrimaryContainer,
+                borderColor: MaterialTokens.PrimarySubtleRing,
+                borderThickness: 1f,
+                raycastTarget: true).rectTransform;
+            MaterialLayout.SetLayout(addPlayerPill, height: 46f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(addPlayerPill, spacing: 6f, padding: new RectOffset(16, 18, 0, 0), align: TextAnchor.MiddleCenter);
+            MaterialLayout.CreateIcon(addPlayerPill, "person_add", 18f, MaterialTokens.Primary);
+            MaterialLayout.SetLayout(MaterialLayout.CreateText(addPlayerPill, "New Player", 14.5f, MaterialTokens.OnPrimaryContainer, FontWeight.Bold, allowOverflow: true), height: 20f);
+            MaterialLayout.MakeInteractive(addPlayerPill, CreateNewPlayer);
 
             if (account == null)
             {
@@ -539,6 +585,24 @@ namespace YARG.Accounts.UI
             _vocalPresetTxt.text = VocalAutoFitCalculator.FormatShortPresetOrCustom(vMin, vMax).Replace("–", " to ");
             _vocalMinNoteTxt.text = VocalAutoFitCalculator.FormatMidiNote(vMin);
             _vocalMaxNoteTxt.text = VocalAutoFitCalculator.FormatMidiNote(vMax);
+
+            // Personal Gameplay Feel (follows this Player across every Instrument Rig!)
+            float defSpd = account.DefaultNoteSpeed > 0.5f ? account.DefaultNoteSpeed : 6f;
+            _defaultSpeedValTxt.text = $"{defSpd:0.#}";
+            _leftySwitchHost.DestroyChildren();
+            MaterialLayout.CreateSdfSwitch(_leftySwitchHost, "PlayerLeftySw", account.LeftyFlip, TogglePlayerLeftyFlip);
+
+            var modePrefs = AccountContainer.GetAllModePreferences(account.Id);
+            if (modePrefs.Count > 0)
+            {
+                var parts = modePrefs.Take(4).Select(mp =>
+                    $"{InstrumentFamilyHelper.FormatShortFamilyLabel((InstrumentFamily) mp.InstrumentFamily)}: {InstrumentFamilyHelper.FormatShortDifficulty((YARG.Core.Difficulty) mp.PreferredDifficulty)}");
+                _familyDiffsTxt.text = string.Join($" {dot} ", parts);
+            }
+            else
+            {
+                _familyDiffsTxt.text = "Per-instrument difficulty remembered automatically";
+            }
 
             _shopCtaBtn.Bind(new FretActionButtonProps(
                 $"Open {account.DisplayName}'s Gear Shop",
@@ -1306,6 +1370,75 @@ namespace YARG.Accounts.UI
                 AccountContainer.SetVocalRange(account.Id, curMin, nextMax);
                 RefreshScreen();
             }
+        }
+
+        private void CreateNewPlayer()
+        {
+            AccountDialogs.ShowCreateAccountDialog(created =>
+            {
+                var band = AccountContainer.GetActiveBand();
+                if (band != null)
+                {
+                    AccountContainer.Database?.EnsureBandMember(band.Id, created.Id, "Bandmate");
+                }
+                CouchSessionService.SetActiveAccount(created.Id);
+                _lastHubRenderSignature = string.Empty;
+                RefreshScreen();
+            });
+        }
+
+        private void RenameActivePlayer()
+        {
+            var account = CouchSessionService.GetActiveAccount();
+            if (account == null) return;
+            AccountDialogs.ShowRenameAccountDialog(account, () =>
+            {
+                foreach (var prof in YARG.Player.PlayerContainer.Profiles)
+                {
+                    if (prof == null || prof.IsBot) continue;
+                    if (AccountContainer.GetActiveAccountId(prof.Id) == account.Id && !AccountContainer.IsExplicitGuestOverride(prof.Id))
+                    {
+                        AccountContainer.ProjectActivePlayerOntoProfile(prof);
+                    }
+                }
+                _lastHubRenderSignature = string.Empty;
+                RefreshScreen();
+            });
+        }
+
+        private void TogglePlayerLeftyFlip()
+        {
+            var account = CouchSessionService.GetActiveAccount();
+            if (account == null) return;
+            bool next = !account.LeftyFlip;
+            AccountContainer.UpdateAccountFeelAndPresets(account.Id, a => a.LeftyFlip = next);
+            ReprojectAccountOntoActiveRigs(account.Id);
+            ToastManager.ToastSuccess($"Lefty Flip -> {(next ? "On" : "Off")} for {account.DisplayName}");
+            RefreshScreen();
+        }
+
+        private void StepDefaultNoteSpeed(float delta)
+        {
+            var account = CouchSessionService.GetActiveAccount();
+            if (account == null) return;
+            float cur = account.DefaultNoteSpeed > 0.5f ? account.DefaultNoteSpeed : 6f;
+            float next = Mathf.Clamp(Mathf.Round((cur + delta) * 2f) * 0.5f, 1f, 15f);
+            AccountContainer.UpdateAccountFeelAndPresets(account.Id, a => a.DefaultNoteSpeed = next);
+            ReprojectAccountOntoActiveRigs(account.Id);
+            RefreshScreen();
+        }
+
+        private static void ReprojectAccountOntoActiveRigs(Guid accountId)
+        {
+            foreach (var prof in YARG.Player.PlayerContainer.Profiles)
+            {
+                if (prof == null || prof.IsBot) continue;
+                if (AccountContainer.GetActiveAccountId(prof.Id) == accountId && !AccountContainer.IsExplicitGuestOverride(prof.Id))
+                {
+                    AccountContainer.ProjectActivePlayerOntoProfile(prof);
+                }
+            }
+            YARG.Player.PlayerContainer.SaveProfiles();
         }
     }
 }

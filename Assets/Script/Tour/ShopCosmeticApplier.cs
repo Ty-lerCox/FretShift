@@ -988,6 +988,40 @@ namespace YARG.Tour
 
         private static int ApplyPresetToAccountProfiles(Guid accountId, Action<YargProfile> mutator)
         {
+            // Persist cosmetics directly on the human PlayerAccountRecord so they follow the Player
+            // across any Hardware Rig they pick up (even if 0 rigs are currently linked or seated).
+            var acc = AccountContainer.GetAccount(accountId);
+            if (acc != null)
+            {
+                var scratch = new YargProfile
+                {
+                    HighwayPreset = Guid.TryParse(acc.HighwayPresetId, out var hp) ? hp : HighwayPreset.Default.Id,
+                    ColorProfile = Guid.TryParse(acc.ColorProfileId, out var cp) ? cp : ColorProfile.Default.Id,
+                    CameraPreset = Guid.TryParse(acc.CameraPresetId, out var cam) ? cam : CameraPreset.Default.Id,
+                    EnginePreset = Guid.TryParse(acc.EnginePresetId, out var eng) ? eng : Guid.Empty,
+                    ThemePreset = Guid.TryParse(acc.ThemePresetId, out var th) ? th : Guid.Empty,
+                    RockMeterPreset = Guid.TryParse(acc.RockMeterPresetId, out var rm) ? rm : RockMeterPreset.Normal.Id,
+                    CustomCharacter = string.IsNullOrWhiteSpace(acc.CustomCharacter) ? null : acc.CustomCharacter,
+                    CustomInstruments = !string.IsNullOrWhiteSpace(acc.CustomInstrumentsJson)
+                        ? Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<string, string>>(acc.CustomInstrumentsJson)
+                        : null,
+                };
+                mutator(scratch);
+                AccountContainer.UpdateAccountFeelAndPresets(accountId, a =>
+                {
+                    a.HighwayPresetId = scratch.HighwayPreset == Guid.Empty ? string.Empty : scratch.HighwayPreset.ToString("D");
+                    a.ColorProfileId = scratch.ColorProfile == Guid.Empty ? string.Empty : scratch.ColorProfile.ToString("D");
+                    a.CameraPresetId = scratch.CameraPreset == Guid.Empty ? string.Empty : scratch.CameraPreset.ToString("D");
+                    a.EnginePresetId = scratch.EnginePreset == Guid.Empty ? string.Empty : scratch.EnginePreset.ToString("D");
+                    a.ThemePresetId = scratch.ThemePreset == Guid.Empty ? string.Empty : scratch.ThemePreset.ToString("D");
+                    a.RockMeterPresetId = scratch.RockMeterPreset == Guid.Empty ? string.Empty : scratch.RockMeterPreset.ToString("D");
+                    a.CustomCharacter = scratch.CustomCharacter ?? string.Empty;
+                    a.CustomInstrumentsJson = scratch.CustomInstruments != null && scratch.CustomInstruments.Count > 0
+                        ? Newtonsoft.Json.JsonConvert.SerializeObject(scratch.CustomInstruments, Newtonsoft.Json.Formatting.None)
+                        : string.Empty;
+                });
+            }
+
             var targets = new HashSet<YargProfile>();
 
             // Include every seated player currently acting as this PlayerAccount (handles couch co-op overrides!)
@@ -1004,7 +1038,7 @@ namespace YARG.Tour
                 }
             }
 
-            // Also include all profiles permanently linked to this PlayerAccount
+            // Also include all profiles permanently linked to this PlayerAccount (when not overridden by Guest/another Player)
             foreach (var profile in PlayerContainer.Profiles)
             {
                 if (profile.IsBot)
@@ -1012,7 +1046,8 @@ namespace YARG.Tour
                     continue;
                 }
 
-                if (AccountContainer.GetDefaultAccountId(profile.Id) == accountId)
+                if (AccountContainer.GetDefaultAccountId(profile.Id) == accountId &&
+                    !AccountContainer.HasSessionOverride(profile.Id))
                 {
                     targets.Add(profile);
                 }

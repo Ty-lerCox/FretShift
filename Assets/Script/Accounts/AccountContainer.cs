@@ -54,6 +54,7 @@ namespace YARG.Accounts
 
                 SeedInitialAccountIfEmpty();
                 SeedInitialBandIfEmpty();
+                BackfillInstrumentRigsAndPreferences();
 
                 foreach (var acc in _db.GetAllAccounts())
                 {
@@ -76,6 +77,7 @@ namespace YARG.Accounts
 
         public static void Destroy()
         {
+            InstrumentRigService.Destroy();
             TourSessionManager.Destroy();
             _sessionOverrides.Clear();
             _db?.Dispose();
@@ -176,6 +178,215 @@ namespace YARG.Accounts
         {
             Guid? activeId = GetActiveAccountId(profileId);
             return activeId.HasValue ? _db?.GetAccount(activeId.Value) : null;
+        }
+
+        public static bool IsExplicitGuestOverride(Guid profileId)
+        {
+            if (profileId == Guid.Empty)
+            {
+                return false;
+            }
+
+            return _sessionOverrides.TryGetValue(profileId, out Guid overrideId) && overrideId == Guid.Empty;
+        }
+
+        public static Guid? GetActiveScorePlayerId(YargProfile? profile)
+        {
+            if (profile == null || profile.IsBot)
+            {
+                return null;
+            }
+
+            if (_db == null)
+            {
+                return IsExplicitGuestOverride(profile.Id) ? null : profile.Id;
+            }
+
+            bool isGuest = IsExplicitGuestOverride(profile.Id);
+            Guid? activeAccountId = GetActiveAccountId(profile.Id);
+            return RigProjectionEngine.ResolveEffectiveScorePlayerId(_db, profile.Id, activeAccountId, isGuest);
+        }
+
+        public static int BackfillInstrumentRigsAndPreferences()
+        {
+            if (_db == null)
+            {
+                return 0;
+            }
+
+            int created = RigProjectionEngine.BackfillRigsAndPreferences(
+                _db,
+                PlayerContainer.Profiles,
+                deviceNameLookup: profileId =>
+                {
+                    var profile = PlayerContainer.GetProfileById(profileId);
+                    if (profile == null) return null;
+                    var devInfo = YARG.Input.Bindings.BindingsContainer.GetDeviceInfoForProfile(profile);
+                    if (devInfo == null) return null;
+                    if (devInfo.Controllers.Count > 0) return devInfo.Controllers[0].displayName;
+                    if (devInfo.Microphones.Count > 0) return devInfo.Microphones[0].DisplayName;
+                    return null;
+                });
+
+            // Project active/default Player feel onto every non-bot rig profile once on startup
+            foreach (var profile in PlayerContainer.Profiles)
+            {
+                if (profile == null || profile.IsBot) continue;
+                ProjectActivePlayerOntoProfile(profile);
+            }
+
+            return created;
+        }
+
+        public static InstrumentRigRecord? GetInstrumentRig(Guid profileId)
+        {
+            return _db?.GetInstrumentRig(profileId);
+        }
+
+        public static List<InstrumentRigRecord> GetAllInstrumentRigs()
+        {
+            return _db?.GetAllInstrumentRigs() ?? new List<InstrumentRigRecord>();
+        }
+
+        public static void UpsertInstrumentRig(InstrumentRigRecord rig)
+        {
+            if (_db == null || rig == null) return;
+            _db.UpsertInstrumentRig(rig);
+            NotifyChanged();
+        }
+
+        public static void DeleteInstrumentRig(Guid profileId)
+        {
+            if (_db == null || profileId == Guid.Empty) return;
+            _db.DeleteInstrumentRig(profileId);
+            NotifyChanged();
+        }
+
+        public static bool UpdateRigLastAccount(Guid profileId, Guid accountId)
+        {
+            if (_db == null) return false;
+            bool ok = _db.UpdateRigLastAccount(profileId, accountId);
+            if (ok) NotifyChanged();
+            return ok;
+        }
+
+        public static bool UpdateRigDeviceName(Guid profileId, string? deviceName)
+        {
+            if (_db == null) return false;
+            return _db.UpdateRigDeviceName(profileId, deviceName);
+        }
+
+        public static AccountModePreferenceRecord? GetModePreference(Guid accountId, InstrumentFamily family)
+        {
+            return _db?.GetModePreference(accountId, family);
+        }
+
+        public static List<AccountModePreferenceRecord> GetAllModePreferences(Guid accountId)
+        {
+            return _db?.GetAllModePreferences(accountId) ?? new List<AccountModePreferenceRecord>();
+        }
+
+        public static bool UpdateAccountFeelAndPresets(Guid accountId, Action<PlayerAccountRecord> mutator)
+        {
+            if (_db == null) return false;
+            bool ok = _db.UpdateAccountFeelAndPresets(accountId, mutator);
+            if (ok) NotifyChanged();
+            return ok;
+        }
+
+        public static void ProjectActivePlayerOntoProfile(YargProfile? rigProfile)
+        {
+            if (_db == null || rigProfile == null || rigProfile.IsBot)
+            {
+                return;
+            }
+
+            bool isGuest = IsExplicitGuestOverride(rigProfile.Id);
+            Guid? activeAccountId = GetActiveAccountId(rigProfile.Id);
+            string? rigName = _db.GetInstrumentRig(rigProfile.Id)?.RigName;
+            RigProjectionEngine.ProjectPlayerOntoProfile(_db, rigProfile, activeAccountId, isGuest, rigName);
+        }
+
+        public static void CaptureRigFeelToActivePlayer(YargProfile? rigProfile)
+        {
+            if (_db == null || rigProfile == null || rigProfile.IsBot)
+            {
+                return;
+            }
+
+            bool isGuest = IsExplicitGuestOverride(rigProfile.Id);
+            Guid? activeAccountId = GetActiveAccountId(rigProfile.Id);
+            RigProjectionEngine.CaptureProfileFeelToAccount(_db, rigProfile, activeAccountId, isGuest);
+        }
+
+        public static PlayerAccountRecord? ClaimGuestRunAsNewPlayer(
+            string displayName,
+            GuestScoreClaimCandidate candidate,
+            out Guid scorePlayerId)
+        {
+            scorePlayerId = Guid.Empty;
+            if (_db == null || candidate == null || candidate.Claimed)
+            {
+                return null;
+            }
+
+            var created = _db.CreateAccount(displayName);
+            scorePlayerId = _db.GetEffectiveScorePlayerId(created.Id);
+
+            var activeBand = GetActiveBand();
+            if (activeBand != null)
+            {
+                string role = SplitCareerCalculator.FormatRoleLabel(candidate.Instrument, candidate.GameMode);
+                _db.EnsureBandMember(activeBand.Id, created.Id, role);
+            }
+
+            // Record the song completion & rewards retroactively onto the brand-new Player Account
+            var runCtx = new AccountSongRunContext
+            {
+                RunId = Guid.NewGuid(),
+                SongHash = candidate.SongHash,
+                SongName = candidate.SongName,
+                SongSpeed = candidate.SongSpeed,
+                BandScore = candidate.BandScore,
+                BandStars = candidate.BandStars,
+                HumanBandSize = Math.Max(1, candidate.HumanBandSize),
+                Seats = new List<AccountRunSeatSummary>
+                {
+                    new()
+                    {
+                        AccountId = created.Id,
+                        ProfileId = candidate.RigProfileId,
+                        ProfileName = created.DisplayName,
+                        Instrument = candidate.Instrument,
+                        GameMode = candidate.GameMode,
+                        Difficulty = candidate.Difficulty,
+                        Score = candidate.Score,
+                        Stars = candidate.Stars,
+                        Percent = candidate.Percent,
+                        MaxCombo = candidate.MaxCombo,
+                        IsFc = candidate.IsFc,
+                        IsScoreValid = true,
+                    },
+                },
+            };
+
+            AccountProgressionService.ProcessSongCompletion(_db, _achievements, runCtx);
+
+            if (candidate.RigProfileId != Guid.Empty)
+            {
+                SetSessionAccount(candidate.RigProfileId, created.Id, saveAsDefault: true);
+                _db.UpdateRigLastAccount(candidate.RigProfileId, created.Id);
+                var rigProf = PlayerContainer.GetProfileById(candidate.RigProfileId);
+                if (rigProf != null)
+                {
+                    ProjectActivePlayerOntoProfile(rigProf);
+                    PlayerContainer.SaveProfiles();
+                }
+            }
+
+            candidate.Claimed = true;
+            NotifyChanged();
+            return created;
         }
 
         public static bool HasSessionOverride(Guid profileId)
@@ -601,7 +812,8 @@ namespace YARG.Accounts
             bool aborted = false,
             string? abortReason = null,
             TourDefinition? activeTour = null,
-            ForgedPerkContext? explicitPerkContext = null)
+            ForgedPerkContext? explicitPerkContext = null,
+            IReadOnlyCollection<Guid>? wagerEscrowAccountIds = null)
         {
             if (_db == null)
             {
@@ -626,7 +838,8 @@ namespace YARG.Accounts
                 aborted,
                 abortReason,
                 resolvedTour,
-                explicitPerkContext);
+                explicitPerkContext,
+                wagerEscrowAccountIds);
             NotifyChanged();
             return result;
         }

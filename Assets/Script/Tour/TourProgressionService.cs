@@ -149,7 +149,8 @@ namespace YARG.Tour
             bool aborted = false,
             string? abortReason = null,
             TourDefinition? activeTour = null,
-            ForgedPerkContext? explicitPerkContext = null)
+            ForgedPerkContext? explicitPerkContext = null,
+            IReadOnlyCollection<Guid>? wagerEscrowAccountIds = null)
         {
             var bandBefore = db.GetBand(bandId);
             string bandName = bandBefore?.BandName ?? "Band";
@@ -200,37 +201,63 @@ namespace YARG.Tour
                     perkFansBonus = Math.Max(0L, fansAwarded - baseFansAwarded);
                 }
 
+                var escrowSet = (gig.IsWager && wagerEscrowAccountIds != null && wagerEscrowAccountIds.Count > 0)
+                    ? new HashSet<Guid>(wagerEscrowAccountIds.Where(id => id != Guid.Empty))
+                    : null;
+
                 foreach (var accountId in distinctAccounts)
                 {
-                    long accountCash = baseCashAwarded;
+                    bool isNonEscrowPassIn = escrowSet != null && !escrowSet.Contains(accountId);
+                    long accountCash;
+                    int accountTokens;
                     long accountPerkDelta = 0;
-                    if (baseCashAwarded > 0)
+
+                    if (isNonEscrowPassIn)
                     {
-                        var accEquipped = db.GetEquippedForgedItems(accountId);
-                        var accPerkEval = ForgedPerkEvaluator.Evaluate(accEquipped, perkContext);
-                        accountCash = accPerkEval.ApplyCash(baseCashAwarded);
-                        accountPerkDelta = Math.Max(0L, accountCash - baseCashAwarded);
-                        if (accountPerkDelta > maxPerkCashBonus)
+                        // Mid-gig couch pass-in who did not escrow a buy-in gets the risk-free 25% Session Cut
+                        long netProfit = Math.Max(0, gig.BonusCash - gig.WagerBuyIn);
+                        long rawCut = netProfit / 4;
+                        accountCash = Math.Max(50, ((rawCut + 2) / 5) * 5);
+                        accountTokens = gig.ForgeTokenReward > 0 ? 1 : 0;
+                    }
+                    else
+                    {
+                        accountCash = baseCashAwarded;
+                        accountTokens = tokensAwarded;
+                        if (baseCashAwarded > 0)
                         {
-                            maxPerkCashBonus = accountPerkDelta;
+                            var accEquipped = db.GetEquippedForgedItems(accountId);
+                            var accPerkEval = ForgedPerkEvaluator.Evaluate(accEquipped, perkContext);
+                            accountCash = accPerkEval.ApplyCash(baseCashAwarded);
+                            accountPerkDelta = Math.Max(0L, accountCash - baseCashAwarded);
+                            if (accountPerkDelta > maxPerkCashBonus)
+                            {
+                                maxPerkCashBonus = accountPerkDelta;
+                            }
                         }
                     }
 
                     if (accountCash > 0)
                     {
+                        string source = gig.IsWager
+                            ? (isNonEscrowPassIn ? "WagerSessionCut" : "WagerWin")
+                            : "TourGig";
                         string perkNote = accountPerkDelta > 0 ? $" (+${accountPerkDelta:N0} Signature Perk)" : string.Empty;
+                        string label = gig.IsWager
+                            ? (isNonEscrowPassIn ? "Wager Session Cut (25%)" : "Wager Win")
+                            : "Gig Clear";
                         db.TryApplyCurrencyDelta(
                             accountId,
                             accountCash,
-                            gig.IsWager ? "WagerWin" : "TourGig",
+                            source,
                             gig.Id,
-                            $"{(gig.IsWager ? "Wager Win" : "Gig Clear")}: {gig.Name}{perkNote}",
+                            $"{label}: {gig.Name}{perkNote}",
                             out _);
                     }
 
-                    if (tokensAwarded > 0)
+                    if (accountTokens > 0)
                     {
-                        db.AddForgeTokens(accountId, tokensAwarded, out _);
+                        db.AddForgeTokens(accountId, accountTokens, out _);
                     }
 
                     // Re-evaluate cumulative achievements (e.g. Making Bank / High Roller after gig payout)

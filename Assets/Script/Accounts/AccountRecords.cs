@@ -36,6 +36,31 @@ namespace YARG.Accounts
 
         public string EquippedForgedPerkId { get; set; } = string.Empty;
 
+        // Unified Instruments & Players (strictly additive human identity, feel & cosmetic loadout)
+        public string ScorePlayerId { get; set; } = string.Empty;
+
+        public bool LeftyFlip { get; set; }
+
+        public float DefaultNoteSpeed { get; set; } = 6f;
+
+        public float DefaultHighwayLength { get; set; } = 1f;
+
+        public string HighwayPresetId { get; set; } = string.Empty;
+
+        public string ColorProfileId { get; set; } = string.Empty;
+
+        public string CameraPresetId { get; set; } = string.Empty;
+
+        public string EnginePresetId { get; set; } = string.Empty;
+
+        public string ThemePresetId { get; set; } = string.Empty;
+
+        public string RockMeterPresetId { get; set; } = string.Empty;
+
+        public string CustomCharacter { get; set; } = string.Empty;
+
+        public string CustomInstrumentsJson { get; set; } = string.Empty;
+
         public DateTime CreatedAt { get; set; }
 
         public DateTime LastPlayedAt { get; set; }

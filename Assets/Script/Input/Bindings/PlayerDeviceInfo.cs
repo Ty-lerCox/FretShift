@@ -1258,6 +1258,16 @@ namespace YARG.Input
 
         public void RemoveMicrophone(SerializedMic microphone) => _unresolvedMics.Remove(microphone);
 
+        public void RememberMicrophone(InputDeviceInfo input)
+        {
+            if (HasSavedMicrophone(input.Id) || _microphones.Any(m => m.MatchesInputDevice(input)))
+            {
+                return;
+            }
+
+            _unresolvedMics.Add(new SerializedMic(input.Name, input.Channel, input.Id.EndpointId));
+        }
+
         public void RemoveAllMicrophones()
         {
             foreach (var mic in _microphones)
