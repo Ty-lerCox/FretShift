@@ -46,6 +46,10 @@ namespace YARG.Accounts
         private static bool _initialized;
         private static bool _gamepadDialogShowing;
         private static readonly HashSet<int> _menuOnlySessionDeviceIds = new();
+        private static readonly HashSet<string> _dismissedControllerKeys = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> _dismissedMicNames = new(StringComparer.OrdinalIgnoreCase);
+        private static bool _dismissedRealGuitarAuto;
+        private static readonly HashSet<string> _dismissedRealGuitarInputs = new(StringComparer.OrdinalIgnoreCase);
 
         private static double _nextRgScanTime;
         private static bool _cachedRgAutoConnected;
@@ -53,6 +57,100 @@ namespace YARG.Accounts
         private static readonly Dictionary<string, (bool Connected, string Name)> _cachedRgInputs = new(StringComparer.Ordinal);
 
         public static event Action? RigsChanged;
+
+        public static void NotifyRigsChanged() => RigsChanged?.Invoke();
+
+        private static string BuildControllerSuppressionKey(InputDevice dev) =>
+            $"{dev.layout}|{dev.displayName}|{dev.description.serial}";
+
+        /// <summary>
+        /// Suppresses auto-provisioning for the physical hardware attached to a user-removed rig
+        /// so deleting a plugged-in mic, controller, or Real Tone Cable never ghosts back on refresh.
+        /// Explicitly adding an instrument via "+ Add Instrument" clears the suppression.
+        /// </summary>
+        public static void SuppressRemovedRigDevices(YargProfile profile, PlayerDeviceInfo? devInfo, InstrumentRigRecord? rigRec)
+        {
+            if (profile.GameMode == GameMode.ProGuitar)
+            {
+                string rgVal = !string.IsNullOrEmpty(rigRec?.RealGuitarInputValue)
+                    ? rigRec!.RealGuitarInputValue
+                    : (SettingsManager.Settings?.RealGuitarInput?.Value ?? RealGuitarInputs.AUTO);
+                var choice = RealGuitarInputs.Parse(rgVal);
+                if (choice.Kind == RealGuitarInputs.Kind.Auto)
+                {
+                    _dismissedRealGuitarAuto = true;
+                }
+                else
+                {
+                    _dismissedRealGuitarInputs.Add(rgVal);
+                }
+            }
+
+            if (devInfo != null)
+            {
+                foreach (var ctrl in devInfo.Controllers)
+                {
+                    if (ctrl != null)
+                    {
+                        _dismissedControllerKeys.Add(BuildControllerSuppressionKey(ctrl));
+                    }
+                }
+                foreach (var mic in devInfo.Microphones)
+                {
+                    if (mic != null && !string.IsNullOrWhiteSpace(mic.DisplayName))
+                    {
+                        _dismissedMicNames.Add(mic.DisplayName);
+                    }
+                }
+                foreach (var um in devInfo.UnresolvedMicrophones)
+                {
+                    if (!string.IsNullOrWhiteSpace(um.Id.BaseName))
+                    {
+                        _dismissedMicNames.Add(um.Id.BaseName);
+                    }
+                }
+            }
+
+            if (rigRec != null && !string.IsNullOrWhiteSpace(rigRec.LastKnownDeviceName))
+            {
+                if (profile.GameMode is GameMode.Vocals or GameMode.PartyVocals)
+                {
+                    _dismissedMicNames.Add(rigRec.LastKnownDeviceName);
+                }
+                else if (profile.GameMode == GameMode.ProGuitar)
+                {
+                    _dismissedRealGuitarAuto = true;
+                }
+            }
+        }
+
+        public static void ClearSuppressionForDevice(InputDevice? device, string? micDisplayName = null, string? realGuitarInput = null, GameMode? mode = null)
+        {
+            if (device != null)
+            {
+                _dismissedControllerKeys.Remove(BuildControllerSuppressionKey(device));
+            }
+            if (!string.IsNullOrWhiteSpace(micDisplayName))
+            {
+                _dismissedMicNames.Remove(micDisplayName!);
+            }
+            if (!string.IsNullOrWhiteSpace(realGuitarInput))
+            {
+                var choice = RealGuitarInputs.Parse(realGuitarInput);
+                if (choice.Kind == RealGuitarInputs.Kind.Auto)
+                {
+                    _dismissedRealGuitarAuto = false;
+                }
+                else
+                {
+                    _dismissedRealGuitarInputs.Remove(realGuitarInput!);
+                }
+            }
+            else if (mode == GameMode.ProGuitar)
+            {
+                _dismissedRealGuitarAuto = false;
+            }
+        }
 
         public static void Init()
         {
@@ -93,6 +191,10 @@ namespace YARG.Accounts
             AccountContainer.AccountsChanged -= OnAccountsChanged;
             InputManager.RemoveUnclaimedDeviceHandler(HandleUnclaimedDevice);
             _menuOnlySessionDeviceIds.Clear();
+            _dismissedControllerKeys.Clear();
+            _dismissedMicNames.Clear();
+            _dismissedRealGuitarAuto = false;
+            _dismissedRealGuitarInputs.Clear();
             _gamepadDialogShowing = false;
         }
 
@@ -454,6 +556,7 @@ namespace YARG.Accounts
         private static void TryAutoProvisionController(InputDevice device)
         {
             if (device is Keyboard or Mouse or Pen) return;
+            if (_dismissedControllerKeys.Contains(BuildControllerSuppressionKey(device))) return;
             if (IsDeviceClaimedByAnyRig(device)) return;
 
             var family = LayoutHelper.InputDeviceToControllerFamily(device);
@@ -490,7 +593,7 @@ namespace YARG.Accounts
 
             // 1. Real Tone Cable auto-provisioning if physically present and no ProGuitar rig exists yet
             bool hasProGuitarRig = PlayerContainer.Profiles.Any(p => p != null && !p.IsBot && p.GameMode == GameMode.ProGuitar);
-            if (!hasProGuitarRig && _cachedRgAutoConnected)
+            if (!hasProGuitarRig && _cachedRgAutoConnected && !_dismissedRealGuitarAuto)
             {
                 string rigName = string.IsNullOrWhiteSpace(_cachedRgAutoName) ? "Real Guitar Cable" : _cachedRgAutoName;
                 CreateAndLinkRig(rigName, GameMode.ProGuitar, primary?.Id, realGuitarInput: RealGuitarInputs.AUTO, seatImmediately: false);
@@ -504,6 +607,7 @@ namespace YARG.Accounts
                 foreach (var m in MicrophoneWatcher.Connected)
                 {
                     if (string.IsNullOrWhiteSpace(m.DisplayName) ||
+                        _dismissedMicNames.Contains(m.DisplayName) ||
                         MicrophoneClaim.IsBluetoothHandsFreeDevice(m.DisplayName) ||
                         RealToneCable.IsCable(m.DisplayName))
                     {
@@ -799,6 +903,7 @@ namespace YARG.Accounts
                 AccountContainer.ProjectActivePlayerOntoProfile(prof);
             }
 
+            ClearSuppressionForDevice(device, realGuitarInput: realGuitarInput, mode: mode);
             if (device != null)
             {
                 var devInfo = BindingsContainer.GetDeviceInfoForProfile(prof);

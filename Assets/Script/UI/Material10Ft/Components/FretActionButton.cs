@@ -127,8 +127,8 @@ namespace YARG.UI.Material10Ft
             {
                 case FretButtonVariant.PrimaryCyan:
                     _bg.SetGradient(MaterialTokens.Primary, MaterialTokens.PrimaryGradientEnd, horizontal: false);
-                    _bg.SetBorder(0f, Color.clear);
-                    _bg.SetElevationShadow(24f, -10f, 0.30f, goldGlow: true);
+                    _bg.SetBorder(1f, MaterialTokens.WithAlpha(Color.white, 0.16f));
+                    _bg.SetElevationShadow(10f, -4f, 0.22f, goldGlow: false);
                     _label.color = MaterialTokens.OnPrimary;
                     break;
 
@@ -142,8 +142,8 @@ namespace YARG.UI.Material10Ft
 
                 case FretButtonVariant.WarningAmber:
                     _bg.SetGradient(MaterialTokens.FretOrangeFill, MaterialTokens.PrimaryGradientEnd, horizontal: false);
-                    _bg.SetBorder(0f, Color.clear);
-                    _bg.SetElevationShadow(20f, -8f, 0.24f, goldGlow: true);
+                    _bg.SetBorder(1f, MaterialTokens.WithAlpha(Color.white, 0.16f));
+                    _bg.SetElevationShadow(10f, -4f, 0.22f, goldGlow: false);
                     _label.color = MaterialTokens.OnPrimary;
                     break;
 

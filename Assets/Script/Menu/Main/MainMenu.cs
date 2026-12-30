@@ -5,6 +5,7 @@ using System.Linq;
 using Cysharp.Threading.Tasks;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using YARG.Accounts;
 using YARG.Core;
@@ -79,6 +80,16 @@ namespace YARG.Menu.Main
 
         private Canvas? _ownCanvas;
 
+        private sealed class SecondaryRowPointerExitHandler : MonoBehaviour, IPointerExitHandler
+        {
+            public Action? OnExit;
+
+            public void OnPointerExit(PointerEventData eventData)
+            {
+                OnExit?.Invoke();
+            }
+        }
+
         private void Start()
         {
             if (_versionText != null && GlobalVariables.Instance != null)
@@ -122,11 +133,13 @@ namespace YARG.Menu.Main
             V3AssetCache.PrewarmCoreAssets();
             _inSecondaryRow = false;
             _navSpine?.SetFocusedIndex(0, notify: false, scrollToFocused: false);
+            _navSpine?.SetFocusHighlightVisible(true);
             UpdateSecondaryPillFocusVisuals();
 
             PlayerContainer.PlayerAdded += OnLineupChanged;
             PlayerContainer.PlayerRemoved += OnLineupChanged;
             InstrumentRigService.RigsChanged += HandleRigsChanged;
+            AccountContainer.AccountsChanged += HandleAccountsChanged;
             SongContainer.LibraryRefreshed += HandleLibraryRefreshed;
             YARG.Online.OnlineSessionManager.SessionStateChanged += HandleOnlineStateChanged;
             YARG.Online.OnlineSessionManager.SetLocalActivity(YARG.Core.Networking.Protocol.OnlinePeerActivity.InMainMenu);
@@ -141,6 +154,7 @@ namespace YARG.Menu.Main
             PlayerContainer.PlayerAdded -= OnLineupChanged;
             PlayerContainer.PlayerRemoved -= OnLineupChanged;
             InstrumentRigService.RigsChanged -= HandleRigsChanged;
+            AccountContainer.AccountsChanged -= HandleAccountsChanged;
             SongContainer.LibraryRefreshed -= HandleLibraryRefreshed;
             YARG.Online.OnlineSessionManager.SessionStateChanged -= HandleOnlineStateChanged;
             if (!YARG.Online.OnlineSessionManager.IsOnline)
@@ -151,6 +165,7 @@ namespace YARG.Menu.Main
 
         private void HandleLibraryRefreshed() => MarkDirty();
         private void HandleRigsChanged() => MarkDirty();
+        private void HandleAccountsChanged() => MarkDirty();
         private void HandleOnlineStateChanged() => MarkDirty();
         private void OnLineupChanged(YargPlayer _) => MarkDirty();
 
@@ -245,6 +260,15 @@ namespace YARG.Menu.Main
                 ShowFocusGoldArrowCta = true,
             });
             _navSpine.Mount(leftCol);
+            _navSpine.RowHovered += _ =>
+            {
+                if (_inSecondaryRow)
+                {
+                    _inSecondaryRow = false;
+                    UpdateSecondaryPillFocusVisuals();
+                }
+                _navSpine.SetFocusHighlightVisible(true);
+            };
             _navSpine.SelectionChanged += _ =>
             {
                 if (_inSecondaryRow)
@@ -252,6 +276,7 @@ namespace YARG.Menu.Main
                     _inSecondaryRow = false;
                     UpdateSecondaryPillFocusVisuals();
                 }
+                _navSpine.SetFocusHighlightVisible(true);
             };
             _navSpine.ItemConfirmed += OnNavItemConfirmed;
 
@@ -266,6 +291,15 @@ namespace YARG.Menu.Main
             var secRow = MaterialLayout.CreateChild(leftCol, "SecondaryNavPills");
             MaterialLayout.SetLayout(secRow, height: 48f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(secRow, spacing: 12f, padding: new RectOffset(14, 0, 0, 0), align: TextAnchor.MiddleLeft);
+            var exitHandler = secRow.gameObject.AddComponent<SecondaryRowPointerExitHandler>();
+            exitHandler.OnExit = () =>
+            {
+                if (_inSecondaryRow)
+                {
+                    _inSecondaryRow = false;
+                    UpdateSecondaryPillFocusVisuals();
+                }
+            };
 
             MountSecondaryPill(secRow, "accounts_shop", "person", "Players & Badges", () => MenuManager.Instance.OpenOrFocusMenu(MenuManager.Menu.AccountHub));
             MountSecondaryPill(secRow, "settings", "tune", "Settings", Settings);
@@ -373,9 +407,8 @@ namespace YARG.Menu.Main
                 bar,
                 "AccountPill",
                 MaterialTokens.GlassChip,
-                shadowSoftness: 18f,
-                shadowOffsetY: -6f,
-                shadowAlpha: 0.30f,
+                borderColor: MaterialTokens.WithAlpha(MaterialTokens.OutlineVariant, 0.55f),
+                borderThickness: 1f,
                 raycastTarget: true).rectTransform;
             MaterialLayout.SetLayout(_accountPill, height: 58f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(_accountPill, spacing: 14f, padding: new RectOffset(10, 22, 0, 0), align: TextAnchor.MiddleLeft);
@@ -417,6 +450,7 @@ namespace YARG.Menu.Main
                 {
                     _inSecondaryRow = true;
                     _secondaryFocusIdx = idx;
+                    _navSpine.SetFocusHighlightVisible(false);
                     UpdateSecondaryPillFocusVisuals();
                 });
 
@@ -1020,6 +1054,7 @@ namespace YARG.Menu.Main
             {
                 _inSecondaryRow = false;
                 UpdateSecondaryPillFocusVisuals();
+                _navSpine.SetFocusHighlightVisible(true);
                 _navSpine.SetFocusedIndex(delta > 0 ? 0 : _navSpine.Count - 1, notify: true, scrollToFocused: false);
                 return;
             }
@@ -1028,6 +1063,7 @@ namespace YARG.Menu.Main
             {
                 _inSecondaryRow = true;
                 _secondaryFocusIdx = 0;
+                _navSpine.SetFocusHighlightVisible(false);
                 UpdateSecondaryPillFocusVisuals();
                 return;
             }
@@ -1036,10 +1072,12 @@ namespace YARG.Menu.Main
             {
                 _inSecondaryRow = true;
                 _secondaryFocusIdx = 0;
+                _navSpine.SetFocusHighlightVisible(false);
                 UpdateSecondaryPillFocusVisuals();
                 return;
             }
 
+            _navSpine.SetFocusHighlightVisible(true);
             _navSpine.MoveFocus(delta);
         }
 

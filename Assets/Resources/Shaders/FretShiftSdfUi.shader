@@ -49,7 +49,7 @@ Shader "UI/FretShiftRoundedRectSDF"
         CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma target 3.0
+            #pragma target 4.0
 
             #include "UnityCG.cginc"
             #include "UnityUI.cginc"
@@ -73,9 +73,9 @@ Shader "UI/FretShiftRoundedRectSDF"
                 float4 vertex        : SV_POSITION;
                 float4 color         : COLOR;
                 float4 uv0           : TEXCOORD0;
-                float4 uv1           : TEXCOORD1;
-                float4 uv2           : TEXCOORD2;
-                float4 uv3           : TEXCOORD3;
+                nointerpolation float4 uv1           : TEXCOORD1;
+                nointerpolation float4 uv2           : TEXCOORD2;
+                nointerpolation float4 uv3           : TEXCOORD3;
                 float4 worldPosition : TEXCOORD4;
                 UNITY_VERTEX_OUTPUT_STEREO
             };

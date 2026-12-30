@@ -124,12 +124,14 @@ namespace YARG.UI.Material10Ft
         private ScrollRect? _scroll;
         private RectTransform _itemsHost = null!;
         private int _focusedIndex;
+        private bool _focusHighlightActive = true;
 
         public int FocusedIndex => _focusedIndex;
         public int Count => _rows.Count;
 
         public event Action<int>? SelectionChanged;
         public event Action<int>? ItemConfirmed;
+        public event Action<int>? RowHovered;
 
         public StrumSpineList(StrumSpineOptions? options = null)
         {
@@ -201,6 +203,16 @@ namespace YARG.UI.Material10Ft
             }
 
             _focusedIndex = _rows.Count > 0 ? Mathf.Clamp(_focusedIndex, 0, _rows.Count - 1) : 0;
+            ApplyFocusVisuals(scrollToFocused: false);
+        }
+
+        public void SetFocusHighlightVisible(bool visible)
+        {
+            if (_focusHighlightActive == visible)
+            {
+                return;
+            }
+            _focusHighlightActive = visible;
             ApplyFocusVisuals(scrollToFocused: false);
         }
 
@@ -397,6 +409,7 @@ namespace YARG.UI.Material10Ft
                 },
                 onHover: () =>
                 {
+                    RowHovered?.Invoke(row.BoundIndex);
                     if (_focusedIndex != row.BoundIndex)
                     {
                         SetFocusedIndex(row.BoundIndex, notify: true, scrollToFocused: false);
@@ -555,7 +568,7 @@ namespace YARG.UI.Material10Ft
         {
             for (int i = 0; i < _rows.Count; i++)
             {
-                bool focused = i == _focusedIndex;
+                bool focused = _focusHighlightActive && i == _focusedIndex;
                 var row = _rows[i];
                 var props = row.Props;
 
