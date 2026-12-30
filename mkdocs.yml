@@ -1,0 +1,78 @@
+site_name: FretShift Player Manual
+site_description: Official player manual for FretShift, an open-source full-band rhythm game with Real Guitar 22, Native Runtime Transpose, Unified Hardware Rigs and Player Accounts, Band Tours, 3D Gear Shop, and Online Co-Op.
+site_url: https://ty-lercox.github.io/FretShift/
+repo_url: https://github.com/Ty-lerCox/FretShift
+repo_name: Ty-lerCox/FretShift
+docs_dir: docs/manual
+site_dir: site
+
+theme:
+  name: material
+  language: en
+  logo: assets/fretshift-mark.svg
+  favicon: assets/fretshift-mark.svg
+  font:
+    text: Plus Jakarta Sans
+    code: JetBrains Mono
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - scheme: slate
+      primary: custom
+      accent: custom
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.tabs.link
+
+plugins:
+  - search
+
+extra_css:
+  - stylesheets/stage-noir.css
+
+extra:
+  generator: false
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/Ty-lerCox/FretShift
+      name: FretShift on GitHub
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.keys
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+nav:
+  - Welcome & Quick Start: index.md
+  - Instruments & Players:
+      - Instruments & Audio Setup: instruments-and-audio.md
+      - Players, Bands & Couch Co-Op: players-and-couch-coop.md
+  - Real Guitar & Vocals:
+      - Real Guitar, Capo & Intonation: real-guitar-capo-guide.md
+      - Vocals, Auto-Fit & Key Shift: vocals-and-transpose.md
+  - Tours, Shop & Online:
+      - Band Tour, Wagers & Gear Shop: band-tour-and-shop.md
+      - Online Band Room (Co-Op): online-coop.md
+  - Charting & Library:
+      - AI Charting & Real Guitar Tabs: ai-charting-workflow.md
+      - Song Libraries, Custom Tours & Fixes: songs-and-troubleshooting.md
