@@ -131,6 +131,7 @@ namespace YARG.Settings
                 nameof(Settings.MicrophoneSensitivity),
                 nameof(Settings.RealGuitarInput),
                 new ButtonRowMetadata(nameof(Settings.RescanRealGuitarInputs)),
+                new ButtonRowMetadata(nameof(Settings.OpenRealGuitarCapoLab)),
                 nameof(Settings.RealGuitarExclusive),
                 nameof(Settings.RealGuitarWasapiChannel),
                 nameof(Settings.RealGuitarHearGuitar),
@@ -147,6 +148,7 @@ namespace YARG.Settings
                 nameof(Settings.RealGuitarHandLane),
                 nameof(Settings.RealGuitarZoomCamera),
                 nameof(Settings.RealGuitarOneChordNumber),
+                nameof(Settings.RealGuitarCapoRelativeFrets),
 
                 new HeaderMetadata("RealGuitarStringColors"),
                 nameof(Settings.RealGuitarString1Color),

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using YARG.Core.Chart;
+using YARG.Core.Chart.RealGuitar;
 using YARG.Gameplay.Player;
 using YARG.Settings;
 
@@ -103,7 +104,16 @@ namespace YARG.Gameplay.Visuals
         private static readonly Color OtherLaneColor = new(0.3f, 0.7f, 0.85f, 0.16f);
         private static readonly Color HandWireColor = new(0.85f, 0.66f, 0.32f, 0.9f);
         private static readonly Color OtherWireColor = new(0.55f, 0.5f, 0.42f, 0.3f);
+        private static readonly Color BehindCapoWireColor = new(0.40f, 0.38f, 0.34f, 0.14f);
+        private static readonly Color BehindCapoNumberColor = new(0.45f, 0.45f, 0.48f, 0.20f);
+        private static readonly Color StudioGoldCapoColor = new(0.96f, 0.74f, 0.31f, 0.98f);
+        private static readonly Color CapoRubberPadColor = new(0.11f, 0.10f, 0.12f, 0.95f);
         private MeshRenderer[] _wireRenderers;
+        private Transform _capoBarMetal;
+        private MeshRenderer _capoBarMetalRenderer;
+        private Transform _capoBarPad;
+        private MeshRenderer _capoBarPadRenderer;
+        private TextMeshPro _capoBarLabel;
 
         // Hit feedback
         private const float FLASH_TIME = 0.28f;
@@ -160,6 +170,9 @@ namespace YARG.Gameplay.Visuals
         public static bool HandLaneOn => SettingsManager.Settings?.RealGuitarHandLane?.Value ?? true;
         public static bool ZoomOn => SettingsManager.Settings?.RealGuitarZoomCamera?.Value ?? true;
         public static bool OneChordNumber => SettingsManager.Settings?.RealGuitarOneChordNumber?.Value ?? true;
+        public static bool CapoRelativeFrets => SettingsManager.Settings?.RealGuitarCapoRelativeFrets?.Value ?? false;
+
+        public int EffectiveCapo => _player != null ? Mathf.Max(0, _player.ActiveTransposePlan.EffectiveCapo) : 0;
 
         /// <summary>With Zoom on the Hand: the fewest frets across the highway, and the room kept beside the hand.</summary>
         private const float ZOOM_MIN_SPAN = 4.6f;
@@ -590,6 +603,13 @@ namespace YARG.Gameplay.Visuals
             float low = _targetHandLow - HAND_MARGIN;
             float high = _targetHandHigh + HAND_MARGIN;
 
+            int capo = EffectiveCapo;
+            if (capo > 0 && _targetHandLow <= capo + 1.5f)
+            {
+                // Keep the Studio Gold 3D Capo Bar framed on the left edge when playing in first position above the capo
+                low = Mathf.Min(low, capo - 0.85f);
+            }
+
             // Notes outside the hand (stretches, slides) still have to be on screen
             if (_player.TryGetUpcomingFretRange(now, now + HAND_LOOK_AHEAD, out int noteLow, out int noteHigh))
             {
@@ -847,6 +867,17 @@ namespace YARG.Gameplay.Visuals
             {
                 _inlays[i] = CreateBox($"Inlay {InlayFrets[i]}", transform, inlayColor);
             }
+
+            // 3D Studio Gold Capo Clamp Bar (rendered across all strings at EffectiveCapo when > 0)
+            _capoBarPad = CreateBox("Capo Rubber Pad", transform, CapoRubberPadColor);
+            _capoBarPadRenderer = _capoBarPad.GetComponent<MeshRenderer>();
+            _capoBarMetal = CreateBox("Studio Gold Capo Bar", transform, StudioGoldCapoColor);
+            _capoBarMetalRenderer = _capoBarMetal.GetComponent<MeshRenderer>();
+            _capoBarLabel = CreateText("Capo Bar Label", transform, FRET_NUMBER_SIZE * 0.72f, StudioGoldCapoColor);
+            _capoBarLabel.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            _capoBarPad.gameObject.SetActive(false);
+            _capoBarMetal.gameObject.SetActive(false);
+            _capoBarLabel.gameObject.SetActive(false);
         }
 
         private Transform _board;
@@ -881,20 +912,34 @@ namespace YARG.Gameplay.Visuals
             float topY = TopStringY + 0.04f;
             float halfWindow = WINDOW_WIDTH * 0.8f;
 
+            int capo = EffectiveCapo;
+            bool relativePrimary = CapoRelativeFrets;
+
             for (int f = 0; f <= MAX_FRET; f++)
             {
                 float x = FretToX(f);
                 bool onScreen = Mathf.Abs(x) <= halfWindow;
+                bool behindCapo = capo > 0 && f < capo;
 
                 var wire = _fretWires[f];
                 wire.gameObject.SetActive(onScreen);
                 if (onScreen)
                 {
-                    bool handWire = f >= HandLow - 0.5f && f <= HandHigh + 0.5f;
-                    float width = f == 0 ? 0.02f : handWire ? 0.009f : 0.006f;
+                    bool isCapoWire = capo > 0 && f == capo;
+                    bool handWire = !behindCapo && f >= HandLow - 0.5f && f <= HandHigh + 0.5f;
+                    float width = f == 0 ? 0.02f : isCapoWire ? 0.018f : handWire ? 0.009f : 0.006f;
                     wire.localScale = new Vector3(width, topY, width);
                     wire.localPosition = new Vector3(x, topY / 2f, strikeZ);
-                    SetColor(_wireRenderers[f], f == 0 ? Color.white : handWire ? HandWireColor : OtherWireColor);
+                    Color wCol = isCapoWire
+                        ? StudioGoldCapoColor
+                        : behindCapo
+                            ? BehindCapoWireColor
+                            : f == 0
+                                ? Color.white
+                                : handWire
+                                    ? HandWireColor
+                                    : OtherWireColor;
+                    SetColor(_wireRenderers[f], wCol);
                 }
 
                 // The lane lines up the highway are off: they flickered against YARG's track surface and the hand band
@@ -915,16 +960,56 @@ namespace YARG.Gameplay.Visuals
                 if (number != null)
                 {
                     float nx = FretToX(f - 0.5f);
-                    bool show = Mathf.Abs(nx) <= halfWindow;
+                    bool lockedByCapo = capo > 0 && f <= capo;
+                    bool show = Mathf.Abs(nx) <= halfWindow && !(capo > 0 && f == capo);
                     number.gameObject.SetActive(show);
                     if (show)
                     {
-                        // The hand's frets in yellow, the rest dim teal
-                        bool inHand = f > HandLow + 0.5f && f < HandHigh + 0.5f;
-                        number.color = inHand ? HandNumberColor : OtherNumberColor;
+                        if (lockedByCapo)
+                        {
+                            number.text = f.ToString();
+                            number.color = BehindCapoNumberColor;
+                        }
+                        else
+                        {
+                            string primary = RealGuitarTranspose.FormatPrimaryFretLabel(f, capo, relativePrimary);
+                            string hint = RealGuitarTranspose.FormatSecondaryFretHint(f, capo, relativePrimary);
+                            number.text = hint.Length > 0 && f <= capo + 7
+                                ? $"{primary}<size=56%> {hint}</size>"
+                                : primary;
+                            bool inHand = f > HandLow + 0.5f && f < HandHigh + 0.5f;
+                            number.color = inHand ? HandNumberColor : OtherNumberColor;
+                        }
                         ScaleWithFret(number, FretWidth / 0.33f);
                         number.transform.localPosition = new Vector3(nx, 0.003f, strikeZ - 0.16f);
                     }
+                }
+            }
+
+            // Position the 3D Studio Gold Capo Clamp Bar right behind fret wire EffectiveCapo
+            if (_capoBarMetal != null && _capoBarPad != null && _capoBarLabel != null)
+            {
+                float capoX = capo > 0 ? FretToX(capo - 0.14f) : 0f;
+                bool showCapoBar = capo > 0 && Mathf.Abs(capoX) <= halfWindow + FretWidth * 0.5f;
+                _capoBarMetal.gameObject.SetActive(showCapoBar);
+                _capoBarPad.gameObject.SetActive(showCapoBar);
+                _capoBarLabel.gameObject.SetActive(showCapoBar);
+                if (showCapoBar)
+                {
+                    float barWidth = Mathf.Clamp(FretWidth * 0.22f, 0.032f, 0.095f);
+                    float barHeight = topY + 0.055f;
+                    _capoBarPad.localScale = new Vector3(barWidth * 1.28f, barHeight * 0.96f, 0.028f);
+                    _capoBarPad.localPosition = new Vector3(capoX, barHeight * 0.48f, strikeZ + 0.006f);
+                    SetColor(_capoBarPadRenderer, CapoRubberPadColor);
+
+                    _capoBarMetal.localScale = new Vector3(barWidth, barHeight, 0.034f);
+                    _capoBarMetal.localPosition = new Vector3(capoX, barHeight * 0.50f, strikeZ - 0.008f);
+                    SetColor(_capoBarMetalRenderer, StudioGoldCapoColor);
+
+                    _capoBarLabel.text = $"CAPO {capo}";
+                    _capoBarLabel.color = StudioGoldCapoColor;
+                    ScaleWithFret(_capoBarLabel, Mathf.Clamp(FretWidth / 0.36f, 0.65f, 1.25f));
+                    _capoBarLabel.transform.localPosition = new Vector3(FretToX(capo - 0.5f), 0.004f, strikeZ - 0.16f);
                 }
             }
 

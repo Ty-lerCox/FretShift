@@ -2055,6 +2055,7 @@
             "OpenCalibrator": "Open Calibrator",
             "ResetRealGuitarStringColors": "Reset String Colors",
             "RescanRealGuitarInputs": "Rescan Guitar Inputs",
+            "OpenRealGuitarCapoLab": "Open 60s Real Guitar & Capo Lab",
             "OpenVenueFolder": "Open Backgrounds/Venue Folder",
             "AddFolder": "Add Folder",
             "RefreshCache": "Scan Songs",
@@ -2943,8 +2944,12 @@
                 "Description": "For uniformly detuned songs (such as D-Standard or Eb-Standard), keep your electric guitar tuned to Standard E and automatically pitch-shift your guitar monitor instead of retuning."
             },
             "RealGuitarSmartCapoSubtraction": {
-                "Name": "Smart Capo Auto-Drop",
-                "Description": "Off by default (Keep Original Capo / Pure Digital Transpose — keeps your capo clamped in place and shifts guitar monitoring like a drop pedal). Turn on to automatically lower or remove the physical capo fret on negative key shifts."
+                "Name": "Move Physical Capo on Key Shift",
+                "Description": "Off by default (Keep Capo on Fret N / Drop Pedal Mode - keeps your capo clamped in place and shifts headphones like a drop pedal). Turn on to physically slide or remove your capo first on negative key shifts."
+            },
+            "RealGuitarCapoRelativeFrets": {
+                "Name": "Capo-Relative Fret Numbers",
+                "Description": "Off by default (physical neck frets 5, 6, 7 primary with subtle +1, +2, +3 capo hints). Turn on to show capo-relative fret numbers (1, 2, 3) as primary when a capo is active."
             },
             "RealGuitarWasapiChannel": {
                 "Name": "Guitar Windows Input Channel",

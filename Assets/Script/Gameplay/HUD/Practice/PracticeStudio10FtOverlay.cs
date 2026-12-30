@@ -209,6 +209,14 @@ namespace YARG.Gameplay.HUD
 
             _capoBadgePill = new BadgePill(14.5f, 20, 10, MaterialTokens.RadiusFullPill, FontWeight.Bold);
             _capoBadgePill.Mount(bar);
+
+            var labPill = MaterialLayout.CreateSdfPill(bar, "PracticeCapoLabPill", MaterialTokens.PrimaryContainer, borderColor: MaterialTokens.PrimarySubtleRing, borderThickness: 1f, raycastTarget: true);
+            MaterialLayout.SetLayout(labPill, height: 42f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(labPill, spacing: 6f, padding: new RectOffset(16, 18, 0, 0), align: TextAnchor.MiddleCenter);
+            MaterialLayout.CreateIcon(labPill.rectTransform, "tune", 16f, MaterialTokens.Primary);
+            var labTxt = MaterialLayout.CreateText(labPill.rectTransform, "60s Capo Lab", 13.5f, MaterialTokens.OnPrimaryContainer, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(labTxt, height: 20f);
+            MaterialLayout.MakeInteractive(labPill.rectTransform, () => RealGuitarCapoLab10FtOverlay.Show(4, 0, RefreshScreen));
         }
 
         private void BuildSectionTimelineCard(RectTransform parent)
@@ -403,7 +411,7 @@ namespace YARG.Gameplay.HUD
             bool smartCapo = SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? false;
             string shiftLabel = shift == 0 ? "0 st" : $"{shift:+#;-#;0} st";
             _capoBadgePill.Bind(new BadgePillProps(
-                $"{(smartCapo ? "Smart Capo Auto-Drop" : "Keep Original Capo")} {dot} Shift {shiftLabel}",
+                $"{(smartCapo ? "Move Physical Capo" : "Keep Capo (Drop Pedal)")} {dot} {shiftLabel}",
                 MaterialTokens.PrimaryContainer,
                 MaterialTokens.OnPrimaryContainer));
 

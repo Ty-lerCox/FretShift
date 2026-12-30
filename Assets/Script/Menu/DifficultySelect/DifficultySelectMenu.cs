@@ -85,6 +85,8 @@ namespace YARG.Menu.DifficultySelect
 
         private TextMeshProUGUI _smartCapoSubTxt = null!;
         private RectTransform _smartCapoSwitchHost = null!;
+        private RealGuitarCapoStripWidget _capoNeckStrip = null!;
+        private RectTransform _firstTimeCapoLabBanner = null!;
 
         // 4-Column Seat Grid
         private RectTransform _columnsHost = null!;
@@ -246,6 +248,11 @@ namespace YARG.Menu.DifficultySelect
                 expandHeight: false);
 
             BuildSongAndCapoBanner(_shell.BodySlot);
+            BuildFirstTimeCapoLabInvite(_shell.BodySlot);
+
+            _capoNeckStrip = new RealGuitarCapoStripWidget(compact: false);
+            _capoNeckStrip.Mount(_shell.BodySlot);
+            _capoNeckStrip.SetVisible(false);
 
             _columnsHost = MaterialLayout.CreateChild(_shell.BodySlot, "SeatColumnsGrid");
             MaterialLayout.SetLayout(_columnsHost, flexW: 1f, flexH: 1f, minH: 0f);
@@ -357,15 +364,61 @@ namespace YARG.Menu.DifficultySelect
             var scCol = MaterialLayout.CreateChild(scCard, "ScText");
             MaterialLayout.SetLayout(scCol, flexW: 1f, flexH: 0f);
             MaterialLayout.AddVLayout(scCol, spacing: 3f, align: TextAnchor.MiddleLeft, expandWidth: true, expandHeight: false);
-            var scTitle = MaterialLayout.CreateText(scCol, "Smart Capo Auto-Drop", 14.5f, MaterialTokens.OnSurface, FontWeight.Bold);
+            var scTitle = MaterialLayout.CreateText(scCol, "Move Physical Capo", 14.5f, MaterialTokens.OnSurface, FontWeight.Bold);
             MaterialLayout.SetLayout(scTitle, height: 20f, flexW: 1f, flexH: 0f);
-            _smartCapoSubTxt = MaterialLayout.CreateText(scCol, "Off · Keep Original Capo", 12.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
+            _smartCapoSubTxt = MaterialLayout.CreateText(scCol, "Off · Keep Capo (Drop Pedal)", 12.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
             MaterialLayout.SetLayout(_smartCapoSubTxt, height: 17f, flexW: 1f, flexH: 0f);
 
             _smartCapoSwitchHost = MaterialLayout.CreateChild(scCard, "SwitchHost");
             MaterialLayout.SetLayout(_smartCapoSwitchHost, width: 58f, height: 34f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(_smartCapoSwitchHost, align: TextAnchor.MiddleRight);
             MaterialLayout.MakeInteractive(scCard, ToggleLobbySmartCapoMode);
+        }
+
+        private void BuildFirstTimeCapoLabInvite(RectTransform parent)
+        {
+            _firstTimeCapoLabBanner = MaterialLayout.CreateSdfSurface(
+                parent,
+                "FirstTimeCapoLabInvite",
+                MaterialTokens.PrimaryContainer,
+                radius: 22f,
+                borderColor: MaterialTokens.PrimarySubtleRing,
+                borderThickness: 1.5f).rectTransform;
+            MaterialLayout.SetLayout(_firstTimeCapoLabBanner, height: 56f, flexW: 1f, flexH: 0f);
+            MaterialLayout.AddHLayout(_firstTimeCapoLabBanner, spacing: 14f, padding: new RectOffset(20, 18, 8, 8), align: TextAnchor.MiddleLeft);
+
+            MaterialLayout.CreateIcon(_firstTimeCapoLabBanner, "school", 20f, MaterialTokens.Primary);
+            var txt = MaterialLayout.CreateText(
+                _firstTimeCapoLabBanner,
+                "<b>New to Real Guitar?</b> Take the 60-second interactive Setup, Capo Intonation & Drop-Pedal Lab before your first song.",
+                14f,
+                MaterialTokens.OnPrimaryContainer,
+                FontWeight.Medium);
+            txt.richText = true;
+            MaterialLayout.SetLayout(txt, height: 22f, flexW: 1f, flexH: 0f);
+
+            var startBtn = MaterialLayout.CreateSdfPill(_firstTimeCapoLabBanner, "StartLabInviteBtn", MaterialTokens.Primary, raycastTarget: true);
+            MaterialLayout.SetLayout(startBtn, height: 38f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(startBtn, padding: new RectOffset(18, 18, 0, 0), align: TextAnchor.MiddleCenter);
+            var stTxt = MaterialLayout.CreateText(startBtn.rectTransform, "Start 60s Capo Lab", 13.5f, MaterialTokens.OnPrimary, FontWeight.Heavy, allowOverflow: true);
+            MaterialLayout.SetLayout(stTxt, height: 20f);
+            MaterialLayout.MakeInteractive(startBtn.rectTransform, () => RealGuitarCapoLab10FtOverlay.Show(4, _currentTranspose, RefreshScreen));
+
+            var dismissBtn = MaterialLayout.CreateSdfPill(_firstTimeCapoLabBanner, "DismissLabInviteBtn", MaterialTokens.SurfaceContainer, raycastTarget: true);
+            MaterialLayout.SetLayout(dismissBtn, height: 36f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(dismissBtn, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+            var dmTxt = MaterialLayout.CreateText(dismissBtn.rectTransform, "Dismiss", 13f, MaterialTokens.OnSurfaceVariant, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(dmTxt, height: 18f);
+            MaterialLayout.MakeInteractive(dismissBtn.rectTransform, () =>
+            {
+                if (SettingsManager.Settings != null)
+                {
+                    SettingsManager.Settings.RealGuitarCapoLabSeen.Value = true;
+                    SettingsManager.SaveSettings();
+                }
+                RefreshScreen();
+            });
+            _firstTimeCapoLabBanner.gameObject.SetActive(false);
         }
 
         private void BuildBottomLaunchBar(RectTransform parent)
@@ -507,10 +560,14 @@ namespace YARG.Menu.DifficultySelect
         {
             bool keepStandard = SettingsManager.Settings?.RealGuitarKeepStandardTuning?.Value ?? true;
             bool smartCapo = SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? false;
+            bool relFrets = SettingsManager.Settings?.RealGuitarCapoRelativeFrets?.Value ?? false;
+            bool hasSeatedRg = _humanPlayers.Any(p => p.Profile.GameMode == GameMode.ProGuitar);
+            bool labSeen = SettingsManager.Settings?.RealGuitarCapoLabSeen?.Value ?? false;
+            _firstTimeCapoLabBanner.gameObject.SetActive(hasSeatedRg && !labSeen);
 
             _smartCapoSwitchHost.DestroyChildren();
             MaterialLayout.CreateSdfSwitch(_smartCapoSwitchHost, "SmartCapoSwitch", smartCapo, ToggleLobbySmartCapoMode);
-            _smartCapoSubTxt.text = smartCapo ? "On · Shifts Capo Frets" : "Off · Keep Original Capo";
+            _smartCapoSubTxt.text = smartCapo ? "On · Slide or Remove Capo" : "Off · Keep Capo (Drop Pedal)";
 
             string shiftPart = _currentTranspose == 0 ? "0 st" : $"{_currentTranspose:+#;-#;0} st";
             var link = song?.TryLoadRealGuitarLink();
@@ -536,13 +593,17 @@ namespace YARG.Menu.DifficultySelect
                 }
 
                 var plan = RealGuitarTranspose.ComputeForArrangement(arr, _currentTranspose, keepStandard, smartCapo);
-                _keyCapoLabelTxt.text = smartCapo ? "Key & Smart Capo" : "Key & Capo (Default)";
-                _keyCapoValTxt.text = plan.EffectiveCapo > 0
-                    ? $"Capo Fret {plan.EffectiveCapo} {dot} Shift {shiftPart}"
-                    : $"Open Neck {dot} Shift {shiftPart}";
-                _keyCapoNoteTxt.text = smartCapo
-                    ? $"Chart Capo {plan.OriginalCapo} -> Monitor {plan.GuitarMonitorShift:+#;-#;0} st"
-                    : $"Keep Original Capo {dot} Pure digital shift";
+                _keyCapoLabelTxt.text = smartCapo ? "Key & Move Capo" : "Key & Drop Pedal (Default)";
+                _keyCapoValTxt.text = $"{plan.FormatPhysicalCapoAction()} {dot} {shiftPart}";
+                _keyCapoNoteTxt.text = plan.FormatDropPedalSummary();
+
+                _capoNeckStrip.SetVisible(true);
+                int labCapo = plan.OriginalCapo > 0 ? plan.OriginalCapo : 4;
+                _capoNeckStrip.Bind(
+                    plan,
+                    relFrets,
+                    activeTrimCents: 0.0,
+                    onOpenCapoLab: () => RealGuitarCapoLab10FtOverlay.Show(labCapo, _currentTranspose, RefreshScreen));
             }
             else
             {
@@ -551,6 +612,21 @@ namespace YARG.Menu.DifficultySelect
                     ? $"Original Key {dot} 0 st"
                     : $"Key Shift {dot} {shiftPart}";
                 _keyCapoNoteTxt.text = $"Pitch DSP Active {dot} Drums unshifted";
+
+                if (hasSeatedRg)
+                {
+                    var fallbackPlan = RealGuitarTranspose.Compute(0, 0, _currentTranspose, keepStandard, smartCapo);
+                    _capoNeckStrip.SetVisible(true);
+                    _capoNeckStrip.Bind(
+                        fallbackPlan,
+                        relFrets,
+                        activeTrimCents: 0.0,
+                        onOpenCapoLab: () => RealGuitarCapoLab10FtOverlay.Show(4, _currentTranspose, RefreshScreen));
+                }
+                else
+                {
+                    _capoNeckStrip.SetVisible(false);
+                }
             }
 
             bool hasVocals = song != null && (song.HasInstrument(Instrument.Vocals) || song.HasInstrument(Instrument.Harmony));
@@ -1302,8 +1378,8 @@ namespace YARG.Menu.DifficultySelect
             SettingsManager.Settings.RealGuitarSmartCapoSubtraction.Value = next;
             SettingsManager.SaveSettings();
             ToastManager.ToastInformation(next
-                ? "Smart Capo Auto-Drop enabled (lowers capo fret first on negative key shifts)"
-                : "Keep Original Capo enabled (pure digital transpose, full monitor shift)");
+                ? "Move Physical Capo enabled (slides or removes capo first on downward key shifts)"
+                : "Keep Capo (Drop Pedal) enabled (leave capo in place, shift headphones digitally)");
             RefreshScreen();
         }
 

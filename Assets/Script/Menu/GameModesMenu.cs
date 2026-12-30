@@ -300,6 +300,7 @@ namespace YARG.Menu
 
             var rightPills = new List<HeaderPillItem>
             {
+                new HeaderPillItem("60s Guitar & Capo Lab", MaterialTokens.Primary, MaterialTokens.PrimaryContainer, () => RealGuitarCapoLab10FtOverlay.Show(4, -3, MarkDirty)),
                 new HeaderPillItem("Career Lists", MaterialTokens.OnSurfaceVariant, MaterialTokens.SurfaceContainerLow, CareerList),
                 new HeaderPillItem("Replays", MaterialTokens.OnSurfaceVariant, MaterialTokens.SurfaceContainerLow, Replays),
             };

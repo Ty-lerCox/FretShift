@@ -9,6 +9,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using YARG.Accounts;
 using YARG.Core;
+using YARG.Core.Chart.RealGuitar;
 using YARG.Core.Game;
 using YARG.Core.Song;
 using YARG.Helpers.Extensions;
@@ -97,6 +98,8 @@ namespace YARG.Menu.MusicLibrary
         private TextMeshProUGUI _keyPrimaryTxt = null!;
         private TextMeshProUGUI _keySubTxt = null!;
         private TextMeshProUGUI _keyStepperValTxt = null!;
+        private RealGuitarCapoStripWidget _quickplayCapoStrip = null!;
+        private readonly Dictionary<string, RealGuitarArrangement?> _quickplayRgCache = new(StringComparer.OrdinalIgnoreCase);
 
         // Charted Instruments 2x3 Grid
         private TextMeshProUGUI _instHeaderLeftTxt = null!;
@@ -468,6 +471,10 @@ namespace YARG.Menu.MusicLibrary
             var plusTxt = MaterialLayout.CreateDisplayText(plusBtn, "+", 20f, MaterialTokens.OnSurface, FontWeight.Bold, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.SetLayout(plusTxt, width: 22f, height: 24f);
             MaterialLayout.MakeInteractive(plusBtn, () => StepSelectedSongKey(1));
+
+            _quickplayCapoStrip = new RealGuitarCapoStripWidget(compact: true);
+            _quickplayCapoStrip.Mount(_stageContent);
+            _quickplayCapoStrip.SetVisible(false);
 
             // 3. Charted Instruments 2x3 Grid
             var instHead = MaterialLayout.CreateChild(_stageContent, "InstHead");
@@ -951,19 +958,43 @@ namespace YARG.Menu.MusicLibrary
             int tr = SongTransposeContainer.GetTransposeSemitones(song);
             var rgKind = LobbyInstrumentResolver.ClassifyRealGuitarBadge(song);
             bool smartCapoOptIn = YARG.Settings.SettingsManager.Settings?.RealGuitarSmartCapoSubtraction?.Value ?? false;
-            _keyModePillTxt.text = smartCapoOptIn ? "Smart Capo Auto-Drop" : "Keep Original Capo";
+            bool keepStandard = YARG.Settings.SettingsManager.Settings?.RealGuitarKeepStandardTuning?.Value ?? true;
+            bool relFrets = YARG.Settings.SettingsManager.Settings?.RealGuitarCapoRelativeFrets?.Value ?? false;
 
-            string rgLabel = rgKind == RealGuitarChartKind.TabRealGuitar
-                ? "Tab Real Guitar 22"
-                : rgKind == RealGuitarChartKind.Rb3ProGuitar
-                    ? "RB3 Pro Guitar"
-                    : "All Pitched Stems & Vocals";
-            _keyPrimaryTxt.text = tr == 0
-                ? $"Original Key (0 st) {dot} {rgLabel}"
-                : $"Digital Shift {tr:+#;-#;0} st {dot} {rgLabel}";
-            _keySubTxt.text = smartCapoOptIn
-                ? "Smart Capo Auto-Drop active · Click pill to keep capo"
-                : "Pure digital shift · Smart Capo opt-in available";
+            RealGuitarArrangement? rgArr = ResolveQuickplayRgArrangement(song);
+            if (rgArr != null)
+            {
+                var plan = RealGuitarTranspose.ComputeForArrangement(rgArr, tr, keepStandard, smartCapoOptIn);
+                _keyModePillTxt.text = plan.FormatModeLabel();
+                _keyPrimaryTxt.text = $"{plan.FormatPhysicalCapoAction()} {dot} {plan.FormatDropPedalSummary()}";
+                string virt = plan.FormatVirtualTuningBadge();
+                _keySubTxt.text = !string.IsNullOrEmpty(virt)
+                    ? virt
+                    : (smartCapoOptIn ? "Move Physical Capo active · Click pill for Drop Pedal" : "Keep Capo (Drop Pedal) · Saved per song");
+                _quickplayCapoStrip.SetVisible(true);
+                int labCapo = plan.OriginalCapo > 0 ? plan.OriginalCapo : 4;
+                _quickplayCapoStrip.Bind(
+                    plan,
+                    relFrets,
+                    activeTrimCents: 0.0,
+                    onOpenCapoLab: () => RealGuitarCapoLab10FtOverlay.Show(labCapo, tr, BindSongStage));
+            }
+            else
+            {
+                _keyModePillTxt.text = smartCapoOptIn ? "Move Physical Capo" : "Keep Capo (Drop Pedal)";
+                string rgLabel = rgKind == RealGuitarChartKind.TabRealGuitar
+                    ? "Tab Real Guitar 22"
+                    : rgKind == RealGuitarChartKind.Rb3ProGuitar
+                        ? "RB3 Pro Guitar"
+                        : "All Pitched Stems & Vocals";
+                _keyPrimaryTxt.text = tr == 0
+                    ? $"Original Key (0 st) {dot} {rgLabel}"
+                    : $"Drop Pedal {tr:+#;-#;0} st {dot} {rgLabel}";
+                _keySubTxt.text = smartCapoOptIn
+                    ? "Move Physical Capo active · Click pill for Drop Pedal"
+                    : "Keep Capo (Drop Pedal) · Saved per song";
+                _quickplayCapoStrip.SetVisible(false);
+            }
             _keyStepperValTxt.text = tr == 0 ? "0 st" : $"{tr:+#;-#;0} st";
 
             // Charted Instruments 2x3 Grid (Connected bandmates highlighted first!)
@@ -1121,6 +1152,35 @@ namespace YARG.Menu.MusicLibrary
                 song.RealGuitarDefaultTranspose);
             BindWindowRows();
             BindSongStage();
+        }
+
+        private RealGuitarArrangement? ResolveQuickplayRgArrangement(SongEntry song)
+        {
+            string hashKey = song.Hash.ToString();
+            if (_quickplayRgCache.TryGetValue(hashKey, out var cached))
+            {
+                return cached;
+            }
+
+            RealGuitarArrangement? resolved = null;
+            var link = song.TryLoadRealGuitarLink();
+            if (link != null && !string.IsNullOrEmpty(link.SourcePath) && System.IO.File.Exists(link.SourcePath))
+            {
+                try
+                {
+                    var arrs = RealGuitarArrangementFile.Load(link.SourcePath);
+                    string? target = !string.IsNullOrEmpty(link.Guitar) ? link.Guitar : link.Rhythm;
+                    resolved = !string.IsNullOrEmpty(target) ? RealGuitarLink.FindArrangement(arrs, target!) : null;
+                    resolved ??= arrs.FirstOrDefault();
+                }
+                catch
+                {
+                    resolved = null;
+                }
+            }
+
+            _quickplayRgCache[hashKey] = resolved;
+            return resolved;
         }
 
         private void ToggleSmartCapoDefault()

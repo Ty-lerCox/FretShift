@@ -94,7 +94,7 @@ namespace YARG.Gameplay.Player
 
         // Real-time low-latency (~12.7 ms) pitch-shifted & tone-shaped guitar monitor DSP
         // (monitor-only; note detector ALWAYS receives raw unshifted _mono!)
-        private readonly int _monitorPitchShiftSemitones;
+        private volatile int _monitorPitchShiftSemitones;
         private readonly object _shiftLock = new();
         private LowLatencyGuitarPitchShifter? _monitorPitchShifter;
         private readonly GuitarMonitorToneProcessor _toneProcessor = new();
@@ -120,6 +120,22 @@ namespace YARG.Gameplay.Player
         public bool Opening => !_opened && !_failed;
 
         public double LevelDb => _detector?.CurrentLevelDb ?? double.NegativeInfinity;
+
+        public int MonitorPitchShiftSemitones => _monitorPitchShiftSemitones;
+
+        public int SampleRate => _openedFrequency > 0 ? _openedFrequency : _sampleRate;
+
+        public int InputChannels => _channels;
+
+        public int ActiveWasapiChannel => _autoSelectedChannel >= 0 ? _autoSelectedChannel + 1 : (_channels <= 1 ? 1 : 0);
+
+        public double TunerRawMidi => _detector?.TunerRawMidi ?? double.NaN;
+
+        public double RollingCentsBias => _detector?.RollingCentsBias ?? 0.0;
+
+        public int RollingPitchSampleCount => _detector?.RollingPitchSampleCount ?? 0;
+
+        public int RecentIntonationMissCount => _detector?.RecentIntonationMissCount ?? 0;
 
         // Every open listener, so the cable is closed properly when the game quits
         private static readonly HashSet<RealGuitarListener> _live = new();
@@ -340,6 +356,37 @@ namespace YARG.Gameplay.Player
             lock (_shiftLock)
             {
                 _monitorPitchShifter = null;
+            }
+        }
+
+        /// <summary>
+        /// Dynamically updates the live low-latency (~12.7 ms) headphone/speaker pitch shift in semitones
+        /// without reopening the guitar input (used by the 60-Second Capo Lab Drop-Pedal Playground).
+        /// </summary>
+        public void SetMonitorPitchShift(int semitones)
+        {
+            int clamped = Math.Clamp(semitones, -12, 12);
+            _monitorPitchShiftSemitones = clamped;
+
+            lock (_shiftLock)
+            {
+                int rate = _openedFrequency > 0 ? _openedFrequency : _sampleRate;
+                if (clamped != 0 && _monitorPitchShifter == null && rate > 0 && !_stop)
+                {
+                    var shifter = new LowLatencyGuitarPitchShifter();
+                    if (shifter.Configure(rate))
+                    {
+                        _monitorPitchShifter = shifter;
+                    }
+                }
+
+                _monitorPitchShifter?.SetSemitones(clamped);
+            }
+
+            bool autoMonitor = SettingsManager.Settings?.RealGuitarAutoMonitorTransposed?.Value ?? true;
+            if (clamped != 0 && autoMonitor && !_hearGuitar)
+            {
+                SetHearGuitar(true);
             }
         }
 
@@ -1305,6 +1352,7 @@ namespace YARG.Gameplay.Player
             var detector = _detector;
             if (detector != null)
             {
+                detector.ClearCapoStrumTargets();
                 detector.SetExpected(Array.Empty<ExpectedChord>());
                 detector.TunerTarget = targetMidi;
             }
@@ -1322,6 +1370,32 @@ namespace YARG.Gameplay.Player
             }
         }
 
+        /// <summary>Starts full-range chromatic pitch detection (for Capo Lab and Pause Live Mini-Tuner).</summary>
+        public void StartChromaticTuning() => StartTuning(RealGuitarNoteDetector.CHROMATIC_TUNER_TARGET);
+
+        /// <summary>
+        /// Starts Step 2 post-capo 6-string strum/brush intonation check against <paramref name="capoTargets"/>.
+        /// </summary>
+        public void StartCapoStrumCheck(ReadOnlySpan<double> capoTargets)
+        {
+            var detector = _detector;
+            if (detector != null)
+            {
+                detector.SetExpected(Array.Empty<ExpectedChord>());
+                detector.TunerTarget = RealGuitarNoteDetector.CHROMATIC_TUNER_TARGET;
+                detector.SetCapoStrumTargets(capoTargets);
+            }
+            if (!_tuning)
+            {
+                _resetRequested = true;
+                _tuning = true;
+            }
+            if (_opened && _guitarMonitor == null && _routedMonitor == null)
+            {
+                Task.Run(OpenGuitarMonitor);
+            }
+        }
+
         public void StopTuning()
         {
             bool wasTuning = _tuning;
@@ -1332,10 +1406,20 @@ namespace YARG.Gameplay.Player
             }
             if (_detector != null)
             {
+                _detector.ClearCapoStrumTargets();
                 _detector.TunerTarget = double.NaN;
             }
             _resetRequested = true;
         }
+
+        public int CopyCapoStrumCents(Span<double> destination) =>
+            _detector != null ? _detector.CopyCapoStrumCents(destination) : 0;
+
+        public void CopyPerStringCentsBias(Span<double> destination) =>
+            _detector?.CopyPerStringCentsBias(destination);
+
+        public void ResetIntonationHealth() =>
+            _detector?.ResetIntonationHealth();
 
         public double TunerMidi => _detector?.TunerMidi ?? double.NaN;
 
