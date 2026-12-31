@@ -59,7 +59,7 @@ namespace YARG.Gameplay.HUD
         private const float MAX_TRACK_CARD_WIDTH = 356f;
         private const float DISABLED_ALPHA       = 0.38f;
         private const int   MAX_TRACK_SLOTS      = 6;
-        private const int   MAX_DOCKED_SLOTS     = 5;
+        private const int   MAX_DOCKED_SLOTS     = 6;
         private const float ROW_HEIGHT           = 36f;
         private const float ROW_SPACING          = 4f;
         private const float CHROME_FIXED_HEIGHT  = 98f; // padding (22) + header (32) + 2 dividers (2) + footer (20) + gaps (22)
@@ -292,6 +292,51 @@ namespace YARG.Gameplay.HUD
 
             HideImmediate();
         }
+
+        public void UpdateDockedOffsets(float horizontalOffsetPx, float topOffsetPx, float widthPx)
+        {
+            if (!_isDockedMode || _panel == null)
+            {
+                return;
+            }
+
+            _defaultWidth = widthPx;
+            _dockedRightOffsetPx = horizontalOffsetPx;
+            _dockedOpenY = -topOffsetPx;
+            _dockedClosedY = -topOffsetPx + DOCKED_SLIDE_OFFSET;
+
+            _panel.DOKill();
+            _panel.sizeDelta = new Vector2(widthPx, ComputePanelHeightForSlots(ActiveSlotCount));
+            _panel.anchoredPosition = new Vector2(DockedAnchoredX, IsOpen ? _dockedOpenY : _dockedClosedY);
+        }
+
+#if UNITY_EDITOR || YARG_DEV_BUILD
+        public bool QaSelectItemContaining(string substring)
+        {
+            if (_items == null || string.IsNullOrEmpty(substring))
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _items.Count; i++)
+            {
+                string label = _items[i].CurrentLabel ?? _items[i].Label ?? string.Empty;
+                if (_items[i].IsUsable() && label.IndexOf(substring, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    _selectedIndex = i;
+                    EnsureSelectionVisible();
+                    RefreshSelection();
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public void QaConfirmSelectedItem() => ConfirmSelection();
+
+        public void QaStepSelectedItem(int direction) => StepSelection(direction);
+#endif
 
         public void SetItems(IReadOnlyList<PlayerMenuItem> items)
         {

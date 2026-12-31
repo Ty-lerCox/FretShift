@@ -80,8 +80,10 @@ namespace YARG.Gameplay.Visuals
         private void ApplyGlowColor(Color color)
         {
             _glowLineRenderer.GetPropertyBlock(MaterialPropertyInstance.Instance);
+            bool dimmed = VocalTrack != null && VocalTrack.IsHarmonyPartDimmed(NoteRef.HarmonyPart);
+            float dimGlowScale = dimmed ? 0.22f : 1f;
 
-            if (_isSpGlow)
+            if (_isSpGlow && !dimmed)
             {
                 MaterialPropertyInstance.Instance.SetColor(GlowColor, Color.lightGoldenRod);
                 MaterialPropertyInstance.Instance.SetFloat(GlowIntensity, SP_GLOW_INTENSITY);
@@ -89,7 +91,7 @@ namespace YARG.Gameplay.Visuals
             else
             {
                 MaterialPropertyInstance.Instance.SetColor(GlowColor, color);
-                MaterialPropertyInstance.Instance.SetFloat(GlowIntensity, NORMAL_GLOW_INTENSITY);
+                MaterialPropertyInstance.Instance.SetFloat(GlowIntensity, NORMAL_GLOW_INTENSITY * dimGlowScale);
             }
             _glowLineRenderer.SetPropertyBlock(MaterialPropertyInstance.Instance);
         }

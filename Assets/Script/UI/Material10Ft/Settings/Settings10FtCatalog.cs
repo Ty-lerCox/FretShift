@@ -636,6 +636,7 @@ namespace YARG.UI.Material10Ft.Settings
                 nameof(SettingsManager.Settings.MenuMusicEnabled) => "Main Menu Background Music",
                 nameof(SettingsManager.Settings.RealGuitarSmartCapoSubtraction) => "Move Physical Capo on Key Shift",
                 nameof(SettingsManager.Settings.RealGuitarCapoRelativeFrets) => "Capo-Relative Fret Numbers",
+                nameof(SettingsManager.Settings.VocalTrackPosition) => "Vocal Track Position",
                 _ => SplitPascalCase(fieldName),
             };
         }
@@ -656,6 +657,8 @@ namespace YARG.UI.Material10Ft.Settings
                     "Off by default (Keep Capo on Fret N / Drop Pedal Mode - keep your capo clamped in place and shift headphones like a drop pedal). Turn on to physically slide or remove your capo first when shifting a song's key down.",
                 nameof(SettingsManager.Settings.RealGuitarCapoRelativeFrets) =>
                     "Off by default (physical neck frets 5, 6, 7 primary with subtle +1, +2, +3 hints). Turn on to display capo-relative fret numbers (1, 2, 3) as primary whenever a capo is active.",
+                nameof(SettingsManager.Settings.VocalTrackPosition) =>
+                    "Anchor the vocal highway along the top edge (RB3/RB4 default) or along the bottom edge (RB2 layout with the vocal HUD flipped cleanly above the track).",
                 _ => $"Configure {fallbackTitle}.",
             };
         }
@@ -668,6 +671,14 @@ namespace YARG.UI.Material10Ft.Settings
             }
 
             string raw = dropdown.IndexToString(index);
+            if (!isPreset && string.Equals(fieldName, nameof(SettingsManager.Settings.VocalTrackPosition), StringComparison.Ordinal))
+            {
+                return raw switch
+                {
+                    nameof(VocalTrackPositionMode.Bottom) => "Bottom (RB2)",
+                    _ => "Top (RB3/RB4)",
+                };
+            }
             if (!dropdown.Localizable)
             {
                 return raw;

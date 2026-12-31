@@ -65,10 +65,20 @@ namespace YARG.Gameplay.Visuals
         [SerializeField]
         private TextMeshPro _phraseText;
 
-        public void Initialize()
+        private int _harmonyIndex;
+
+        public void Initialize(int harmonyIndex = 0, Material sharedFadeMat = null)
         {
+            _harmonyIndex = harmonyIndex;
             _builder = ZString.CreateStringBuilder(false);
+            VocalStaticLyricPhraseElement.ConfigureStaticTypography(_phraseText, sharedFadeMat);
             _phraseText.text = string.Empty;
+            _lastRenderState = int.MinValue;
+        }
+
+        public void SetHarmonyIndex(int harmonyIndex)
+        {
+            _harmonyIndex = harmonyIndex;
             _lastRenderState = int.MinValue;
         }
 
@@ -104,7 +114,7 @@ namespace YARG.Gameplay.Visuals
             for (int i = 0; i < _heldPhrases.Count; i++)
             {
                 var phrase = _heldPhrases[i];
-                AddSyllablesToBuilder(phrase.Syllables, GameManager.VisualTime, ref _builder);
+                AddSyllablesToBuilder(phrase.Syllables, GameManager.VisualTime, ref _builder, _harmonyIndex);
 
                 if (i < _heldPhrases.Count - 1)
                 {

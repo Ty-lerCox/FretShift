@@ -463,7 +463,7 @@ namespace YARG.Menu.DifficultySelect
             MaterialLayout.SetLayout(topRow, height: 32f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(topRow, spacing: 10f, align: TextAnchor.MiddleLeft);
 
-            MaterialLayout.CreateIcon(topRow, "mic", 18f, MaterialTokens.Singer1Gold);
+            MaterialLayout.CreateIcon(topRow, "mic", 18f, MaterialTokens.GetVocalistAccent(0));
             var kicker = MaterialLayout.CreateText(topRow, "DUET RANGE FIT", 12.5f, MaterialTokens.Primary, FontWeight.Heavy, uppercase: true, allowOverflow: true);
             kicker.characterSpacing = 0.9f;
             MaterialLayout.SetLayout(kicker, height: 18f, flexW: 0f, flexH: 0f);
@@ -479,31 +479,36 @@ namespace YARG.Menu.DifficultySelect
             MaterialLayout.SetLayout(_duetFitBothTxt, height: 18f);
             MaterialLayout.MakeInteractive(_duetFitBothBtn, () => ApplyDuetTargetFit(targetSingerOrdinal: -1));
 
+            Color s1Accent = MaterialTokens.GetVocalistAccent(0);
+            Color s1Container = MaterialTokens.GetVocalistContainer(0);
+            Color s2Accent = MaterialTokens.GetVocalistAccent(1);
+            Color s2Container = MaterialTokens.GetVocalistContainer(1);
+
             var s1Pill = MaterialLayout.CreateSdfPill(
                 topRow,
                 "FitSinger1Btn",
-                MaterialTokens.Singer1GoldContainer,
-                borderColor: MaterialTokens.WithAlpha(MaterialTokens.Singer1Gold, 0.65f),
+                s1Container,
+                borderColor: MaterialTokens.WithAlpha(s1Accent, 0.65f),
                 borderThickness: 1.2f,
                 raycastTarget: true);
             _duetFitS1Btn = s1Pill.rectTransform;
             MaterialLayout.SetLayout(_duetFitS1Btn, height: 34f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(_duetFitS1Btn, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
-            _duetFitS1Txt = MaterialLayout.CreateText(_duetFitS1Btn, "Fit Singer 1", 12.5f, MaterialTokens.Singer1Gold, FontWeight.Bold, allowOverflow: true);
+            _duetFitS1Txt = MaterialLayout.CreateText(_duetFitS1Btn, "Fit Singer 1", 12.5f, s1Accent, FontWeight.Bold, allowOverflow: true);
             MaterialLayout.SetLayout(_duetFitS1Txt, height: 18f);
             MaterialLayout.MakeInteractive(_duetFitS1Btn, () => ApplyDuetTargetFit(targetSingerOrdinal: 0));
 
             var s2Pill = MaterialLayout.CreateSdfPill(
                 topRow,
                 "FitSinger2Btn",
-                MaterialTokens.Singer2TealContainer,
-                borderColor: MaterialTokens.WithAlpha(MaterialTokens.Singer2Teal, 0.65f),
+                s2Container,
+                borderColor: MaterialTokens.WithAlpha(s2Accent, 0.65f),
                 borderThickness: 1.2f,
                 raycastTarget: true);
             _duetFitS2Btn = s2Pill.rectTransform;
             MaterialLayout.SetLayout(_duetFitS2Btn, height: 34f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(_duetFitS2Btn, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
-            _duetFitS2Txt = MaterialLayout.CreateText(_duetFitS2Btn, "Fit Singer 2", 12.5f, MaterialTokens.Singer2Teal, FontWeight.Bold, allowOverflow: true);
+            _duetFitS2Txt = MaterialLayout.CreateText(_duetFitS2Btn, "Fit Singer 2", 12.5f, s2Accent, FontWeight.Bold, allowOverflow: true);
             MaterialLayout.SetLayout(_duetFitS2Txt, height: 18f);
             MaterialLayout.MakeInteractive(_duetFitS2Btn, () => ApplyDuetTargetFit(targetSingerOrdinal: 1));
 
@@ -519,16 +524,16 @@ namespace YARG.Menu.DifficultySelect
             MaterialLayout.SetLayout(MaterialLayout.CreateDisplayText(plusMini, "+", 18f, MaterialTokens.OnSurface, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true), flexW: 1f, flexH: 1f);
             MaterialLayout.MakeInteractive(plusMini, () => StepTranspose(1));
 
-            // Bottom Row: Singer 1 Gold Legend + Visual Pitch Ruler (Melody + Gold Bracket + Teal Bracket) + Singer 2 Teal Legend
+            // Bottom Row: Singer 1 Teal Legend + Visual Pitch Ruler (Melody + Teal Bracket + Gold Bracket) + Singer 2 Gold Legend
             var rulerRow = MaterialLayout.CreateChild(_duetRangeBar, "DuetRulerRow");
             MaterialLayout.SetLayout(rulerRow, height: 36f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(rulerRow, spacing: 14f, align: TextAnchor.MiddleLeft);
 
-            var s1Legend = MaterialLayout.CreateSdfPill(rulerRow, "S1Legend", MaterialTokens.Singer1GoldContainer).rectTransform;
+            var s1Legend = MaterialLayout.CreateSdfPill(rulerRow, "S1Legend", s1Container).rectTransform;
             MaterialLayout.SetLayout(s1Legend, width: 224f, height: 30f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(s1Legend, spacing: 7f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
-            MaterialLayout.CreateStatusDot(s1Legend, MaterialTokens.Singer1Gold, size: 8f);
-            _duetS1LegendTxt = MaterialLayout.CreateText(s1Legend, "Singer 1", 12f, MaterialTokens.Singer1Gold, FontWeight.Bold);
+            MaterialLayout.CreateStatusDot(s1Legend, s1Accent, size: 8f);
+            _duetS1LegendTxt = MaterialLayout.CreateText(s1Legend, "Singer 1", 12f, s1Accent, FontWeight.Bold);
             MaterialLayout.SetLayout(_duetS1LegendTxt, height: 16f, flexW: 1f, flexH: 0f);
 
             var rulerTrack = MaterialLayout.CreateSdfSurface(
@@ -575,25 +580,25 @@ namespace YARG.Menu.DifficultySelect
             _duetMelodyLblTxt = MaterialLayout.CreateText(_duetMelodySpanRt, "Melody", 10.5f, MaterialTokens.OnSurface, FontWeight.Heavy, TextAlignmentOptions.Center, allowOverflow: true);
             MaterialLayout.Stretch(_duetMelodyLblTxt.rectTransform);
 
-            // Singer 1 Comfort Bracket (top Gold bar)
-            _duetS1BracketRt = MaterialLayout.CreateSdfPill(rulerTrack, "Singer1Bracket", MaterialTokens.WithAlpha(MaterialTokens.Singer1Gold, 0.90f)).rectTransform;
+            // Singer 1 Comfort Bracket (top Teal bar)
+            _duetS1BracketRt = MaterialLayout.CreateSdfPill(rulerTrack, "Singer1Bracket", MaterialTokens.WithAlpha(s1Accent, 0.90f)).rectTransform;
             _duetS1BracketRt.anchorMin = new Vector2(0.25f, 0.76f);
             _duetS1BracketRt.anchorMax = new Vector2(0.55f, 0.94f);
             _duetS1BracketRt.offsetMin = Vector2.zero;
             _duetS1BracketRt.offsetMax = Vector2.zero;
 
-            // Singer 2 Comfort Bracket (bottom Teal bar)
-            _duetS2BracketRt = MaterialLayout.CreateSdfPill(rulerTrack, "Singer2Bracket", MaterialTokens.WithAlpha(MaterialTokens.Singer2Teal, 0.90f)).rectTransform;
+            // Singer 2 Comfort Bracket (bottom Gold bar)
+            _duetS2BracketRt = MaterialLayout.CreateSdfPill(rulerTrack, "Singer2Bracket", MaterialTokens.WithAlpha(s2Accent, 0.90f)).rectTransform;
             _duetS2BracketRt.anchorMin = new Vector2(0.30f, 0.06f);
             _duetS2BracketRt.anchorMax = new Vector2(0.65f, 0.24f);
             _duetS2BracketRt.offsetMin = Vector2.zero;
             _duetS2BracketRt.offsetMax = Vector2.zero;
 
-            var s2Legend = MaterialLayout.CreateSdfPill(rulerRow, "S2Legend", MaterialTokens.Singer2TealContainer).rectTransform;
+            var s2Legend = MaterialLayout.CreateSdfPill(rulerRow, "S2Legend", s2Container).rectTransform;
             MaterialLayout.SetLayout(s2Legend, width: 224f, height: 32f, flexW: 0f, flexH: 0f);
             MaterialLayout.AddHLayout(s2Legend, spacing: 7f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
-            MaterialLayout.CreateStatusDot(s2Legend, MaterialTokens.Singer2Teal, size: 8f);
-            _duetS2LegendTxt = MaterialLayout.CreateText(s2Legend, "Singer 2", 12f, MaterialTokens.Singer2Teal, FontWeight.Bold);
+            MaterialLayout.CreateStatusDot(s2Legend, s2Accent, size: 8f);
+            _duetS2LegendTxt = MaterialLayout.CreateText(s2Legend, "Singer 2", 12f, s2Accent, FontWeight.Bold);
             MaterialLayout.SetLayout(_duetS2LegendTxt, height: 16f, flexW: 1f, flexH: 0f);
 
             _duetRangeBar.gameObject.SetActive(false);

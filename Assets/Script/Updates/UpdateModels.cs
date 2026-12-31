@@ -302,8 +302,22 @@ namespace YARG.Updates
     public sealed class PreparedUpdaterLaunch
     {
         public string ApplyPlanPath { get; set; } = string.Empty;
-        public string TempUpdaterDirectory { get; set; } = string.Empty;
-        public string TempUpdaterExePath { get; set; } = string.Empty;
+        public string UpdaterWorkingDirectory { get; set; } = string.Empty;
+        public string UpdaterExePath { get; set; } = string.Empty;
+        public bool IsInPlaceLaunch { get; set; }
+
+        public string TempUpdaterDirectory
+        {
+            get => UpdaterWorkingDirectory;
+            set => UpdaterWorkingDirectory = value;
+        }
+
+        public string TempUpdaterExePath
+        {
+            get => UpdaterExePath;
+            set => UpdaterExePath = value;
+        }
+
         public ApplyPlan Plan { get; set; } = new ApplyPlan();
     }
 

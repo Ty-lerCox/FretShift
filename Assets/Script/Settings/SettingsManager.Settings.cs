@@ -140,6 +140,12 @@ namespace YARG.Settings
         YargStretch = 1
     }
 
+    public enum VocalTrackPositionMode
+    {
+        Top = 0,
+        Bottom = 1,
+    }
+
     public enum EffectsMode
     {
         Performance = 0,
@@ -902,8 +908,14 @@ namespace YARG.Settings
                 };
 
             public SliderSetting SongBackgroundOpacity { get; } = new(1f, 0f, 1f);
+            public DropdownSetting<VocalTrackPositionMode> VocalTrackPosition { get; }
+                = new(VocalTrackPositionMode.Top, VocalTrackPositionCallback)
+                {
+                    VocalTrackPositionMode.Top,
+                    VocalTrackPositionMode.Bottom,
+                };
             public ToggleSetting StaticVocalsMode { get; } = new(false);
-            public ToggleSetting UseThreeLaneLyricsInHarmony { get; } = new(true);
+            public ToggleSetting UseThreeLaneLyricsInHarmony { get; } = new(false);
             public ToggleSetting EnableTrackEffects { get; } = new(true);
             public ToggleSetting EnableHighwayAnimation { get; } = new(true);
             public SliderSetting KickBounceMultiplier { get; } = new(1f, 0f, 2f);
@@ -1428,6 +1440,17 @@ namespace YARG.Settings
 
             private static void ShowHitWindowCallback(bool value)
             {
+                SettingsMenu.Instance?.RefreshPreview();
+            }
+
+            private static void VocalTrackPositionCallback(VocalTrackPositionMode mode)
+            {
+                if (!IsInitialized)
+                {
+                    return;
+                }
+
+                TrackViewManager.ApplyLiveVocalTrackPositionIfPresent(mode);
                 SettingsMenu.Instance?.RefreshPreview();
             }
 

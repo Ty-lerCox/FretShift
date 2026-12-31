@@ -97,6 +97,11 @@ namespace YARG.UI.Material10Ft.Testing
             int exitCode = 0;
             try
             {
+                Application.runInBackground = true;
+                QualitySettings.vSyncCount = 0;
+                Application.targetFrameRate = 120;
+                Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
+
                 Directory.CreateDirectory(captureDir);
                 YargLogger.LogInfo($"[MaterialUiQaHarness] Branding capture -> {captureDir}");
 
@@ -162,6 +167,11 @@ namespace YARG.UI.Material10Ft.Testing
             int exitCode = 0;
             try
             {
+                Application.runInBackground = true;
+                QualitySettings.vSyncCount = 0;
+                Application.targetFrameRate = 120;
+                Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
+
                 Directory.CreateDirectory(captureDir);
                 YargLogger.LogInfo($"[MaterialUiQaHarness] Waiting for menu boot -> {captureDir}");
 
@@ -970,6 +980,8 @@ namespace YARG.UI.Material10Ft.Testing
                 DialogManager.Instance.ClearDialog();
             }
 
+            await UniTask.Delay(180, DelayType.UnscaledDeltaTime);
+
             for (int f = 0; f < 4; f++)
             {
                 await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
@@ -978,15 +990,7 @@ namespace YARG.UI.Material10Ft.Testing
             Canvas.ForceUpdateCanvases();
             await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
 
-            var tex = ScreenCapture.CaptureScreenshotAsTexture();
-            try
-            {
-                File.WriteAllBytes(outputPath, tex.EncodeToPNG());
-            }
-            finally
-            {
-                Destroy(tex);
-            }
+            QaScreenshotCapture.CaptureToPng(outputPath);
 
             YargLogger.LogInfo($"[MaterialUiQaHarness] Captured {Path.GetFileName(outputPath)}");
             await UniTask.Delay(140);

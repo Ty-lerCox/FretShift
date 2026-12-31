@@ -7,14 +7,23 @@ namespace YARG.Gameplay.Visuals
 {
     public static class StaticPhraseHelpers
     {
-        public const  string PAST_LYRIC_COLOR_TAG               = "<color=#595959>";
-        public const  string PAST_STAR_POWER_LYRIC_COLOR_TAG    = "<color=#757519>";
-        public const  string PRESENT_LYRIC_COLOR_TAG            = "<color=#0ea3f9>";
-        public const  string FUTURE_LYRIC_COLOR_TAG             = "<color=#FFFFFF>";
-        public const  string FUTURE_STAR_POWER_LYRIC_COLOR_TAG  = "<color=#FFEB04>";
-        public const  string FUTURE_PHRASE_COLOR_TAG            = "<color=#595959>";
-        public const  string FUTURE_STAR_POWER_PHRASE_COLOR_TAG = "<color=#757519>";
+        public const  string PAST_LYRIC_COLOR_TAG               = "<color=#6E7380>";
+        public const  string PAST_STAR_POWER_LYRIC_COLOR_TAG    = "<color=#8E7D34>";
+        public const  string PRESENT_LYRIC_COLOR_TAG            = "<color=#5CE1E6>";
+        public const  string PRESENT_HARM2_LYRIC_COLOR_TAG      = "<color=#F5BC4E>";
+        public const  string PRESENT_HARM3_LYRIC_COLOR_TAG      = "<color=#7FD6A0>";
+        public const  string FUTURE_LYRIC_COLOR_TAG             = "<color=#F6F3EC>";
+        public const  string FUTURE_STAR_POWER_LYRIC_COLOR_TAG  = "<color=#FFE27A>";
+        public const  string FUTURE_PHRASE_COLOR_TAG            = "<color=#7E8391>";
+        public const  string FUTURE_STAR_POWER_PHRASE_COLOR_TAG = "<color=#9A883E>";
         public const  string CLOSE_COLOR_TAG                    = "</color>";
+
+        public static string GetPresentColorTagForHarmony(int harmonyIndex) => harmonyIndex switch
+        {
+            1 => PRESENT_HARM2_LYRIC_COLOR_TAG,
+            2 => PRESENT_HARM3_LYRIC_COLOR_TAG,
+            _ => PRESENT_LYRIC_COLOR_TAG,
+        };
 
         public const float STATIC_LYRIC_SHIFT_DURATION = .167f;
         public const double DISMISS_AFTER_LAST_LYRIC_TIME = 0.1;
@@ -102,8 +111,9 @@ namespace YARG.Gameplay.Visuals
         }
 
         public static void AddSyllablesToBuilder(List<StaticLyricSyllable> syllables, double visualTime,
-            ref Utf16ValueStringBuilder builder)
+            ref Utf16ValueStringBuilder builder, int harmonyIndex = 0)
         {
+            string presentTag = GetPresentColorTagForHarmony(harmonyIndex);
             for (int i = 0; i < syllables.Count; i++)
             {
                 var syllable = syllables[i];
@@ -117,7 +127,7 @@ namespace YARG.Gameplay.Visuals
                 else if (syllable.Time <= visualTime && visualTime < syllable.TimeEnd)
                 {
                     BuilderAppendWithColorTag(syllable.Text,
-                        PRESENT_LYRIC_COLOR_TAG, ref builder);
+                        presentTag, ref builder);
                 }
                 else
                 {

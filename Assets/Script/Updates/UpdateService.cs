@@ -175,7 +175,7 @@ namespace YARG.Updates
 
             _engine = new UpdateDeltaEngine();
 
-            SweepStaleTempUpdatersInBackground();
+            SweepStaleTempUpdatersInBackground(InstallRoot);
             ProcessStartupUpdateMarkersAsync().Forget();
 
             if (!_autoCheckTriggered)
@@ -250,6 +250,8 @@ namespace YARG.Updates
                 return;
             }
 
+            SweepCompletedStagingLeftovers(InstallRoot);
+
             await UniTask.WaitUntil(() => !LoadingScreen.IsActive, cancellationToken: this.GetCancellationTokenOnDestroy());
             await UniTask.Delay(TimeSpan.FromMilliseconds(350), ignoreTimeScale: true, cancellationToken: this.GetCancellationTokenOnDestroy());
 
@@ -303,10 +305,64 @@ namespace YARG.Updates
             }
         }
 
-        private static void SweepStaleTempUpdatersInBackground()
+        private static void SweepCompletedStagingLeftovers(string installRoot)
+        {
+            Task.Run(async () =>
+            {
+                await Task.Delay(350).ConfigureAwait(false);
+                TryDeleteCompletedStagingFolders(installRoot);
+            });
+        }
+
+        private static void TryDeleteCompletedStagingFolders(string installRoot)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(installRoot))
+                {
+                    return;
+                }
+
+                string stagingRoot = Path.Combine(installRoot, UpdateDeltaEngine.StagingFolderName);
+                if (!Directory.Exists(stagingRoot))
+                {
+                    return;
+                }
+
+                foreach (string versionDir in Directory.GetDirectories(stagingRoot))
+                {
+                    // Only remove version folders whose apply-plan.json has already been consumed/cleaned up
+                    string planFile = Path.Combine(versionDir, "apply-plan.json");
+                    if (!File.Exists(planFile))
+                    {
+                        try
+                        {
+                            Directory.Delete(versionDir, recursive: true);
+                        }
+                        catch
+                        {
+                            // Ignore if helper is still exiting
+                        }
+                    }
+                }
+
+                if (Directory.GetFileSystemEntries(stagingRoot).Length == 0)
+                {
+                    Directory.Delete(stagingRoot, recursive: false);
+                }
+            }
+            catch
+            {
+                // Best-effort cleanup
+            }
+        }
+
+        private static void SweepStaleTempUpdatersInBackground(string installRoot)
         {
             Task.Run(() =>
             {
+                TryDeleteCompletedStagingFolders(installRoot);
+
                 try
                 {
                     string tempRoot = Path.GetTempPath();
@@ -660,9 +716,9 @@ namespace YARG.Updates
 
                 var psi = new ProcessStartInfo
                 {
-                    FileName = prepared.TempUpdaterExePath,
+                    FileName = prepared.UpdaterExePath,
                     Arguments = $"--apply-plan \"{prepared.ApplyPlanPath}\"",
-                    WorkingDirectory = prepared.TempUpdaterDirectory,
+                    WorkingDirectory = prepared.UpdaterWorkingDirectory,
                     UseShellExecute = false,
                     CreateNoWindow = true,
                 };
@@ -675,8 +731,9 @@ namespace YARG.Updates
 
                 TransitionState(UpdateServiceState.LaunchingUpdater);
                 YargLogger.LogFormatInfo(
-                    "[UpdateService] Launched detached FretShiftUpdater.exe (PID {0}) for v{1}; quitting game now.",
+                    "[UpdateService] Launched detached FretShiftUpdater.exe (PID {0}, inPlace={1}) for v{2}; quitting game now.",
                     helper.Id,
+                    prepared.IsInPlaceLaunch,
                     DeltaPlan.TargetVersion);
 
                 QuitApplicationCleanly();

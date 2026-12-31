@@ -51,7 +51,7 @@ namespace YARG.Gameplay.Player
                 SpawnNotesInPhrase(_scrollingNoteTrackers[i], i);
                 SpawnPhraseLines(i);
 
-                if (!SettingsManager.Settings.StaticVocalsMode.Value)
+                if (!SettingsManager.Settings.StaticVocalsMode.Value && !IsHarmonyPartLyricsHidden(i))
                 {
                     SpawnScrollingLyrics(_scrollingLyricTrackers[i], i);
                 }
@@ -59,9 +59,12 @@ namespace YARG.Gameplay.Player
 
             if (SettingsManager.Settings.StaticVocalsMode.Value)
             {
-                for (int i = 0; i < LyricLaneCount; i++)
+                for (int i = 0; i < _staticPhraseTrackers.Length; i++)
                 {
-                    SpawnStaticLyrics(_staticPhraseTrackers[i], i);
+                    if (_staticPhraseTrackers[i] != null && !IsHarmonyPartLyricsHidden(i))
+                    {
+                        SpawnStaticLyrics(_staticPhraseTrackers[i], i);
+                    }
                 }
             }
         }
@@ -166,7 +169,15 @@ namespace YARG.Gameplay.Player
 
                     }
                     _rightEdges[harmonyIndex] -= leftShift;
-                    _staticLyricHoldText[harmonyIndex].AddSyllables(leftmostPhraseElement.Dismiss());
+                    int holdLaneIdx = VocalLyricContainer.GetLaneIndex(_totalHarms, harmonyIndex);
+                    if (holdLaneIdx >= 0 && holdLaneIdx < _staticLyricHoldText.Length)
+                    {
+                        _staticLyricHoldText[holdLaneIdx].AddSyllables(leftmostPhraseElement.Dismiss());
+                    }
+                    else
+                    {
+                        leftmostPhraseElement.Dismiss();
+                    }
                     break;
                 }
                 case StaticLyricShiftType.NoGap:
@@ -194,7 +205,15 @@ namespace YARG.Gameplay.Player
 
                     }
                     _rightEdges[harmonyIndex] -= leftShift;
-                    _staticLyricHoldText[harmonyIndex].AddSyllables(leftmostPhraseElement.Dismiss());
+                    int holdLaneIdx = VocalLyricContainer.GetLaneIndex(_totalHarms, harmonyIndex);
+                    if (holdLaneIdx >= 0 && holdLaneIdx < _staticLyricHoldText.Length)
+                    {
+                        _staticLyricHoldText[holdLaneIdx].AddSyllables(leftmostPhraseElement.Dismiss());
+                    }
+                    else
+                    {
+                        leftmostPhraseElement.Dismiss();
+                    }
                     break;
                 }
                 case StaticLyricShiftType.LargeGapToPhrase:

@@ -9,6 +9,7 @@ using YARG.Core.Chart;
 using YARG.Core.Engine;
 using YARG.Core.Engine.Vocals;
 using YARG.Core.Engine.Vocals.Engines;
+using YARG.Core.Game;
 using YARG.Core.Input;
 using YARG.Core.Replays;
 using YARG.Gameplay.HUD;
@@ -127,12 +128,15 @@ namespace YARG.Gameplay.Player
         public VocalsPlayerHUD Hud => _hud;
         public int NeedleCount => _needles.Count;
         public bool IsAnyNeedleVisible => _needles.Any(n => n.View.IsVisible);
+        public bool IsAnyCometTrailActive => _needles.Any(n => n.View.HasActiveCometTrail);
         public Vector3 PrimaryNeedleLocalPosition => _needles.Count > 0 ? _needles[0].View.CurrentLocalPosition : Vector3.zero;
         public Color PrimaryNeedleColor => _needles.Count > 0 ? _needles[0].View.CurrentColor : _partColor;
 
 #if UNITY_EDITOR || YARG_DEV_BUILD
+        private double _lastQaSampleRawTime = double.NegativeInfinity;
+
         /// <summary>
-        /// Feeds a synthetic live vocal pitch sample (matching the active target note when midiOverride is null)
+        /// Feeds continuous 120 Hz synthetic live vocal pitch samples matching this singer's active harmony/lead part
         /// into this VocalsPlayer for opt-in automated E2E visual and scoring verification.
         /// </summary>
         public void QaInjectSyntheticSingFrame(float? midiOverride = null)
@@ -142,65 +146,76 @@ namespace YARG.Gameplay.Player
                 return;
             }
 
-            float pitchMidi;
-            if (midiOverride.HasValue)
+            double nowRawTime = InputManager.CurrentInputTime;
+            const double stepSec = 1.0 / 120.0;
+            double startRawTime = (_lastQaSampleRawTime > nowRawTime - 0.20 && _lastQaSampleRawTime < nowRawTime)
+                ? _lastQaSampleRawTime + stepSec
+                : nowRawTime - (stepSec * 2.0);
+
+            int guard = 0;
+            for (double sampleRawTime = startRawTime; sampleRawTime <= nowRawTime + 0.0001 && guard < 32; sampleRawTime += stepSec, guard++)
             {
-                pitchMidi = midiOverride.Value;
-            }
-            else
-            {
-                double visTime = GameManager.VisualTime;
-                VocalNote target = _lastTargetNote;
-                if (target == null && _needles.Count > 0)
+                double clampedRaw = System.Math.Min(sampleRawTime, nowRawTime);
+                double sampleSongTime = GameManager.GetInputTime(clampedRaw) + InputCalibration;
+
+                float pitchMidi;
+                if (midiOverride.HasValue)
                 {
-                    target = _needles[0].Target;
+                    pitchMidi = midiOverride.Value;
+                }
+                else
+                {
+                    VocalNote target = FindActiveVocalNoteAtTime(sampleSongTime) ?? FindActiveVocalNoteAtTime(GameManager.VisualTime);
+                    float targetPitch = (target != null && !target.IsNonPitched)
+                        ? target.PitchAtSongTime(sampleSongTime)
+                        : 60f;
+                    pitchMidi = targetPitch > 0f ? targetPitch : 60f;
                 }
 
-                if (target == null && _allVocalParts != null)
+                var raw = GameInput.Create(clampedRaw, VocalsAction.Pitch, pitchMidi);
+                int action = Engine is PartyVocalsCoordinatorEngine
+                    ? PartyVocalsInput.Pack(0, VocalsAction.Pitch)
+                    : raw.Action;
+
+                if (IsMenuOpen || WasPlayerMenuClosedThisFrame)
                 {
-                    foreach (var part in _allVocalParts)
+                    var directInput = new GameInput(sampleSongTime, action, raw.Integer);
+                    Engine.QueueInput(ref directInput);
+                }
+                else
+                {
+                    var gameInput = new GameInput(clampedRaw, action, raw.Integer);
+                    OnGameInput(ref gameInput);
+                }
+            }
+
+            _lastQaSampleRawTime = nowRawTime;
+        }
+
+        private VocalNote FindActiveVocalNoteAtTime(double queryTime)
+        {
+            if (_allVocalParts != null && _allVocalParts.Count > 0)
+            {
+                int preferredPart = Mathf.Clamp(_vocalIndex, 0, _allVocalParts.Count - 1);
+                for (int pass = 0; pass < _allVocalParts.Count; pass++)
+                {
+                    var part = _allVocalParts[(preferredPart + pass) % _allVocalParts.Count];
+                    foreach (var phrase in part.NotePhrases)
                     {
-                        foreach (var phrase in part.NotePhrases)
+                        if (phrase?.PhraseParentNote == null) continue;
+                        if (queryTime < phrase.Time - 0.12 || queryTime > phrase.TimeEnd + 0.12) continue;
+                        foreach (var child in phrase.PhraseParentNote.ChildNotes)
                         {
-                            if (phrase?.PhraseParentNote == null) continue;
-                            if (visTime < phrase.Time - 0.15 || visTime > phrase.TimeEnd + 0.15) continue;
-                            foreach (var child in phrase.PhraseParentNote.ChildNotes)
+                            if (!child.IsPercussion && queryTime >= child.Time - 0.04 && queryTime <= child.TimeEnd + 0.04)
                             {
-                                if (!child.IsPercussion && visTime >= child.Time - 0.05 && visTime <= child.TimeEnd + 0.05)
-                                {
-                                    target = child;
-                                    break;
-                                }
+                                return child;
                             }
-                            if (target != null) break;
                         }
-                        if (target != null) break;
                     }
                 }
-
-                float targetPitch = (target != null && !target.IsNonPitched)
-                    ? target.PitchAtSongTime(visTime)
-                    : 54f;
-                pitchMidi = targetPitch > 0f ? targetPitch : 54f;
             }
 
-            double rawTime = InputManager.CurrentInputTime;
-            var raw = GameInput.Create(rawTime, VocalsAction.Pitch, pitchMidi);
-            int action = Engine is PartyVocalsCoordinatorEngine
-                ? PartyVocalsInput.Pack(0, VocalsAction.Pitch)
-                : raw.Action;
-
-            if (IsMenuOpen || WasPlayerMenuClosedThisFrame)
-            {
-                double adjustedTime = GameManager.GetInputTime(rawTime) + InputCalibration;
-                var directInput = new GameInput(adjustedTime, action, raw.Integer);
-                Engine.QueueInput(ref directInput);
-            }
-            else
-            {
-                var gameInput = new GameInput(rawTime, action, raw.Integer);
-                OnGameInput(ref gameInput);
-            }
+            return _lastTargetNote;
         }
 #endif
 
@@ -224,9 +239,22 @@ namespace YARG.Gameplay.Player
             _micCount = session.MicCount;
             bool isHarmony = _chartSource == Instrument.Harmony && session.EffectiveSelection == VocalChartSelection.Harmonies;
             int partIndex = session.EffectiveSelection.GetHarmonyPartIndex() ?? 0;
-            _partColor = (_totalVocalists >= 2 && !isHarmony)
-                ? YARG.UI.Material10Ft.MaterialTokens.GetVocalistAccent(vocalIndex)
-                : player.ColorProfile.Vocals.GetPartColor(partIndex, isHarmony).ToUnityColor();
+            if (_totalVocalists >= 2 && !isHarmony)
+            {
+                _partColor = YARG.UI.Material10Ft.MaterialTokens.GetVocalistAccent(vocalIndex);
+            }
+            else if (player.ColorProfile == null || ReferenceEquals(player.ColorProfile, ColorProfile.Default))
+            {
+                _partColor = YARG.UI.Material10Ft.MaterialTokens.GetHarmonyPartAccent(_totalVocalists >= 2 ? vocalIndex : partIndex);
+            }
+            else
+            {
+                var raw = player.ColorProfile.Vocals.GetPartColor(partIndex, isHarmony);
+                var defRaw = ColorProfile.Default.Vocals.GetPartColor(partIndex, isHarmony);
+                _partColor = raw == defRaw
+                    ? YARG.UI.Material10Ft.MaterialTokens.GetHarmonyPartAccent(_totalVocalists >= 2 ? vocalIndex : partIndex)
+                    : raw.ToUnityColor();
+            }
             var sharedTrack = GameManager.VocalTrack;
             sharedTrack.AssignPartColor(player);
             if (_chartSource == Instrument.Harmony)
@@ -245,8 +273,9 @@ namespace YARG.Gameplay.Player
                 _microphoneSlots = player.DeviceInfo.Microphones.Select(mic => mic.Serialize())
                     .Concat(player.DeviceInfo.UnresolvedMicrophones).ToList();
             }
+            // VocalNeedle/2 is Cool Teal (Singer 1 / Lead) and VocalNeedle/1 is Warm Gold (Singer 2 / Harm 2)
             var needleIndex = _totalVocalists >= 2
-                ? (vocalIndex == 0 ? 1 : 2)
+                ? (vocalIndex == 0 ? 2 : 1)
                 : (vocalIndex % NEEDLES_COUNT) + 1;
             InitializeNeedles(needleIndex, trackSpeed);
             _handlesCountdown = vocalIndex == 0;
@@ -467,9 +496,14 @@ namespace YARG.Gameplay.Player
                 }
                 _hud?.HideVocalStripContainerIfPresent();
             }
-            else if (wasCountdownOwner && !remainingVocalists.Any(vp => vp._handlesCountdown))
+            else
             {
-                remainingVocalists[0].EnableCountdownOwnership();
+                remainingVocalists[0].Hud?.ClearPeerTelemetry();
+                remainingVocalists[0].Hud?.PromoteToPrimaryClusterOwner();
+                if (wasCountdownOwner && !remainingVocalists.Any(vp => vp._handlesCountdown))
+                {
+                    remainingVocalists[0].EnableCountdownOwnership();
+                }
             }
 
             GameManager.RefreshAllPlayerMenus();
@@ -537,6 +571,27 @@ namespace YARG.Gameplay.Player
             GameManager.VocalTrack?.SetStaticVocalsModeLive(!cur, GameManager.VisualTime);
         }
 
+        private static void ToggleLiveVocalTrackPosition()
+        {
+            var setting = SettingsManager.Settings?.VocalTrackPosition;
+            if (setting == null)
+            {
+                return;
+            }
+
+            setting.Value = setting.Value == VocalTrackPositionMode.Bottom
+                ? VocalTrackPositionMode.Top
+                : VocalTrackPositionMode.Bottom;
+            SettingsManager.SaveSettings();
+            TrackViewManager.ApplyLiveVocalTrackPositionIfPresent();
+        }
+
+        private static string FormatVocalTrackPositionLabel()
+        {
+            bool isBottom = SettingsManager.Settings?.VocalTrackPosition?.Value == VocalTrackPositionMode.Bottom;
+            return isBottom ? "Track Position: Bottom (RB2)" : "Track Position: Top (RB3/RB4)";
+        }
+
         private void ToggleLiveGuideVocalsMute()
         {
             var settings = SettingsManager.Settings;
@@ -554,13 +609,18 @@ namespace YARG.Gameplay.Player
 
         private IReadOnlyList<PlayerMenuItem> BuildVocalOptionsItems(System.Action popSubMenu)
         {
-            return new List<PlayerMenuItem>(5)
+            return new List<PlayerMenuItem>(6)
             {
                 new(
                     label: "Static Lyrics",
                     onConfirm: ToggleLiveStaticLyrics,
                     onStep: _ => ToggleLiveStaticLyrics(),
                     labelGetter: () => $"Static Lyrics: {((SettingsManager.Settings?.StaticVocalsMode?.Value ?? false) ? "On" : "Off")}"),
+                new(
+                    label: "Track Position",
+                    onConfirm: ToggleLiveVocalTrackPosition,
+                    onStep: _ => ToggleLiveVocalTrackPosition(),
+                    labelGetter: FormatVocalTrackPositionLabel),
                 new(
                     label: "Mic Monitor",
                     onConfirm: () => StepLiveMicMonitor(1),
@@ -870,9 +930,10 @@ namespace YARG.Gameplay.Player
             UpdatePercussionPhrase(visualTime);
             UpdateSingNeedle();
 
-            // Get combo meter fill
+            // Get combo meter fill & RB3DX Live Vocal Hit %
             float fill = 0f;
-            if (Engine.PhraseTicksTotal != null && Engine.PhraseTicksTotal.Value != 0)
+            bool inActivePhrase = Engine.PhraseTicksTotal != null && Engine.PhraseTicksTotal.Value != 0;
+            if (inActivePhrase)
             {
                 fill = (float) (Engine.PhraseTicksHit / Engine.PhraseTicksTotal.Value);
                 fill /= (float) EngineParams.PhraseHitPercent;
@@ -885,21 +946,45 @@ namespace YARG.Gameplay.Player
                 ? engineStats.ScoreMultiplier / 2
                 : engineStats.ScoreMultiplier;
 
+            float bestPartyRatio = fill;
+            bool anyPartyPartActive = inActivePhrase;
             if (_chartSource == Instrument.Harmony && Engine is PartyVocalsCoordinatorEngine coordinator)
             {
                 double beatPhase = GameManager.BeatEventHandler.Visual.StrongBeat.CurrentPercentage;
+                double maxPartMeter = 0.0;
+                bool partInCurr = false;
                 for (int part = 0; part < coordinator.PartCount; part++)
                 {
+                    bool inCurr = coordinator.PartInCurrentPhrase(part);
+                    if (inCurr)
+                    {
+                        partInCurr = true;
+                        if (coordinator.CanonicalMeters[part] > maxPartMeter)
+                        {
+                            maxPartMeter = coordinator.CanonicalMeters[part];
+                        }
+                    }
+
                     var state = HarmonyMeterPresentation.Evaluate(
-                        coordinator.PartInCurrentPhrase(part), coordinator.PartInNextPhrase(part),
+                        inCurr, coordinator.PartInNextPhrase(part),
                         coordinator.CurrentPhraseProgress, coordinator.CanonicalMeters[part],
                         coordinator.AwesomeThreshold, beatPhase);
                     _hud.UpdateHarmonyMeter(part, state, _harmonyColors[part]);
                 }
+
+                if (partInCurr)
+                {
+                    anyPartyPartActive = true;
+                    bestPartyRatio = Mathf.Max(
+                        fill,
+                        (float) (maxPartMeter / System.Math.Max(0.01, coordinator.AwesomeThreshold)));
+                }
             }
 
+            _hud.UpdateLiveHitPercent(bestPartyRatio, anyPartyPartActive);
+
             // Update HUD
-            _hud.UpdateInfo(fill, displayMultiplier,
+            _hud.UpdateInfo(bestPartyRatio, displayMultiplier,
                 (float) Engine.GetStarPowerBarAmount(), Engine.EngineStats.IsStarPowerActive);
         }
 
@@ -971,8 +1056,9 @@ namespace YARG.Gameplay.Player
                     speed.constant *= mic == 0 ? trackSpeed : 1f;
                     main.startSpeed = speed;
                 }
+                // Non-occluding vertical pitch stagger (+/-0.11 world units ~= +/-11px at 1080p: Singer 1 Lead Teal lower, Singer 2 Harmony Gold upper)
                 Vector3 duetOffset = (_totalVocalists >= 2 && _micCount == 1)
-                    ? new Vector3(_vocalIndex == 0 ? -0.085f : 0.085f, _vocalIndex == 0 ? 0.015f : -0.015f, 0f)
+                    ? new Vector3(_vocalIndex == 0 ? -0.065f : 0.065f, _vocalIndex == 0 ? 0.015f : -0.015f, _vocalIndex == 0 ? -0.11f : 0.11f)
                     : Vector3.zero;
                 _needles.Add(new NeedleState
                 {

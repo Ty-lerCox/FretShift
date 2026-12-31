@@ -206,6 +206,7 @@ namespace YARG.Settings
                 nameof(Settings.ReduceFlashingLights),
 
                 new HeaderMetadata("Gameplay", showPreview: true),
+                nameof(Settings.VocalTrackPosition),
                 nameof(Settings.StaticVocalsMode),
                 nameof(Settings.UseThreeLaneLyricsInHarmony),
                 nameof(Settings.EnableTrackEffects),

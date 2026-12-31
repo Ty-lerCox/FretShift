@@ -18,6 +18,8 @@ namespace YARG.Gameplay.HUD
         [SerializeField]
         private RectTransform _vocalHudParent;
 
+        private TrackViewManager _trackViewManager;
+
         private void Start()
         {
             if (GameManager.IsPractice)
@@ -60,14 +62,37 @@ namespace YARG.Gameplay.HUD
                 } + "\n";
             }
 
+            _trackViewManager = FindAnyObjectByType<TrackViewManager>();
             _text.text = finalText;
             PlaceBelowVocalBanners();
+        }
+
+        private void Update()
+        {
+            if (_text == null || _trackViewManager == null)
+            {
+                return;
+            }
+
+            bool hideForLeftOvershell = _trackViewManager.IsLeftVocalOvershellOpen;
+            if (_text.enabled == hideForLeftOvershell)
+            {
+                _text.enabled = !hideForLeftOvershell;
+            }
         }
 
         private void PlaceBelowVocalBanners()
         {
             if (_vocalHudParent.childCount == 0)
                 return;
+
+            bool isBottomRb2 = SettingsManager.Settings?.VocalTrackPosition?.Value == VocalTrackPositionMode.Bottom;
+            if (!isBottomRb2)
+            {
+                // Keep SongInfoText cleanly below the Top RB4 Unified Vocal HUD Cluster & Callout row
+                _text.rectTransform.anchoredPosition += Vector2.down * 74f;
+                return;
+            }
 
             Canvas.ForceUpdateCanvases();
             _text.ForceMeshUpdate();

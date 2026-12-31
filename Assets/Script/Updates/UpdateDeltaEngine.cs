@@ -628,10 +628,41 @@ namespace YARG.Updates
             File.WriteAllText(applyPlanTmp, planJson, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             MoveFileOverwrite(applyPlanTmp, applyPlanPath);
 
-            // Copy FretShiftUpdater.exe to %TEMP%\FretShiftUpdater_<version>\<unique>\FretShiftUpdater.exe
-            // so <installRoot>\FretShiftUpdater.exe is never file-locked and can update itself cleanly!
+            // AV hardening: only stage a runner copy inside <installRoot>\_update_staging\<version>\runner\
+            // when FretShiftUpdater.exe itself is being modified. In 95%+ of updates where FretShiftUpdater.exe
+            // is unchanged, execute <installRoot>\FretShiftUpdater.exe directly in place (zero %TEMP% copy).
+            bool isUpdaterSelfUpdating = false;
+            for (int i = 0; i < plan.ChangedOrMissingFiles.Count; i++)
+            {
+                if (string.Equals(plan.ChangedOrMissingFiles[i].Path, UpdaterExeFileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    isUpdaterSelfUpdating = true;
+                    break;
+                }
+            }
+
             string liveUpdaterPath = Path.Combine(plan.InstallRoot, UpdaterExeFileName);
             string stagedUpdaterPath = Path.Combine(plan.StagingRootDir, UpdaterExeFileName);
+
+            if (!isUpdaterSelfUpdating)
+            {
+                if (!File.Exists(liveUpdaterPath))
+                {
+                    throw new FileNotFoundException(
+                        $"Updater helper '{UpdaterExeFileName}' was not found in '{plan.InstallRoot}'.",
+                        liveUpdaterPath);
+                }
+
+                return new PreparedUpdaterLaunch
+                {
+                    ApplyPlanPath = applyPlanPath,
+                    UpdaterWorkingDirectory = plan.InstallRoot,
+                    UpdaterExePath = liveUpdaterPath,
+                    IsInPlaceLaunch = true,
+                    Plan = applyPlan,
+                };
+            }
+
             string sourceUpdaterPath;
             if (File.Exists(liveUpdaterPath))
             {
@@ -648,17 +679,17 @@ namespace YARG.Updates
                     liveUpdaterPath);
             }
 
-            string tempVersionRoot = Path.Combine(Path.GetTempPath(), $"FretShiftUpdater_{plan.TargetVersion}");
-            string tempInstanceDir = Path.Combine(tempVersionRoot, Guid.NewGuid().ToString("N").Substring(0, 8));
-            Directory.CreateDirectory(tempInstanceDir);
-            string tempUpdaterExe = Path.Combine(tempInstanceDir, UpdaterExeFileName);
-            File.Copy(sourceUpdaterPath, tempUpdaterExe, overwrite: true);
+            string runnerDir = Path.Combine(plan.StagingVersionDir, "runner");
+            Directory.CreateDirectory(runnerDir);
+            string runnerExePath = Path.Combine(runnerDir, UpdaterExeFileName);
+            File.Copy(sourceUpdaterPath, runnerExePath, overwrite: true);
 
             return new PreparedUpdaterLaunch
             {
                 ApplyPlanPath = applyPlanPath,
-                TempUpdaterDirectory = tempInstanceDir,
-                TempUpdaterExePath = tempUpdaterExe,
+                UpdaterWorkingDirectory = runnerDir,
+                UpdaterExePath = runnerExePath,
+                IsInPlaceLaunch = false,
                 Plan = applyPlan,
             };
         }

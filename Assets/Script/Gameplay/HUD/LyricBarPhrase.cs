@@ -57,6 +57,23 @@ namespace YARG.Gameplay.HUD
             _builder = ZString.CreateStringBuilder(false);
             // This should improve performance slightly by avoiding the need to call GetComponent
             _lyricTextTransform = _lyricText.rectTransform;
+
+            // Stitch Row 13 10-foot bold high-contrast lyric bar typography
+            var displayFont = YARG.UI.Material10Ft.MaterialTokens.GetDisplayFont();
+            if (displayFont != null)
+            {
+                _lyricText.font = displayFont;
+            }
+            _lyricText.fontWeight = FontWeight.Heavy;
+            _lyricText.fontStyle |= FontStyles.Bold;
+            _lyricText.enableAutoSizing = true;
+            _lyricText.fontSizeMin = 24f;
+            _lyricText.fontSizeMax = 44f;
+            _lyricText.fontSize = 44f;
+            _lyricText.color = new Color(0.965f, 0.953f, 0.925f, 1f); // #F6F3EC
+            _lyricText.outlineWidth = 0.16f;
+            _lyricText.outlineColor = new Color32(8, 9, 14, 235);
+            _lyricTextTransform.sizeDelta = new Vector2(_lyricTextTransform.sizeDelta.x, 60f);
         }
 
         protected override void GameplayDestroy()
@@ -227,8 +244,8 @@ namespace YARG.Gameplay.HUD
         {
             var lyrics = _phrases[_currentPhraseIndex].Phrase.Lyrics;
             _builder.Clear();
-            // Highlighted words
-            _builder.Append("<color=#5CB9FF>");
+            // Highlighted words (Cool Stage Teal #5CE1E6)
+            _builder.Append("<color=#5CE1E6>");
             int i = 0;
             while (i < _currentLyricIndex)
             {
@@ -242,7 +259,8 @@ namespace YARG.Gameplay.HUD
 
             _builder.Append("</color>");
 
-            // Non-highlighted words
+            // Non-highlighted upcoming words (Warm Alabaster #F6F3EC)
+            _builder.Append("<color=#F6F3EC>");
             while (i < lyrics.Count)
             {
                 var lyric = lyrics[i++];
@@ -252,6 +270,7 @@ namespace YARG.Gameplay.HUD
                     _builder.Append(' ');
                 }
             }
+            _builder.Append("</color>");
 
             _lyricText.SetText(_builder);
         }

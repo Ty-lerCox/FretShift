@@ -79,22 +79,22 @@ namespace YARG.Gameplay.Player
         /// <summary>
         /// The top edge of the vocal highway track when playing with 1 lyric lane
         /// </summary>
-        private const float TRACK_TOP_ONE_LANE = 1.25f;
+        private const float TRACK_TOP_ONE_LANE = 1.22f;
 
         /// <summary>
         /// The top edge of the vocal highway track when playing with 2 lyric lanes
         /// </summary>
-        private const float TRACK_TOP_TWO_LANE = 0.93f;
+        private const float TRACK_TOP_TWO_LANE = 0.86f;
 
         /// <summary>
         /// The top edge of the vocal highway track when playing with 3 lyric lanes
         /// </summary>
-        private const float TRACK_TOP_THREE_LANE = 0.64f;
+        private const float TRACK_TOP_THREE_LANE = 0.60f;
 
         /// <summary>
         /// The bottom edge of the vocal highway track
         /// </summary>
-        private const float TRACK_BOTTOM = -0.63f;
+        private const float TRACK_BOTTOM = -0.58f;
 
         /// <summary>
         /// The amount of additional padding to apply to the visible semi-tone range, expressed as a percentage.
@@ -234,30 +234,91 @@ namespace YARG.Gameplay.Player
         /// </summary>
         private const float UNSELECTED_ALPHA = 0.5f;
 
+        public const float ISOLATED_DIMMED_OPACITY = 0.24f;
+        private static readonly Color RibbonDarkTint = new(0.043f, 0.047f, 0.071f, 1f); // #0B0C12
+
         /// <summary>
         /// The harmony part currently targeted by the practice-mode guide pitch, or -1 when
-        /// guide pitch is off (the default outside practice mode). While set, note visuals of
-        /// the other harmony parts render desaturated. Kept in sync by
-        /// <see cref="Gameplay.Player.GuidePitchManager"/>.
+        /// guide pitch is off (the default outside practice mode).
         /// </summary>
         public int GuidePitchPart { get; private set; } = -1;
 
         /// <summary>
-        /// Returns the display color for a harmony part's note visuals. When the practice
-        /// guide pitch is enabled, parts other than the guide-selected part are desaturated
-        /// and dimmed so the sung part stays visually dominant: unselected talkies render
-        /// at half their normal opacity (0.5 × the talkie shader's 0.2 fade = ~10%, see
-        /// <see cref="UNSELECTED_ALPHA"/>) and stay greyscale. (The alpha only applies to
-        /// elements whose shaders use the color's alpha — currently talkies; note tubes
-        /// and glow use alpha-ignoring shaders and remain visible greyscale.)
+        /// Practice-mode View Track isolation: -1 shows all parts ("Lead &amp; Harmonies"),
+        /// while 0/1/2 isolates that individual harmony part, dimming all other pitch tubes
+        /// to ~24% visual opacity and hiding lyrics for all non-selected tracks.
+        /// </summary>
+        public int IsolatedHarmonyPart { get; private set; } = -1;
+
+        public event Action<int> IsolatedHarmonyPartChanged;
+
+        public int ActiveHarmonyPartCount => _totalHarms;
+
+        public bool IsHarmonyPartDimmed(int harmonyPart) =>
+            IsolatedHarmonyPart >= 0 && harmonyPart != IsolatedHarmonyPart;
+
+        public bool IsHarmonyPartLyricsHidden(int harmonyPart) =>
+            IsolatedHarmonyPart >= 0 && harmonyPart != IsolatedHarmonyPart;
+
+        public int CountActiveLyricsForPart(int harmonyPart) =>
+            _lyricContainer != null ? _lyricContainer.CountActiveLyricsForPart(harmonyPart) : 0;
+
+        public int CountActiveLyricsInLane(int laneIndex) =>
+            _lyricContainer != null ? _lyricContainer.CountActiveLyricsInLane(laneIndex) : 0;
+
+        public bool TryGetRenderedHighwayScreenRect(HighwayCameraRendering rendering, out Rect screenRect)
+        {
+            screenRect = Rect.zero;
+            if (rendering == null || _trackRenderer == null)
+            {
+                return false;
+            }
+
+            return rendering.TryProjectVocalWorldBoundsToScreen(_trackRenderer.bounds, out screenRect);
+        }
+
+        public List<Rect> GetVisibleLyricScreenRectsForPart(int harmonyPart, HighwayCameraRendering rendering)
+        {
+            var rects = new List<Rect>();
+            if (_lyricContainer == null || rendering == null)
+            {
+                return rects;
+            }
+
+            Rect highwayRect = TryGetRenderedHighwayScreenRect(rendering, out var hr)
+                ? hr
+                : new Rect(0f, 0f, Screen.width, Screen.height);
+
+            var worldBounds = new List<Bounds>();
+            _lyricContainer.CollectActiveLyricWorldBounds(harmonyPart, worldBounds);
+            foreach (var wb in worldBounds)
+            {
+                if (rendering.TryProjectVocalWorldBoundsToScreen(wb, out var sr) &&
+                    sr.width > 1f &&
+                    sr.height > 1f &&
+                    sr.xMax > highwayRect.xMin + 16f &&
+                    sr.xMin < highwayRect.xMax - 16f)
+                {
+                    rects.Add(sr);
+                }
+            }
+
+            return rects;
+        }
+
+        /// <summary>
+        /// Returns the display color for a harmony part's note visuals. When Practice View Track
+        /// isolation is active (<see cref="IsolatedHarmonyPart"/> &gt;= 0), non-selected pitch tubes
+        /// dim cleanly to ~24% visual intensity against the Stage Noir vocal ribbon (#0B0C12).
         /// </summary>
         public Color GetPartColor(int harmonyPart)
         {
-            var color = Colors[harmonyPart];
-            if (GuidePitchPart >= 0 && harmonyPart != GuidePitchPart)
+            int idx = Mathf.Clamp(harmonyPart, 0, Colors.Length - 1);
+            var color = Colors[idx];
+            if (IsHarmonyPartDimmed(idx))
             {
-                color = Color.Lerp(color, Desaturated(color), UNSELECTED_DESATURATION);
-                color.a *= UNSELECTED_ALPHA;
+                color = Color.Lerp(RibbonDarkTint, color, ISOLATED_DIMMED_OPACITY);
+                color.a = ISOLATED_DIMMED_OPACITY;
             }
 
             return color;
@@ -269,37 +330,60 @@ namespace YARG.Gameplay.Player
             return new Color(gray, gray, gray, color.a);
         }
 
-        /// <summary>
-        /// Called by <see cref="Gameplay.Player.GuidePitchManager"/> whenever the guide pitch
-        /// state changes. Re-tints note elements already on screen; elements spawned
-        /// afterwards pick the state up in their color initialization.
-        /// </summary>
         public void SetGuidePitchPart(int part)
         {
-            if (GuidePitchPart == part)
+            GuidePitchPart = part;
+        }
+
+        /// <summary>
+        /// Sets Practice View Track isolation (-1 = Lead &amp; Harmonies, 0 = HARM1/Lead, 1 = HARM2, 2 = HARM3),
+        /// immediately dimming non-selected pitch tubes to ~24% opacity and hiding all non-selected track lyrics.
+        /// </summary>
+        public void SetIsolatedHarmonyPart(int part)
+        {
+            if (IsolatedHarmonyPart == part)
             {
                 return;
             }
 
-            GuidePitchPart = part;
-
-            foreach (var pool in _notePools)
+            IsolatedHarmonyPart = part;
+            if (_lyricContainer != null)
             {
-                foreach (var pooled in pool.AllSpawned)
-                {
-                    if (pooled is not VocalNoteElement note)
-                        continue;
+                _lyricContainer.IsolatedHarmonyPart = part;
+            }
 
-                    note.RefreshColor();
-                    note.UpdateLinePoints();
+            RefreshTrackLaneColors();
+            RefreshAllSpawnedNoteColors();
+            RefreshLyricsForCurrentTime(GameManager != null ? GameManager.VisualTime : 0.0);
+            IsolatedHarmonyPartChanged?.Invoke(part);
+        }
+
+        private void RefreshAllSpawnedNoteColors()
+        {
+            if (_notePools != null)
+            {
+                foreach (var pool in _notePools)
+                {
+                    if (pool == null) continue;
+                    foreach (var pooled in pool.AllSpawned)
+                    {
+                        if (pooled is not VocalNoteElement note)
+                            continue;
+
+                        note.RefreshColor();
+                        note.UpdateLinePoints();
+                    }
                 }
             }
 
-            foreach (var pooled in _talkiePool.AllSpawned)
+            if (_talkiePool != null)
             {
-                if (pooled is VocalTalkieElement talkie)
+                foreach (var pooled in _talkiePool.AllSpawned)
                 {
-                    talkie.RefreshColor();
+                    if (pooled is VocalTalkieElement talkie)
+                    {
+                        talkie.RefreshColor();
+                    }
                 }
             }
         }
@@ -344,22 +428,49 @@ namespace YARG.Gameplay.Player
         public Rect GetVocalLayoutRect()
         {
             var vocalsSize = _vocalsImage.ToScreenSpace();
-            var imageAspectRatio = vocalsSize.width / vocalsSize.height;
+            var imageAspectRatio = vocalsSize.width / Mathf.Max(1f, vocalsSize.height);
             var clampedAspectRatio = Math.Clamp(imageAspectRatio, MIN_ASPECT_RATIO, MAX_ASPECT_RATIO);
 
             float heightPixels = vocalsSize.height;
             float widthPixels = heightPixels * clampedAspectRatio;
 
             // Convert to normalized coordinates
-            float heightNormalized = heightPixels / Screen.height;
-            float widthNormalized = widthPixels / Screen.width;
+            float heightNormalized = heightPixels / Mathf.Max(1f, Screen.height);
+            float widthNormalized = widthPixels / Mathf.Max(1f, Screen.width);
 
-            // Center horizontally and position below stats overlay
             float xPos = (1.0f - widthNormalized) / 2.0f;
-            var statsHeightNormalized = StatsManager.Instance.GetComponent<RectTransform>().ToScreenSpace().height / Screen.height;
+
+            bool isBottomRb2 = SettingsManager.Settings?.VocalTrackPosition?.Value == VocalTrackPositionMode.Bottom;
+            if (isBottomRb2)
+            {
+                float bottomYNormalized = Mathf.Clamp01(vocalsSize.y / Mathf.Max(1f, Screen.height));
+                return new Rect(xPos, bottomYNormalized, widthNormalized, heightNormalized);
+            }
+
+            // Center horizontally and position below stats overlay in Top (RB3/RB4) mode
+            float statsHeightNormalized = StatsManager.Instance != null
+                ? StatsManager.Instance.GetComponent<RectTransform>().ToScreenSpace().height / Mathf.Max(1f, Screen.height)
+                : 0f;
             float yPos = 1.0f - heightNormalized - statsHeightNormalized;
 
             return new Rect(xPos, yPos, widthNormalized, heightNormalized);
+        }
+
+        private static Color ResolveDefaultOrProfileVocalColor(ColorProfile colorProfile, int partIndex, bool isHarmony)
+        {
+            if (colorProfile == null || ReferenceEquals(colorProfile, ColorProfile.Default))
+            {
+                return YARG.UI.Material10Ft.MaterialTokens.GetHarmonyPartAccent(partIndex);
+            }
+
+            var raw = colorProfile.Vocals.GetPartColor(partIndex, isHarmony);
+            var defaultRaw = ColorProfile.Default.Vocals.GetPartColor(partIndex, isHarmony);
+            if (raw == defaultRaw)
+            {
+                return YARG.UI.Material10Ft.MaterialTokens.GetHarmonyPartAccent(partIndex);
+            }
+
+            return raw.ToUnityColor();
         }
 
         public void Initialize(VocalsTrack vocalsTrack, YargPlayer primaryPlayer, float? trackSpeed)
@@ -370,10 +481,12 @@ namespace YARG.Gameplay.Player
             // with the legacy defaults so unclaimed lanes are not affected by the
             // profile of whichever player initialized the shared vocal track.
             bool isHarmony = vocalsTrack.Instrument is Instrument.Harmony or Instrument.PartyVocals;
+            IsolatedHarmonyPart = -1;
+            GuidePitchPart = -1;
             Array.Clear(_partColorAssignments, 0, _partColorAssignments.Length);
             for (int i = 0; i < Colors.Length; i++)
             {
-                Colors[i] = ColorProfile.Default.Vocals.GetPartColor(i, isHarmony).ToUnityColor();
+                Colors[i] = YARG.UI.Material10Ft.MaterialTokens.GetHarmonyPartAccent(i);
             }
 
             // Apply the modifiers of the primary player. All players should have the
@@ -382,6 +495,11 @@ namespace YARG.Gameplay.Player
             {
                 primaryPlayer.Profile.ApplyVocalModifiers(part);
             }
+
+            // Backfill $-flagged (HarmonyHidden) lyrics from Lead/HARM1 onto any HARM2/HARM3 phrase that
+            // has pitched notes without duplicated LyricEvents, keeping them hidden in combined view
+            // while ensuring Practice Mode "Harm 2 Only" / "Harm 3 Only" always displays its sung words on the Top rail.
+            BackfillSharedHarmonyLyricsForIsolation(_originalVocalsTrack);
 
             _vocalsTrack = _originalVocalsTrack.Clone();
 
@@ -410,6 +528,7 @@ namespace YARG.Gameplay.Player
             TrackSpeed = scalingFactor * STANDARD_SCROLL_SPEED;
 
             _lyricContainer.TrackSpeed = TrackSpeed;
+            _lyricContainer.IsolatedHarmonyPart = -1;
 
             // Reset first
             _totalHarms = 0;
@@ -457,6 +576,7 @@ namespace YARG.Gameplay.Player
 
             // Set the correct track material and track top constant
             _trackRenderer.material = _trackMaterials[LyricLaneCount - 1];
+            _lyricContainer.ConfigureLanePositions(LyricLaneCount);
             RefreshTrackLaneColors();
             _currentTrackTop = LyricLaneCount switch
             {
@@ -492,15 +612,18 @@ namespace YARG.Gameplay.Player
 
             if (!_staticHoldTextInitialized)
             {
-                foreach (var heldPhraseEl in _staticLyricHoldText)
+                var fadeMat = _lyricContainer != null ? _lyricContainer.GetHighContrastFadeMaterial() : null;
+                for (int i = 0; i < _staticLyricHoldText.Length; i++)
                 {
-                    heldPhraseEl.Initialize();
+                    _staticLyricHoldText[i].Initialize(i, fadeMat);
                 }
 
-                if (LyricLaneCount == 2)
+                float topZ = LyricLaneCount >= 3 ? VocalLyricContainer.TOP_THREE_LANE_Z : VocalLyricContainer.TOP_TWO_LANE_Z;
+                if (_staticLyricHoldText.Length >= 3)
                 {
-                    _staticLyricHoldText[1].transform.localPosition =
-                        _staticLyricHoldText[2].transform.localPosition;
+                    _staticLyricHoldText[0].transform.localPosition = _staticLyricHoldText[0].transform.localPosition.WithZ(VocalLyricContainer.BOTTOM_LANE_Z);
+                    _staticLyricHoldText[1].transform.localPosition = _staticLyricHoldText[1].transform.localPosition.WithZ(VocalLyricContainer.MIDDLE_LANE_Z);
+                    _staticLyricHoldText[2].transform.localPosition = _staticLyricHoldText[2].transform.localPosition.WithZ(topZ);
                 }
 
                 _staticHoldTextInitialized = true;
@@ -580,19 +703,22 @@ namespace YARG.Gameplay.Player
                 return false;
             }
 
-            Colors[partIndex] = player.ColorProfile.Vocals
-                .GetPartColor(partIndex, isHarmony)
-                .ToUnityColor();
+            Colors[partIndex] = ResolveDefaultOrProfileVocalColor(player.ColorProfile, partIndex, isHarmony);
             _partColorAssignments[partIndex] = assignment;
             return true;
         }
 
         private void RefreshTrackLaneColors()
         {
+            if (_trackRenderer == null || _trackMaterialProperties == null)
+            {
+                return;
+            }
+
             _trackRenderer.GetPropertyBlock(_trackMaterialProperties);
-            _trackMaterialProperties.SetColor(_laneColor1, Colors[0]);
-            _trackMaterialProperties.SetColor(_laneColor2, Colors[1]);
-            _trackMaterialProperties.SetColor(_laneColor3, Colors[2]);
+            _trackMaterialProperties.SetColor(_laneColor1, GetPartColor(0));
+            _trackMaterialProperties.SetColor(_laneColor2, GetPartColor(1));
+            _trackMaterialProperties.SetColor(_laneColor3, GetPartColor(2));
             _trackMaterialProperties.SetFloat(_laneCount, LyricLaneCount);
             _trackRenderer.SetPropertyBlock(_trackMaterialProperties);
         }
@@ -775,9 +901,86 @@ namespace YARG.Gameplay.Player
                 return;
             }
 
+            var activeLanes = new bool[_staticLyricHoldText.Length];
+            int partLimit = _vocalsTrack != null ? Mathf.Min(_vocalsTrack.Parts.Count, 3) : LyricLaneCount;
+            for (int partIdx = 0; partIdx < partLimit; partIdx++)
+            {
+                if (IsHarmonyPartLyricsHidden(partIdx))
+                {
+                    continue;
+                }
+
+                if (_staticPhraseTrackers != null && partIdx < _staticPhraseTrackers.Length && _staticPhraseTrackers[partIdx] == null)
+                {
+                    continue;
+                }
+
+                int laneIdx = VocalLyricContainer.GetLaneIndex(_totalHarms, partIdx);
+                if (laneIdx >= 0 && laneIdx < activeLanes.Length)
+                {
+                    activeLanes[laneIdx] = true;
+                    _staticLyricHoldText[laneIdx].SetHarmonyIndex(partIdx);
+                }
+            }
+
             for (int i = 0; i < _staticLyricHoldText.Length; i++)
             {
-                _staticLyricHoldText[i].gameObject.SetActive(i < LyricLaneCount);
+                _staticLyricHoldText[i].gameObject.SetActive(activeLanes[i]);
+            }
+        }
+
+        private void RefreshLyricsForCurrentTime(double visualTime)
+        {
+            if (_vocalsTrack == null || !gameObject.activeSelf || _scrollingLyricTrackers == null)
+            {
+                return;
+            }
+
+            bool staticMode = SettingsManager.Settings != null && SettingsManager.Settings.StaticVocalsMode.Value;
+            int partCount = _vocalsTrack.Parts.Count;
+            for (int i = 0; i < partCount; i++)
+            {
+                _staticPhraseTrackers[i] = CreateStaticPhraseTracker(_vocalsTrack.Parts, i);
+            }
+
+            PrepareLyricSpawns();
+            ApplyStaticHoldTextVisibility(staticMode);
+            _lyricContainer.ResetVisuals();
+
+            for (int i = 0; i < _scrollingLyricTrackers.Length; i++)
+            {
+                _scrollingLyricTrackers[i]?.SkipToLyric(visualTime);
+                int leftmostStaticPhraseIndex = _staticPhraseTrackers[i]?.SkipTo(visualTime) ?? 0;
+                _staticPhraseQueues[i]?.Clear();
+                _highestEnqueuedPhrasePairIndices[i] = leftmostStaticPhraseIndex - 1;
+                _rightEdges[i] = DEFAULT_STATIC_LYRICS_RIGHT_EDGE;
+                _noMoreStaticPhrases[i] = false;
+            }
+
+            if (_staticHoldTextInitialized)
+            {
+                for (int i = 0; i < _staticLyricHoldText.Length; i++)
+                {
+                    _staticLyricHoldText[i].Reset();
+                }
+            }
+
+            if (!staticMode)
+            {
+                for (int i = 0; i < _vocalsTrack.Parts.Count; i++)
+                {
+                    SpawnScrollingLyrics(_scrollingLyricTrackers[i], i);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < _staticPhraseTrackers.Length; i++)
+                {
+                    if (_staticPhraseTrackers[i] != null)
+                    {
+                        SpawnStaticLyrics(_staticPhraseTrackers[i], i);
+                    }
+                }
             }
         }
 
@@ -793,43 +996,7 @@ namespace YARG.Gameplay.Player
                 SettingsManager.SaveSettings();
             }
 
-            if (_vocalsTrack == null || !gameObject.activeSelf || _scrollingLyricTrackers == null)
-            {
-                return;
-            }
-
-            ApplyStaticHoldTextVisibility(staticMode);
-            _lyricContainer.ResetVisuals();
-
-            for (int i = 0; i < _scrollingLyricTrackers.Length; i++)
-            {
-                _scrollingLyricTrackers[i]?.SkipToLyric(visualTime);
-                int leftmostStaticPhraseIndex = _staticPhraseTrackers[i]?.SkipTo(visualTime) ?? 0;
-                _staticPhraseQueues[i]?.Clear();
-                _highestEnqueuedPhrasePairIndices[i] = leftmostStaticPhraseIndex - 1;
-                _rightEdges[i] = DEFAULT_STATIC_LYRICS_RIGHT_EDGE;
-                _noMoreStaticPhrases[i] = false;
-                if (i < _staticLyricHoldText.Length && _staticHoldTextInitialized)
-                {
-                    _staticLyricHoldText[i].Reset();
-                }
-            }
-
-            // Spawn visible lyrics immediately so the change is reflected even while paused.
-            if (!staticMode)
-            {
-                for (int i = 0; i < _vocalsTrack.Parts.Count; i++)
-                {
-                    SpawnScrollingLyrics(_scrollingLyricTrackers[i], i);
-                }
-            }
-            else
-            {
-                for (int i = 0; i < LyricLaneCount; i++)
-                {
-                    SpawnStaticLyrics(_staticPhraseTrackers[i], i);
-                }
-            }
+            RefreshLyricsForCurrentTime(visualTime);
         }
 
         public void ResetPracticeSection() => SkipTo(double.MinValue);
@@ -915,14 +1082,18 @@ namespace YARG.Gameplay.Player
 
         private TextMeshPro GetLyricWidthTester()
         {
-            if (_lyricWidthTester != null)
+            if (_lyricWidthTester == null)
             {
-                return _lyricWidthTester;
+                _lyricWidthTester = gameObject.AddComponent<TextMeshPro>();
+                _lyricWidthTester.enabled = false;
+                _lyricWidthTester.text = string.Empty;
             }
 
-            _lyricWidthTester = gameObject.AddComponent<TextMeshPro>();
-            _lyricWidthTester.enabled = false;
-            _lyricWidthTester.text = string.Empty;
+            bool multiLane = _vocalsTrack != null &&
+                (_vocalsTrack.Instrument is Instrument.Harmony or Instrument.PartyVocals) &&
+                _vocalsTrack.Parts.Count(p => p.IsHarmony && p.NotePhrases.Count > 0) >= 2;
+            VocalScrollingLyricSyllableElement.ConfigureScrollingTypography(_lyricWidthTester, multiLane);
+            _lyricWidthTester.fontStyle = FontStyles.Bold;
             return _lyricWidthTester;
         }
 
@@ -979,8 +1150,76 @@ namespace YARG.Gameplay.Player
             return 1f + (severity * 0.2f);
         }
 
+        private static void BackfillSharedHarmonyLyricsForIsolation(VocalsTrack vocalsTrack)
+        {
+            if (vocalsTrack == null || vocalsTrack.Parts.Count < 2)
+            {
+                return;
+            }
+
+            var leadPhrases = vocalsTrack.Parts[0].NotePhrases;
+            if (leadPhrases == null || leadPhrases.Count == 0)
+            {
+                return;
+            }
+
+            for (int partIdx = 1; partIdx < vocalsTrack.Parts.Count; partIdx++)
+            {
+                var harmPart = vocalsTrack.Parts[partIdx];
+                foreach (var harmPhrase in harmPart.NotePhrases)
+                {
+                    if (harmPhrase == null || harmPhrase.Lyrics.Count > 0 || harmPhrase.PhraseParentNote == null)
+                    {
+                        continue;
+                    }
+
+                    bool hasPitchedOrTalkie = harmPhrase.PhraseParentNote.ChildNotes.Any(n => !n.IsPercussion);
+                    if (!hasPitchedOrTalkie)
+                    {
+                        continue;
+                    }
+
+                    double minT = harmPhrase.Time - 0.08;
+                    double maxT = harmPhrase.TimeEnd + 0.08;
+                    foreach (var leadPhrase in leadPhrases)
+                    {
+                        if (leadPhrase == null || leadPhrase.TimeEnd < minT || leadPhrase.Time > maxT)
+                        {
+                            continue;
+                        }
+
+                        foreach (var leadLyric in leadPhrase.Lyrics)
+                        {
+                            if (leadLyric.Time >= minT && leadLyric.Time <= maxT)
+                            {
+                                harmPhrase.Lyrics.Add(new LyricEvent(
+                                    leadLyric.Flags | LyricSymbolFlags.HarmonyHidden,
+                                    leadLyric.Text,
+                                    leadLyric.Time,
+                                    leadLyric.TimeLength,
+                                    leadLyric.Tick,
+                                    leadLyric.TickLength));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         private StaticPhraseTracker CreateStaticPhraseTracker(List<VocalsPart> parts, int index)
         {
+            if (index < 0 || index >= parts.Count)
+            {
+                return null;
+            }
+
+            if (IsolatedHarmonyPart >= 0)
+            {
+                return index == IsolatedHarmonyPart
+                    ? new StaticPhraseTracker(parts[index].StaticLyricPhrases)
+                    : null;
+            }
+
             if (SettingsManager.Settings.UseThreeLaneLyricsInHarmony.Value || index == 0)
             {
                 // In 3-lane mode, each lane gets its own tracker with no merging.

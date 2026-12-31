@@ -914,6 +914,48 @@ namespace FretShiftUpdater
         private static void TryCleanupStagingDirectory(string installRoot)
         {
             string stagingRoot = Path.Combine(installRoot, "_update_staging");
+            if (!Directory.Exists(stagingRoot))
+            {
+                return;
+            }
+
+            // First clean up non-runner staging artifacts (blobs, root, backup, apply-plan.json) individually
+            // so even when FretShiftUpdater.exe is self-updating from _update_staging\<version>\runner\,
+            // all staged payloads and apply-plan.json are purged immediately before exit.
+            try
+            {
+                foreach (string versionDir in Directory.GetDirectories(stagingRoot))
+                {
+                    TryDeleteIfExists(Path.Combine(versionDir, "apply-plan.json"));
+                    TryDeleteIfExists(Path.Combine(versionDir, "apply-plan.json.tmp"));
+
+                    string[] subDirs = { "blobs", "root", "backup" };
+                    foreach (string sub in subDirs)
+                    {
+                        string subPath = Path.Combine(versionDir, sub);
+                        for (int a = 0; a < 4; a++)
+                        {
+                            try
+                            {
+                                if (Directory.Exists(subPath))
+                                {
+                                    Directory.Delete(subPath, recursive: true);
+                                }
+                                break;
+                            }
+                            catch
+                            {
+                                Thread.Sleep(50);
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Continue to full staging cleanup attempt
+            }
+
             for (int attempt = 0; attempt < 6; attempt++)
             {
                 try

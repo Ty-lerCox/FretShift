@@ -72,9 +72,10 @@ Shader "YARG/Gameplay/Vocals Track Tinted"
 
                 half sourceMax = max(source.r, max(source.g, source.b));
 
-                // Select by the authored band's vertical position instead of its
-                // source hue. The soft glows blend orange and yellow together, so
-                // hue-based selection can apply two profile colors to one lane.
+                // Canonical RB3 / RB4 / YARG lyric rail polarity:
+                // - Bottom rail (uv.y 0.02..0.20) = Lead / HARM1 (_LaneColor1, Teal #5CE1E6) across Solo, Unison, and Harmonies!
+                // - Top rail (uv.y 0.855..0.98)   = Harmony / HARM2 (_LaneColor2, Warm Gold #F5BC4E) when _LaneCount >= 2.
+                // - Middle rail (uv.y 0.70..0.848) = HARM3 (_LaneColor3, Sage #7FD6A0) when _LaneCount >= 3.
                 half4 laneColor = _LaneColor1;
                 half laneMask = 0.0h;
                 half warmLane = 0.0h;
@@ -85,32 +86,25 @@ Shader "YARG/Gameplay/Vocals Track Tinted"
                 }
                 else if (input.uv.y > 0.855h && input.uv.y < 0.98h)
                 {
-                    laneColor = _LaneCount > 2.5h ? _LaneColor3 : _LaneColor2;
+                    laneColor = _LaneColor2;
                     laneMask = _LaneCount > 1.5h ? 1.0h : 0.0h;
                     warmLane = 1.0h;
                 }
                 else if (_LaneCount > 2.5h && input.uv.y > 0.70h && input.uv.y < 0.848h)
                 {
-                    laneColor = _LaneColor2;
+                    laneColor = _LaneColor3;
                     laneMask = 1.0h;
                     warmLane = 1.0h;
                 }
 
-                // Use the authored bands' channel separation to recolor even
-                // their dim outer glow while leaving the track body and neutral
-                // silver borders unchanged.
                 half blueMask = smoothstep(0.0002h, 0.002h, max(source.g - source.r, 0.0h))
                     * laneMask;
-                // The warm bands have a very dim red/orange outer glow. Use its
-                // warm-channel separation so that fringe is recolored too, while
-                // the neutral divider between HARM2 and HARM3 stays untouched.
                 half warmMask = smoothstep(0.0002h, 0.002h, max(source.r - source.b, 0.0h))
                     * laneMask;
                 half colorMask = lerp(blueMask, warmMask, warmLane);
                 half3 tinted = laneColor.rgb * sourceMax;
                 half3 color = lerp(source.rgb, tinted, colorMask);
 
-                // Match the original graph's ten-percent screen-edge fade.
                 float screenX = input.screenPos.x / input.screenPos.w;
                 half edgeFade = smoothstep(0.0h, 0.1h, screenX + 0.05h)
                     * smoothstep(1.0h, 0.9h, screenX - 0.05h);

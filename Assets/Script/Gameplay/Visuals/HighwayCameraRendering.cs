@@ -135,6 +135,36 @@ namespace YARG.Gameplay.Visuals
             return viewportPos;
         }
 
+        public bool TryProjectVocalWorldBoundsToScreen(Bounds worldBounds, out Rect screenRect)
+        {
+            screenRect = Rect.zero;
+            if (_vocalTrack == null)
+            {
+                return false;
+            }
+
+            int idx = _cameras.IndexOf(_vocalTrack.GetTrackCamera());
+            if (idx < 0)
+            {
+                return false;
+            }
+
+            Vector2 vpMin = WorldToViewport(worldBounds.min, idx);
+            Vector2 vpMax = WorldToViewport(worldBounds.max, idx);
+            if (SystemInfo.graphicsUVStartsAtTop)
+            {
+                vpMin.y = 1.0f - vpMin.y;
+                vpMax.y = 1.0f - vpMax.y;
+            }
+
+            float x0 = Mathf.Min(vpMin.x, vpMax.x) * Screen.width;
+            float x1 = Mathf.Max(vpMin.x, vpMax.x) * Screen.width;
+            float y0 = Mathf.Min(vpMin.y, vpMax.y) * Screen.height;
+            float y1 = Mathf.Max(vpMin.y, vpMax.y) * Screen.height;
+            screenRect = Rect.MinMaxRect(x0, y0, x1, y1);
+            return true;
+        }
+
         private Vector2 CalculateFadeParams(int index, Vector3 trackPosition, float zeroFadePosition, float fadeSize)
         {
             // Tracks are always spawned at Z = 0, with Z increasing along the highway and

@@ -91,6 +91,11 @@ namespace YARG.UI.Material10Ft.Testing
 
             try
             {
+                Application.runInBackground = true;
+                QualitySettings.vSyncCount = 0;
+                Application.targetFrameRate = 120;
+                Screen.SetResolution(1920, 1080, FullScreenMode.Windowed);
+
                 Directory.CreateDirectory(outDir);
                 YargLogger.LogInfo($"[Wave3FunctionalQA] Starting suite -> {outDir}");
 
@@ -183,16 +188,15 @@ namespace YARG.UI.Material10Ft.Testing
 
                 bool submitted = profOverlay.QaSubmitRename("QA Custom Rocker");
                 await UniTask.Delay(150);
-                string profilesJsonPath = Path.Combine(PlayerContainer.ProfilesDirectory, "profiles.json");
-                string profilesJson = File.Exists(profilesJsonPath) ? File.ReadAllText(profilesJsonPath) : string.Empty;
-                bool persistedOnDisk = profilesJson.Contains("QA Custom Rocker", StringComparison.Ordinal);
+                var renamedRig = AccountContainer.GetInstrumentRig(qaProf.Id);
+                bool persistedInRigDb = renamedRig != null && string.Equals(renamedRig.RigName, "QA Custom Rocker", StringComparison.Ordinal);
                 AssertCheck(
                     "RenameCustomTextAndPersist",
-                    submitted && qaProf.Name == "QA Custom Rocker" && persistedOnDisk,
-                    $"submitted={submitted}, prof.Name={qaProf.Name}, onDisk={persistedOnDisk}");
+                    submitted && persistedInRigDb,
+                    $"submitted={submitted}, rigName={renamedRig?.RigName ?? "<null>"}, inRigDb={persistedInRigDb}");
 
                 // -----------------------------------------------------------------
-                // TEST 2: Instrument switch -> VocalRangeCard visibility & picker routing
+                // TEST 2: Instrument switch -> Hardware-only VocalRange suppression & device picker routing
                 // -----------------------------------------------------------------
                 qaProf.GameMode = GameMode.Vocals;
                 qaProf.CurrentInstrument = Instrument.Vocals;
@@ -228,7 +232,7 @@ namespace YARG.UI.Material10Ft.Testing
 
                 AssertCheck(
                     "VocalRangeConditionalAndPickerRouting",
-                    voxVisible && voxPicker == "Mic" && gtrHidden && gtrPicker == "Controller" && rgHidden && rgPicker == "RealGuitar" && voxRestored,
+                    !voxVisible && voxPicker == "Mic" && gtrHidden && gtrPicker == "Controller" && rgHidden && rgPicker == "RealGuitar" && !voxRestored,
                     $"voxVis={voxVisible}({voxPicker}), gtrHid={gtrHidden}({gtrPicker}), rgHid={rgHidden}({rgPicker}), voxBack={voxRestored}");
 
                 // -----------------------------------------------------------------
@@ -441,6 +445,8 @@ namespace YARG.UI.Material10Ft.Testing
                 DialogManager.Instance.ClearDialog();
             }
 
+            await UniTask.Delay(180, DelayType.UnscaledDeltaTime);
+
             for (int f = 0; f < 4; f++)
             {
                 await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
@@ -449,17 +455,9 @@ namespace YARG.UI.Material10Ft.Testing
             Canvas.ForceUpdateCanvases();
             await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
 
-            var tex = ScreenCapture.CaptureScreenshotAsTexture();
-            try
-            {
-                File.WriteAllBytes(path, tex.EncodeToPNG());
-                _report.Screenshots.Add(Path.GetFileName(path));
-                YargLogger.LogInfo($"[Wave3FunctionalQA] Captured {Path.GetFileName(path)}");
-            }
-            finally
-            {
-                Destroy(tex);
-            }
+            QaScreenshotCapture.CaptureToPng(path);
+            _report.Screenshots.Add(Path.GetFileName(path));
+            YargLogger.LogInfo($"[Wave3FunctionalQA] Captured {Path.GetFileName(path)}");
 
             await UniTask.Delay(120);
         }

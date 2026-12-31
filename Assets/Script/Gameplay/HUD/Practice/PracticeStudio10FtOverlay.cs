@@ -50,6 +50,8 @@ namespace YARG.Gameplay.HUD
 
         // Timeline Section Loop Bar
         private TextMeshProUGUI _timelineMetaTxt = null!;
+        private SdfRoundedImage _setAbTogglePill = null!;
+        private TextMeshProUGUI _setAbToggleTxt = null!;
         private RectTransform _sectionsBarHost = null!;
 
         // Left Tempo & Loop Controls
@@ -96,10 +98,9 @@ namespace YARG.Gameplay.HUD
             _displaySections.Clear();
             _liveSections.Clear();
 
-            var secMenu = Manager != null ? Manager.GetComponentInChildren<PracticeSectionMenu>(true) : null;
-            if (secMenu != null && secMenu.Sections != null && secMenu.Sections.Count > 0)
+            if (GameplayManager?.Chart?.Sections != null && GameplayManager.Chart.Sections.Count > 0)
             {
-                _liveSections = secMenu.Sections.ToList();
+                _liveSections = GameplayManager.Chart.Sections.ToList();
                 foreach (var s in _liveSections)
                 {
                     _displaySections.Add((PracticeSectionHelper.ParseSectionName(s.Name), s.Time, s.TimeEnd));
@@ -107,24 +108,36 @@ namespace YARG.Gameplay.HUD
             }
             else
             {
-                var song = GameplayManager?.Song ?? GlobalVariables.State.CurrentSong;
-                if (song != null)
+                var secMenu = Manager != null ? Manager.GetComponentInChildren<PracticeSectionMenu>(true) : null;
+                if (secMenu != null && secMenu.Sections != null && secMenu.Sections.Count > 0)
                 {
-                    try
+                    _liveSections = secMenu.Sections.ToList();
+                    foreach (var s in _liveSections)
                     {
-                        var chart = song.LoadChart();
-                        if (chart?.Sections != null && chart.Sections.Count > 0)
+                        _displaySections.Add((PracticeSectionHelper.ParseSectionName(s.Name), s.Time, s.TimeEnd));
+                    }
+                }
+                else
+                {
+                    var song = GameplayManager?.Song ?? GlobalVariables.State.CurrentSong;
+                    if (song != null)
+                    {
+                        try
                         {
-                            _liveSections = chart.Sections.ToList();
-                            foreach (var s in _liveSections)
+                            var chart = song.LoadChart();
+                            if (chart?.Sections != null && chart.Sections.Count > 0)
                             {
-                                _displaySections.Add((PracticeSectionHelper.ParseSectionName(s.Name), s.Time, s.TimeEnd));
+                                _liveSections = chart.Sections.ToList();
+                                foreach (var s in _liveSections)
+                                {
+                                    _displaySections.Add((PracticeSectionHelper.ParseSectionName(s.Name), s.Time, s.TimeEnd));
+                                }
                             }
                         }
-                    }
-                    catch
-                    {
-                        // Fall through to clean representative sections
+                        catch
+                        {
+                            // Fall through to clean representative sections
+                        }
                     }
                 }
             }
@@ -138,6 +151,16 @@ namespace YARG.Gameplay.HUD
                 _displaySections.Add(("Bridge", 138, 174));
                 _displaySections.Add(("Guitar Solo", 174, 222));
                 _displaySections.Add(("Final Chorus", 222, 270));
+            }
+
+            if (GameplayManager?.PracticeManager != null &&
+                GameplayManager.PracticeManager.HasSelectedSection &&
+                _displaySections.Count > 0)
+            {
+                _startSecIdx = Mathf.Clamp(GameplayManager.PracticeManager.SelectedStartSectionIndex, 0, _displaySections.Count - 1);
+                _endSecIdx = Mathf.Clamp(GameplayManager.PracticeManager.SelectedEndSectionIndex, _startSecIdx, _displaySections.Count - 1);
+                _cursorSecIdx = _startSecIdx;
+                return;
             }
 
             int soloIdx = _displaySections.FindIndex(s => s.Name.IndexOf("Solo", StringComparison.OrdinalIgnoreCase) >= 0);
@@ -229,11 +252,31 @@ namespace YARG.Gameplay.HUD
             MaterialLayout.SetLayout(head, height: 28f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(head, spacing: 12f, align: TextAnchor.MiddleLeft);
 
-            var title = MaterialLayout.CreateDisplayText(head, "Select Song Section to Loop", 22f, MaterialTokens.OnSurface, FontWeight.Bold);
+            var title = MaterialLayout.CreateDisplayText(head, "Select Song Section Range (Set A / B)", 22f, MaterialTokens.OnSurface, FontWeight.Bold);
             MaterialLayout.SetLayout(title, height: 28f, flexW: 1f, flexH: 0f);
 
             _timelineMetaTxt = MaterialLayout.CreateText(head, string.Empty, 14.5f, MaterialTokens.Primary, FontWeight.SemiBold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
             MaterialLayout.SetLayout(_timelineMetaTxt, height: 22f, flexW: 0f, flexH: 0f);
+
+            _setAbTogglePill = MaterialLayout.CreateSdfPill(
+                head,
+                "SetAbRangePill",
+                MaterialTokens.SurfaceContainerHigh,
+                borderColor: MaterialTokens.PrimarySubtleRing,
+                borderThickness: 1f,
+                raycastTarget: true);
+            MaterialLayout.SetLayout(_setAbTogglePill, height: 32f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_setAbTogglePill, spacing: 6f, padding: new RectOffset(14, 14, 0, 0), align: TextAnchor.MiddleCenter);
+            _setAbToggleTxt = MaterialLayout.CreateText(
+                _setAbTogglePill.rectTransform,
+                "B · Set A / B",
+                13f,
+                MaterialTokens.OnSurface,
+                FontWeight.Bold,
+                TextAlignmentOptions.Center,
+                allowOverflow: true);
+            MaterialLayout.SetLayout(_setAbToggleTxt, height: 20f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(_setAbTogglePill.rectTransform, ToggleSetAbRangeMode);
 
             _sectionsBarHost = MaterialLayout.CreateChild(card, "SectionsBar");
             MaterialLayout.SetLayout(_sectionsBarHost, height: 68f, flexW: 1f, flexH: 0f);
@@ -429,8 +472,17 @@ namespace YARG.Gameplay.HUD
             var secStart = _displaySections[lo];
             var secEnd = _displaySections[hi];
             double durationSec = Math.Max(4.0, secEnd.EndTime - secStart.StartTime);
-            string rangeName = lo == hi ? secStart.Name : $"{secStart.Name} to {secEnd.Name}";
-            _timelineMetaTxt.text = $"Active Loop: {rangeName} ({FormatTime(secStart.StartTime)} to {FormatTime(secEnd.EndTime)} {dot} {durationSec:0} sec)";
+            string rangeName = lo == hi ? secStart.Name : $"{secStart.Name} -> {secEnd.Name}";
+            _timelineMetaTxt.text = _pickingEndSection
+                ? $"Pick End Section B: {rangeName} ({FormatTime(secStart.StartTime)} to {FormatTime(secEnd.EndTime)} {dot} {durationSec:0} sec)"
+                : $"Active Loop: {rangeName} ({FormatTime(secStart.StartTime)} to {FormatTime(secEnd.EndTime)} {dot} {durationSec:0} sec)";
+
+            if (_setAbTogglePill != null && _setAbToggleTxt != null)
+            {
+                _setAbTogglePill.color = _pickingEndSection ? MaterialTokens.Primary : MaterialTokens.SurfaceContainerHigh;
+                _setAbToggleTxt.color = _pickingEndSection ? MaterialTokens.OnPrimary : MaterialTokens.OnSurface;
+                _setAbToggleTxt.text = _pickingEndSection ? "B · Lock End B" : "B · Set A / B";
+            }
 
             BindTimelineSegments(lo, hi);
 
@@ -496,11 +548,12 @@ namespace YARG.Gameplay.HUD
                 Hints = new[]
                 {
                     new FretHintItem(MaterialTokens.FretGreenFill, "Start Loop", OnFretGreen, FretPromptKind.Green),
-                    new FretHintItem(MaterialTokens.FretRedFill, "Back", OnFretRed, FretPromptKind.Red),
+                    new FretHintItem(MaterialTokens.FretRedFill, _pickingEndSection ? "Cancel End B" : "Back", OnFretRed, FretPromptKind.Red),
                     new FretHintItem(MaterialTokens.FretYellowFill, "Speed (-/+ 5%)", OnFretYellow, FretPromptKind.Yellow),
+                    new FretHintItem(MaterialTokens.FretBlueFill, _pickingEndSection ? "Lock End B" : "Set A / B Range", OnFretBlue, FretPromptKind.Blue),
                     new FretHintItem(MaterialTokens.FretOrangeFill, "Next Section", OnFretOrange, FretPromptKind.Orange),
                 },
-                RightCaption = "Time-Stretch DSP Active · Zero Pitch Drift",
+                RightCaption = "Time-Stretch DSP Active · Multi-Section A/B Loop",
             });
         }
 
@@ -542,7 +595,10 @@ namespace YARG.Gameplay.HUD
                     inLoop ? FontWeight.Heavy : FontWeight.Bold);
                 MaterialLayout.SetLayout(st, height: 22f, flexW: 1f, flexH: 0f);
 
-                string sub = inLoop ? $"{FormatTime(sec.StartTime)} · Looping" : FormatTime(sec.StartTime);
+                string marker = (secIdx == lo && secIdx == hi)
+                    ? "A+B · Looping"
+                    : (secIdx == lo ? "A · Loop Start" : (secIdx == hi ? "B · Loop End" : (inLoop ? "Looping" : string.Empty)));
+                string sub = string.IsNullOrEmpty(marker) ? FormatTime(sec.StartTime) : $"{FormatTime(sec.StartTime)} · {marker}";
                 var ss = MaterialLayout.CreateText(
                     seg,
                     sub,
@@ -554,9 +610,20 @@ namespace YARG.Gameplay.HUD
                 int captured = secIdx;
                 MaterialLayout.MakeInteractive(seg, () =>
                 {
+                    bool shiftExtend = UnityEngine.InputSystem.Keyboard.current != null &&
+                                       (UnityEngine.InputSystem.Keyboard.current.leftShiftKey.isPressed ||
+                                        UnityEngine.InputSystem.Keyboard.current.rightShiftKey.isPressed);
                     _cursorSecIdx = captured;
-                    _startSecIdx = captured;
-                    _endSecIdx = captured;
+                    if (_pickingEndSection || shiftExtend)
+                    {
+                        _endSecIdx = captured;
+                        _pickingEndSection = false;
+                    }
+                    else
+                    {
+                        _startSecIdx = captured;
+                        _endSecIdx = captured;
+                    }
                     RefreshScreen();
                 });
             }
@@ -688,12 +755,43 @@ namespace YARG.Gameplay.HUD
 
         protected override void OnNavigateVertical(int delta) => OnNavigateHorizontal(delta);
 
+        private void ToggleSetAbRangeMode()
+        {
+            if (_displaySections.Count == 0)
+            {
+                return;
+            }
+
+            if (!_pickingEndSection)
+            {
+                _startSecIdx = Mathf.Clamp(_cursorSecIdx, 0, _displaySections.Count - 1);
+                _endSecIdx = Mathf.Max(_endSecIdx, _startSecIdx);
+                _pickingEndSection = true;
+            }
+            else
+            {
+                _endSecIdx = Mathf.Clamp(_cursorSecIdx, 0, _displaySections.Count - 1);
+                _pickingEndSection = false;
+            }
+
+            RefreshScreen();
+        }
+
+        protected override void OnFretBlue() => ToggleSetAbRangeMode();
+
         protected override void OnFretOrange()
         {
             if (_displaySections.Count == 0) return;
             _cursorSecIdx = (_cursorSecIdx + 1) % _displaySections.Count;
-            _startSecIdx = _cursorSecIdx;
-            _endSecIdx = _cursorSecIdx;
+            if (_pickingEndSection)
+            {
+                _endSecIdx = _cursorSecIdx;
+            }
+            else
+            {
+                _startSecIdx = _cursorSecIdx;
+                _endSecIdx = _cursorSecIdx;
+            }
             RefreshScreen();
         }
 
@@ -709,6 +807,15 @@ namespace YARG.Gameplay.HUD
 
         protected override void OnFretRed()
         {
+            if (_pickingEndSection)
+            {
+                _pickingEndSection = false;
+                _endSecIdx = _startSecIdx;
+                _cursorSecIdx = _startSecIdx;
+                RefreshScreen();
+                return;
+            }
+
             if (GameplayManager != null && Manager != null)
             {
                 if (GameplayManager.PracticeManager != null && GameplayManager.PracticeManager.HasSelectedSection)
@@ -728,6 +835,7 @@ namespace YARG.Gameplay.HUD
 
         private void ConfirmAndStartLoop()
         {
+            _pickingEndSection = false;
             if (GameplayManager != null && GameplayManager.PracticeManager != null && _liveSections.Count > 0)
             {
                 int lo = Mathf.Clamp(Math.Min(_startSecIdx, _endSecIdx), 0, _liveSections.Count - 1);
@@ -740,5 +848,24 @@ namespace YARG.Gameplay.HUD
                 GameplayManager.Resume();
             }
         }
+
+#if UNITY_EDITOR || YARG_DEV_BUILD
+        public int QaSectionCount => _liveSections.Count > 0 ? _liveSections.Count : _displaySections.Count;
+        public int QaSelectedStartIndex => Math.Min(_startSecIdx, _endSecIdx);
+        public int QaSelectedEndIndex => Math.Max(_startSecIdx, _endSecIdx);
+
+        public void QaSelectSectionRange(int startIdx, int endIdx)
+        {
+            if (_displaySections.Count == 0) return;
+            _startSecIdx = Mathf.Clamp(startIdx, 0, _displaySections.Count - 1);
+            _pickingEndSection = true;
+            _cursorSecIdx = Mathf.Clamp(endIdx, 0, _displaySections.Count - 1);
+            _endSecIdx = _cursorSecIdx;
+            _pickingEndSection = false;
+            RefreshScreen();
+        }
+
+        public void QaConfirmLoop() => ConfirmAndStartLoop();
+#endif
     }
 }

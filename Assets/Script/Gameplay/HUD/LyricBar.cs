@@ -74,6 +74,15 @@ namespace YARG.Gameplay.HUD
 
         public void SetVocalPlayerLayout()
         {
+            if (SettingsManager.Settings?.VocalTrackPosition?.Value == VocalTrackPositionMode.Bottom)
+            {
+                if (transform is RectTransform rt)
+                {
+                    rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, -48f);
+                }
+                return;
+            }
+
             var corners = new Vector3[4];
             _vocalPlayerHudContainer.GetWorldCorners(corners);
             transform.position = transform.position.WithY(corners[0].y);

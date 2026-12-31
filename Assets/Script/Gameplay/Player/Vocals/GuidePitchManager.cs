@@ -1,208 +1,305 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using YARG.Core;
 using YARG.Core.Audio;
 using YARG.Core.Chart;
 using YARG.Core.Logging;
-using YARG.Localization;
+using YARG.UI.Material10Ft;
 
 namespace YARG.Gameplay.Player
 {
+    public enum GuidePitchSelectionKind
+    {
+        Off,
+        SoloOn,
+        Lead,
+        Harmony1,
+        Harmony2,
+        Harmony3,
+        All,
+    }
+
+    public readonly struct GuidePitchOption
+    {
+        public readonly GuidePitchSelectionKind Kind;
+        public readonly string Label;
+        public readonly Color AccentColor;
+        public readonly int HarmonyPartIndex;
+
+        public GuidePitchOption(GuidePitchSelectionKind kind, string label, Color accentColor, int harmonyPartIndex = -1)
+        {
+            Kind = kind;
+            Label = label;
+            AccentColor = accentColor;
+            HarmonyPartIndex = harmonyPartIndex;
+        }
+    }
+
     /// <summary>
-    /// Manages the guide pitch feature for vocals practice mode.
-    ///
-    /// <para>
-    /// Toggle state (which harmony part is active) lives here on the game thread. Selecting a part
-    /// publishes its pitch schedule to a <see cref="ToneChannel"/>; the audio backend renders the
-    /// tone against the song position, so it stays sample-accurate with the mixed stems without
-    /// any per-sample work here.
-    /// </para>
+    /// Manages the Per-Harmony Guide Pitch feature for vocals practice mode.
+    /// Solo vocals cycles: Off -> On.
+    /// Harmonies cycles:   Off -> Lead -> Harm 1 -> Harm 2 [-> Harm 3] -> All
+    /// (wired to sample-accurate <see cref="ToneChannel"/> schedules and decoupled from visual View Track isolation).
     /// </summary>
     public sealed class GuidePitchManager : IDisposable
     {
-        /// <summary>Volume of the guide pitch tone relative to the master mix.</summary>
-        private const double VOLUME = 0.35;
-
-        /// <summary>
-        /// Target duration for a full volume fade of the guide pitch tone, in seconds. Long enough
-        /// to avoid an audible click at note boundaries, short enough to stay tight against onsets.
-        /// </summary>
+        private const double VOLUME_SINGLE = 0.35;
+        private const double VOLUME_CHORD_VOICE = 0.22;
         private const double FADE_SECONDS = 0.015;
 
-        /// <summary>
-        /// Which harmony part (0-based) has guide pitch enabled.
-        /// -1 means off. For solo vocals only -1 and 0 are used.
-        /// </summary>
-        private int _enabledHarmonyIndex = -1;
-
-        private bool IsHarmony => _vocalsTrack.Instrument is Instrument.Harmony or Instrument.PartyVocals;
-
-        private readonly ToneChannel           _toneChannel;
-        private readonly VocalTrack            _vocalTrack;
-        private readonly VocalsTrack           _vocalsTrack;
+        private readonly ToneChannel _primaryChannel;
+        private readonly List<ToneChannel> _chordChannels = new();
+        private readonly VocalTrack _vocalTrack;
+        private readonly VocalsTrack _vocalsTrack;
+        private readonly VocalsPart _leadVocalPart;
+        private readonly List<GuidePitchOption> _options = new();
         private readonly Action<string, Color> _statusChanged;
 
-        /// <summary>
-        /// Creates the guide pitch for the song being practiced, or returns <see langword="null"/>
-        /// when it does not apply: the chart has no vocals, or the audio backend cannot supply a
-        /// tone channel. Guide pitch is optional, so a null result is an ordinary outcome and
-        /// leaves the rest of practice mode untouched.
-        /// </summary>
-        /// <param name="mixer">Mixer for the song being practiced.</param>
-        /// <param name="vocalTrack">Vocal track being practiced against.</param>
-        /// <param name="statusChanged">
-        /// Invoked with the status text and color whenever the selected part changes, and once up
-        /// front with the initial state.
-        /// </param>
-        public static GuidePitchManager Create(StemMixer mixer, VocalTrack vocalTrack,
+        private int _selectedOptionIndex;
+
+        public bool IsHarmonyMode { get; }
+        public IReadOnlyList<GuidePitchOption> Options => _options;
+        public int SelectedOptionIndex => _selectedOptionIndex;
+        public GuidePitchOption CurrentOption => _options[_selectedOptionIndex];
+        public string CurrentLabel => _options[_selectedOptionIndex].Label;
+
+        public static GuidePitchManager Create(
+            StemMixer mixer,
+            VocalTrack vocalTrack,
+            SongChart chart,
             Action<string, Color> statusChanged)
         {
-            // The vocal track object is left inactive for charts without vocals.
-            if (!vocalTrack.gameObject.activeSelf || vocalTrack.OriginalVocalsTrack == null)
+            if (mixer == null || vocalTrack == null || !vocalTrack.gameObject.activeSelf || vocalTrack.OriginalVocalsTrack == null)
             {
                 return null;
             }
 
-            var toneChannel = mixer.CreateToneChannel(VOLUME, FADE_SECONDS);
-            if (toneChannel == null)
+            var primaryChannel = mixer.CreateToneChannel(VOLUME_SINGLE, FADE_SECONDS);
+            if (primaryChannel == null)
             {
                 return null;
             }
 
-            var manager = new GuidePitchManager(toneChannel, vocalTrack, vocalTrack.OriginalVocalsTrack,
-                statusChanged);
+            var manager = new GuidePitchManager(mixer, primaryChannel, vocalTrack, vocalTrack.OriginalVocalsTrack, chart, statusChanged);
             manager.NotifyStatusChanged();
             return manager;
         }
 
-        private GuidePitchManager(ToneChannel toneChannel, VocalTrack vocalTrack, VocalsTrack vocalsTrack,
+        private GuidePitchManager(
+            StemMixer mixer,
+            ToneChannel primaryChannel,
+            VocalTrack vocalTrack,
+            VocalsTrack vocalsTrack,
+            SongChart chart,
             Action<string, Color> statusChanged)
         {
-            _toneChannel = toneChannel;
+            _primaryChannel = primaryChannel;
             _vocalTrack = vocalTrack;
             _vocalsTrack = vocalsTrack;
             _statusChanged = statusChanged;
-        }
 
-        /// <summary>
-        /// Cycles the guide pitch to the next state.
-        /// Solo vocals: Off → On → Off.
-        /// Harmonies:   Off → HARM1 → HARM2 → HARM3 → Off (skipping empty parts).
-        /// </summary>
-        public void ToggleGuidePitch()
-        {
-            var parts = _vocalsTrack.Parts;
-
-            if (!IsHarmony)
+            if (chart?.Vocals?.Parts != null && chart.Vocals.Parts.Count > 0 && chart.Vocals.Parts[0].NotePhrases.Count > 0)
             {
-                _enabledHarmonyIndex = _enabledHarmonyIndex < 0 ? 0 : -1;
+                _leadVocalPart = chart.Vocals.Parts[0];
+            }
+            else if (vocalsTrack.Parts.Count > 0)
+            {
+                _leadVocalPart = vocalsTrack.Parts[0];
+            }
+
+            int activeHarmParts = 0;
+            for (int i = 0; i < vocalsTrack.Parts.Count; i++)
+            {
+                if (vocalsTrack.Parts[i].NotePhrases.Count > 0)
+                {
+                    activeHarmParts++;
+                }
+            }
+
+            IsHarmonyMode = (vocalsTrack.Instrument is Instrument.Harmony or Instrument.PartyVocals) && activeHarmParts >= 2;
+
+            Color offColor = MaterialTokens.Hex("#A5ABB8");
+            Color teal = MaterialTokens.GetHarmonyPartAccent(0);
+            Color gold = MaterialTokens.GetHarmonyPartAccent(1);
+            Color sage = MaterialTokens.GetHarmonyPartAccent(2);
+            Color allColor = MaterialTokens.Hex("#F6F3EC");
+
+            _options.Add(new GuidePitchOption(GuidePitchSelectionKind.Off, "Off", offColor, -1));
+
+            if (!IsHarmonyMode)
+            {
+                _options.Add(new GuidePitchOption(GuidePitchSelectionKind.SoloOn, "On", teal, 0));
             }
             else
             {
-                int  next  = _enabledHarmonyIndex + 1;
-                bool found = false;
-                for (int i = 0; i < parts.Count; i++)
+                _options.Add(new GuidePitchOption(GuidePitchSelectionKind.Lead, "Lead", teal, 0));
+
+                if (vocalsTrack.Parts.Count > 0 && vocalsTrack.Parts[0].NotePhrases.Count > 0)
                 {
-                    int candidate = (next + i) % (parts.Count + 1); // +1 to include Off
-                    if (candidate >= parts.Count)
-                    {
-                        _enabledHarmonyIndex = -1;
-                        found = true;
-                        break;
-                    }
-                    if (parts[candidate].NotePhrases.Count > 0)
-                    {
-                        _enabledHarmonyIndex = candidate;
-                        found = true;
-                        break;
-                    }
+                    _options.Add(new GuidePitchOption(GuidePitchSelectionKind.Harmony1, "Harm 1", teal, 0));
                 }
-                if (!found)
+                if (vocalsTrack.Parts.Count > 1 && vocalsTrack.Parts[1].NotePhrases.Count > 0)
                 {
-                    _enabledHarmonyIndex = -1;
+                    _options.Add(new GuidePitchOption(GuidePitchSelectionKind.Harmony2, "Harm 2", gold, 1));
+                }
+                if (vocalsTrack.Parts.Count > 2 && vocalsTrack.Parts[2].NotePhrases.Count > 0)
+                {
+                    _options.Add(new GuidePitchOption(GuidePitchSelectionKind.Harmony3, "Harm 3", sage, 2));
+                }
+
+                _options.Add(new GuidePitchOption(GuidePitchSelectionKind.All, "All", allColor, -1));
+
+                // Allocate multi-voice tone channels for simultaneous "All" harmony chord playback
+                for (int i = 0; i < vocalsTrack.Parts.Count; i++)
+                {
+                    if (vocalsTrack.Parts[i].NotePhrases.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    var ch = mixer.CreateToneChannel(VOLUME_CHORD_VOICE, FADE_SECONDS);
+                    if (ch != null)
+                    {
+                        _chordChannels.Add(ch);
+                    }
                 }
             }
 
+            _selectedOptionIndex = 0;
+        }
+
+        public void ToggleGuidePitch()
+        {
+            SelectOptionIndex((_selectedOptionIndex + 1) % _options.Count);
+        }
+
+        public void SelectOptionIndex(int index)
+        {
+            if (_options.Count == 0)
+            {
+                return;
+            }
+
+            int clamped = Mathf.Clamp(index, 0, _options.Count - 1);
+            _selectedOptionIndex = clamped;
             PublishSchedule();
             NotifyStatusChanged();
         }
 
         public void Dispose()
         {
-            // Reset the vocal track's guide-pitch state in case it outlives this manager.
             if (_vocalTrack != null)
             {
                 _vocalTrack.SetGuidePitchPart(-1);
             }
 
-            _toneChannel.Dispose();
+            _primaryChannel?.Dispose();
+            foreach (var ch in _chordChannels)
+            {
+                ch?.Dispose();
+            }
+            _chordChannels.Clear();
         }
 
-        /// <summary>
-        /// Pushes the current part's schedule to the backend. A rejected schedule leaves the previous
-        /// one playing, which in practice mode means the tone keeps following the section the player
-        /// just left, so drop back to off rather than let it contradict the notes on screen.
-        /// </summary>
+        private void ClearAllSchedules()
+        {
+            _primaryChannel.SetSchedule(ReadOnlySpan<ToneSegment>.Empty);
+            foreach (var ch in _chordChannels)
+            {
+                ch.SetSchedule(ReadOnlySpan<ToneSegment>.Empty);
+            }
+        }
+
         private void PublishSchedule()
         {
-            if (_toneChannel.SetSchedule(VocalToneSchedule.Build(GetEnabledPart())))
+            ClearAllSchedules();
+
+            var opt = _options[_selectedOptionIndex];
+            switch (opt.Kind)
+            {
+                case GuidePitchSelectionKind.Off:
+                    return;
+
+                case GuidePitchSelectionKind.SoloOn:
+                {
+                    var part = _vocalsTrack.Parts.Count > 0 ? _vocalsTrack.Parts[0] : _leadVocalPart;
+                    PublishSinglePart(part);
+                    return;
+                }
+
+                case GuidePitchSelectionKind.Lead:
+                {
+                    var part = _leadVocalPart ?? (_vocalsTrack.Parts.Count > 0 ? _vocalsTrack.Parts[0] : null);
+                    PublishSinglePart(part);
+                    return;
+                }
+
+                case GuidePitchSelectionKind.Harmony1:
+                case GuidePitchSelectionKind.Harmony2:
+                case GuidePitchSelectionKind.Harmony3:
+                {
+                    int idx = opt.HarmonyPartIndex;
+                    var part = (idx >= 0 && idx < _vocalsTrack.Parts.Count) ? _vocalsTrack.Parts[idx] : null;
+                    PublishSinglePart(part);
+                    return;
+                }
+
+                case GuidePitchSelectionKind.All:
+                {
+                    int chIdx = 0;
+                    bool anySucceeded = false;
+                    for (int p = 0; p < _vocalsTrack.Parts.Count; p++)
+                    {
+                        var part = _vocalsTrack.Parts[p];
+                        if (part.NotePhrases.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        var schedule = VocalToneSchedule.Build(part);
+                        if (chIdx < _chordChannels.Count)
+                        {
+                            if (_chordChannels[chIdx].SetSchedule(schedule))
+                            {
+                                anySucceeded = true;
+                            }
+                            chIdx++;
+                        }
+                        else if (!anySucceeded)
+                        {
+                            anySucceeded = _primaryChannel.SetSchedule(schedule);
+                        }
+                    }
+
+                    if (!anySucceeded)
+                    {
+                        YargLogger.LogWarning("Could not update All-harmony guide pitch schedule; disabling it.");
+                        _selectedOptionIndex = 0;
+                        ClearAllSchedules();
+                    }
+                    return;
+                }
+            }
+        }
+
+        private void PublishSinglePart(VocalsPart part)
+        {
+            if (part != null && _primaryChannel.SetSchedule(VocalToneSchedule.Build(part)))
             {
                 return;
             }
 
             YargLogger.LogWarning("Could not update the guide pitch schedule; disabling it.");
-            _enabledHarmonyIndex = -1;
-            _toneChannel.SetSchedule(ReadOnlySpan<ToneSegment>.Empty);
+            _selectedOptionIndex = 0;
+            ClearAllSchedules();
         }
 
         private void NotifyStatusChanged()
         {
-            // Keep the vocal track's note visuals in sync: while guide pitch is on, note
-            // visuals of unselected harmony parts render desaturated.
-            _vocalTrack.SetGuidePitchPart(_enabledHarmonyIndex);
-
-            _statusChanged?.Invoke(GetStatusString(), GetStatusColor());
-        }
-
-        private string GetStatusString()
-        {
-            if (_enabledHarmonyIndex < 0)
-            {
-                return Localize.Key("Menu.Common.Off");
-            }
-
-            if (!IsHarmony)
-            {
-                return Localize.Key("Menu.Common.On");
-            }
-
-            return $"HARM{_enabledHarmonyIndex + 1}";
-        }
-
-        private Color GetStatusColor()
-        {
-            if (_enabledHarmonyIndex < 0 || !IsHarmony)
-            {
-                return Color.white;
-            }
-
-            int index = _enabledHarmonyIndex;
-            if (index < 0 || index >= _vocalTrack.Colors.Length)
-            {
-                return Color.white;
-            }
-
-            return _vocalTrack.Colors[index];
-        }
-
-        private VocalsPart GetEnabledPart()
-        {
-            if (_enabledHarmonyIndex < 0 || _enabledHarmonyIndex >= _vocalsTrack.Parts.Count)
-            {
-                return null;
-            }
-
-            return _vocalsTrack.Parts[_enabledHarmonyIndex];
+            var opt = _options[_selectedOptionIndex];
+            _vocalTrack?.SetGuidePitchPart(opt.HarmonyPartIndex);
+            _statusChanged?.Invoke(opt.Label, opt.AccentColor);
         }
     }
 }

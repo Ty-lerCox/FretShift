@@ -10,6 +10,7 @@ namespace YARG.Gameplay.Visuals
 {
     public class VocalStaticLyricPhraseElement : BaseElement // not a VocalElement because it doesn't scroll along the highway
     {
+        public const float STATIC_FONT_SIZE = 3.65f;
         private const double EARLY_HIGHLIGHT_DURATION = 0.5d;
 
         public sealed class PreparedPhrase
@@ -50,10 +51,12 @@ namespace YARG.Gameplay.Visuals
 
         private PreparedPhrase _preparedPhrase;
         private float _x;
+        private int _harmonyIndex;
         private int _lastRenderState = int.MinValue;
 
         private Utf16ValueStringBuilder _builder;
 
+        public int HarmonyIndex => _harmonyIndex;
         public override double ElementTime => _preparedPhrase.Phrase.Lyrics[0].Time;
 
         [SerializeField]
@@ -63,12 +66,36 @@ namespace YARG.Gameplay.Visuals
 
         public double Duration => _preparedPhrase.Duration;
 
-        public void Initialize(PreparedPhrase preparedPhrase, float x)
+        public static void ConfigureStaticTypography(TextMeshPro tmp, Material sharedFadeMat = null)
+        {
+            if (tmp == null)
+            {
+                return;
+            }
+
+            tmp.fontSize = STATIC_FONT_SIZE;
+            tmp.fontStyle |= FontStyles.Bold;
+            tmp.textWrappingMode = TextWrappingModes.NoWrap;
+            tmp.overflowMode = TextOverflowModes.Overflow;
+            if (tmp.rectTransform != null)
+            {
+                tmp.rectTransform.sizeDelta = new Vector2(24f, 1.60f);
+            }
+
+            if (sharedFadeMat != null)
+            {
+                tmp.fontSharedMaterial = sharedFadeMat;
+            }
+        }
+
+        public void Initialize(PreparedPhrase preparedPhrase, float x, int harmonyIndex = 0, Material sharedFadeMat = null)
         {
             _preparedPhrase = preparedPhrase;
             _x = x;
+            _harmonyIndex = harmonyIndex;
             _builder = ZString.CreateStringBuilder(false);
             _lastRenderState = int.MinValue;
+            ConfigureStaticTypography(_phraseText, sharedFadeMat);
         }
 
         protected override void InitializeElement()
@@ -102,7 +129,7 @@ namespace YARG.Gameplay.Visuals
             _lastRenderState = renderState;
             _builder.Clear();
 
-            AddSyllablesToBuilder(_preparedPhrase.Syllables, GameManager.VisualTime, ref _builder);
+            AddSyllablesToBuilder(_preparedPhrase.Syllables, GameManager.VisualTime, ref _builder, _harmonyIndex);
 
             _phraseText.SetText(_builder);
         }
@@ -114,6 +141,39 @@ namespace YARG.Gameplay.Visuals
 
         protected override void HideElement()
         {
+        }
+
+        public bool TryGetRenderedGlyphWorldBounds(out Bounds worldBounds)
+        {
+            worldBounds = default;
+            if (_phraseText == null || string.IsNullOrWhiteSpace(_phraseText.text))
+            {
+                return false;
+            }
+
+            _phraseText.ForceMeshUpdate();
+            if (_phraseText.textInfo == null || _phraseText.textInfo.characterCount == 0)
+            {
+                return false;
+            }
+
+            Bounds tb = _phraseText.textBounds;
+            if (tb.size.sqrMagnitude <= 0.00001f)
+            {
+                return false;
+            }
+
+            Transform t = _phraseText.transform;
+            Vector3 c0 = t.TransformPoint(new Vector3(tb.min.x, tb.min.y, 0f));
+            Vector3 c1 = t.TransformPoint(new Vector3(tb.max.x, tb.min.y, 0f));
+            Vector3 c2 = t.TransformPoint(new Vector3(tb.min.x, tb.max.y, 0f));
+            Vector3 c3 = t.TransformPoint(new Vector3(tb.max.x, tb.max.y, 0f));
+
+            worldBounds = new Bounds(c0, Vector3.zero);
+            worldBounds.Encapsulate(c1);
+            worldBounds.Encapsulate(c2);
+            worldBounds.Encapsulate(c3);
+            return true;
         }
 
         private int GetRenderState()
