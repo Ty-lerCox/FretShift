@@ -28,6 +28,7 @@ namespace YARG.UI.Material10Ft.Settings
         RealGuitarStringColorsStrip,
         VocalMicQuickBind,
         VocalRangeQuickSet,
+        SoftwareUpdateCheck,
     }
 
     public enum SettingsButtonSafety
@@ -365,7 +366,24 @@ namespace YARG.UI.Material10Ft.Settings
                 SearchHaystack = BuildHaystack("My Vocal Range Auto-Fit", "vocals range singer bass baritone baritenor tenor alto soprano transpose autofit key", "VocalRange", cSound.Label, soundInputSub.Label, "Sound", "Input"),
             }, insertAt: 1);
 
-            //    c) Quick-access Input & Polling references in Devices & Input -> Input & Polling
+            //    c) FretShift Version & 1-Click Delta Auto-Update entry in General -> System (11A)
+            var systemSub = cGeneral.SubTabs[5];
+            AddEntry(systemSub, new SettingsCatalogEntry
+            {
+                Key = "FretShift:SoftwareUpdateCheck",
+                Kind = SettingsEntryKind.SoftwareUpdateCheck,
+                CategoryIndex = CAT_GENERAL,
+                SubTabIndex = 5,
+                CategoryLabel = cGeneral.Label,
+                SubTabLabel = systemSub.Label,
+                SourceTabName = "General",
+                SourceHeaderName = "Other",
+                DisplayName = "FretShift Version & Updates",
+                Description = "View installed FretShift version and check fretshift.web.app for 1-click delta updates.",
+                SearchHaystack = BuildHaystack("FretShift Version & Updates", "check for updates auto updater patch release notes version about system", "SoftwareUpdateCheck", cGeneral.Label, systemSub.Label, "General", "Other"),
+            }, insertAt: 0);
+
+            //    d) Quick-access Input & Polling references in Devices & Input -> Input & Polling
             var inputQuickSub = cDevices.SubTabs[1];
             AddReferenceMirror(inputQuickSub, nameof(SettingsManager.Settings.InputPollingFrequency), defaults);
             AddReferenceMirror(inputQuickSub, nameof(SettingsManager.Settings.PauseOnDeviceDisconnect), defaults);

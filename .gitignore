@@ -45,6 +45,9 @@ ExportedObj/
 !/Native/YargAudio/tests/GainIntegration/GainIntegration.csproj
 /Native/YargAudio/tests/GainIntegration/[Bb]in/
 /Native/YargAudio/tests/GainIntegration/[Oo]bj/
+!/Native/FretShiftUpdater/FretShiftUpdater.csproj
+/Native/FretShiftUpdater/[Bb]in/
+/Native/FretShiftUpdater/[Oo]bj/
 /scripts/NativeBuild/[Bb]in/
 /scripts/NativeBuild/[Oo]bj/
 *.unityproj

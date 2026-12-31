@@ -26,6 +26,7 @@ using YARG.Player;
 using YARG.Settings;
 using YARG.Settings.Types;
 using YARG.Song;
+using YARG.Updates;
 
 namespace YARG.UI.Material10Ft.Settings
 {
@@ -540,13 +541,23 @@ namespace YARG.UI.Material10Ft.Settings
             _lastRenderedCategoryIndex = -1;
             _lastRenderedSubTabIndex = -1;
             SongContainer.LibraryRefreshed += HandleLibraryRefreshed;
+            UpdateService.StateChanged += HandleUpdateServiceStateChanged;
         }
 
         protected override void OnScreenClosed()
         {
             SongContainer.LibraryRefreshed -= HandleLibraryRefreshed;
+            UpdateService.StateChanged -= HandleUpdateServiceStateChanged;
             _popover?.Close();
             _previewHost?.DeactivateTrackWorld();
+        }
+
+        private void HandleUpdateServiceStateChanged()
+        {
+            if (isActiveAndEnabled)
+            {
+                MarkDirty();
+            }
         }
 
         private void HandleLibraryRefreshed()
@@ -1094,6 +1105,113 @@ namespace YARG.UI.Material10Ft.Settings
             string sub = showCategoryBreadcrumb
                 ? $"{e.CategoryLabel} > {e.SubTabLabel}  ·  {e.Description}"
                 : e.Description;
+
+            if (e.Kind == SettingsEntryKind.SoftwareUpdateCheck)
+            {
+                var svc = UpdateService.Instance;
+                string dot = MaterialTokens.MidDot();
+                string ver = svc.CurrentVersionString;
+                string statusSub;
+                string primaryLabel;
+                Action primaryAction;
+
+                if (svc.IsOfflineModeActive)
+                {
+                    statusSub = $"Installed: FretShift v{ver} {dot} Offline mode active";
+                    primaryLabel = "Check for Updates";
+                    primaryAction = () => svc.CheckForUpdatesManual();
+                }
+                else
+                {
+                    switch (svc.State)
+                    {
+                        case UpdateServiceState.Checking:
+                        case UpdateServiceState.Planning:
+                            statusSub = $"Installed: FretShift v{ver} {dot} Checking fretshift.web.app...";
+                            primaryLabel = "Checking...";
+                            primaryAction = () => { };
+                            break;
+
+                        case UpdateServiceState.UpToDate:
+                            statusSub = $"Installed: FretShift v{ver} {dot} Up to date on stable channel";
+                            primaryLabel = "Check for Updates";
+                            primaryAction = () => svc.CheckForUpdatesManual();
+                            break;
+
+                        case UpdateServiceState.UpdateAvailable:
+                            string sizeTxt = svc.DeltaPlan != null && !svc.RequiresManualFallback
+                                ? $"{UpdateDeltaEngine.FormatBytes(svc.DeltaPlan.DownloadBytes)} delta"
+                                : "Manual package";
+                            statusSub = $"Update v{svc.TargetVersionString} available ({sizeTxt}) {dot} Installed: v{ver}";
+                            primaryLabel = $"Update to v{svc.TargetVersionString}";
+                            primaryAction = () => UpdateModal10Ft.Show();
+                            break;
+
+                        case UpdateServiceState.Downloading:
+                        case UpdateServiceState.Verifying:
+                            int pct = Mathf.Clamp(Mathf.RoundToInt((float) ((svc.LatestProgress?.Fraction ?? 0.0) * 100.0)), 0, 100);
+                            statusSub = $"Downloading FretShift v{svc.TargetVersionString} ({pct}%) {dot} Installed: v{ver}";
+                            primaryLabel = "View Progress";
+                            primaryAction = () => UpdateModal10Ft.Show();
+                            break;
+
+                        case UpdateServiceState.ReadyToRestart:
+                        case UpdateServiceState.LaunchingUpdater:
+                            statusSub = $"FretShift v{svc.TargetVersionString} verified and staged {dot} Ready to restart";
+                            primaryLabel = "Restart to Update";
+                            primaryAction = () => UpdateModal10Ft.Show();
+                            break;
+
+                        case UpdateServiceState.Error:
+                            statusSub = $"Installed: FretShift v{ver} {dot} {svc.LastErrorMessage ?? "Check failed"}";
+                            primaryLabel = "Check for Updates";
+                            primaryAction = () => svc.CheckForUpdatesManual();
+                            break;
+
+                        default:
+                            statusSub = $"Installed: FretShift v{ver} {dot} Channel: stable";
+                            primaryLabel = "Check for Updates";
+                            primaryAction = () => svc.CheckForUpdatesManual();
+                            break;
+                    }
+                }
+
+                if (showCategoryBreadcrumb)
+                {
+                    statusSub = $"{e.CategoryLabel} > {e.SubTabLabel}  {dot}  {statusSub}";
+                }
+
+                var chips = new List<SettingsActionChipSpec>
+                {
+                    new SettingsActionChipSpec(
+                        "CheckForUpdates",
+                        primaryLabel,
+                        MaterialTokens.Primary,
+                        MaterialTokens.OnPrimary,
+                        primaryAction,
+                        SettingsButtonSafety.OpensPopover),
+                    new SettingsActionChipSpec(
+                        "OpenReleaseNotes",
+                        "Release Notes",
+                        MaterialTokens.SurfaceContainerHigh,
+                        MaterialTokens.OnSurface,
+                        () => svc.OpenFallbackDownloadPage(),
+                        SettingsButtonSafety.OpensOsFolder),
+                };
+
+                var row = _rowPool.RentAction();
+                row.Bind(
+                    e.Key,
+                    $"FretShift v{ver}  {dot}  Software Updates",
+                    statusSub,
+                    "Check https://fretshift.web.app/updates/stable.json for verified SHA-256 delta updates.",
+                    "Click Check for Updates",
+                    chips,
+                    OnRowFocused,
+                    OnRowValueMutated);
+                _activeRows.Add(row);
+                return;
+            }
 
             if (e.Kind == SettingsEntryKind.VocalMicQuickBind)
             {

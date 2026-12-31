@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Cysharp.Threading.Tasks;
+using DG.Tweening;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -19,6 +20,7 @@ using YARG.Settings;
 using YARG.Song;
 using YARG.Tour;
 using YARG.UI.Material10Ft;
+using YARG.Updates;
 
 namespace YARG.Menu.Main
 {
@@ -45,6 +47,12 @@ namespace YARG.Menu.Main
 
         private RectTransform _nowPlayingPill = null!;
         private TextMeshProUGUI _nowPlayingTxt = null!;
+
+        private RectTransform _updatePill = null!;
+        private SdfRoundedImage _updatePillBg = null!;
+        private CanvasGroup _updatePillGroup = null!;
+        private Image? _updatePillIcon;
+        private TextMeshProUGUI _updatePillTxt = null!;
 
         private RectTransform _accountPill = null!;
         private TextMeshProUGUI _accountAvatarTxt = null!;
@@ -92,6 +100,8 @@ namespace YARG.Menu.Main
 
         private void Start()
         {
+            UpdateService.EnsureInitialized();
+
             if (_versionText != null && GlobalVariables.Instance != null)
             {
                 _versionText.text = GlobalVariables.Instance.CurrentVersion;
@@ -141,6 +151,8 @@ namespace YARG.Menu.Main
             InstrumentRigService.RigsChanged += HandleRigsChanged;
             AccountContainer.AccountsChanged += HandleAccountsChanged;
             SongContainer.LibraryRefreshed += HandleLibraryRefreshed;
+            UpdateService.StateChanged += HandleUpdateServiceStateChanged;
+            UpdateService.ProgressChanged += HandleUpdateServiceProgressChanged;
             YARG.Online.OnlineSessionManager.SessionStateChanged += HandleOnlineStateChanged;
             YARG.Online.OnlineSessionManager.SetLocalActivity(YARG.Core.Networking.Protocol.OnlinePeerActivity.InMainMenu);
             if (!YARG.Online.OnlineSessionManager.IsOnline)
@@ -156,6 +168,8 @@ namespace YARG.Menu.Main
             InstrumentRigService.RigsChanged -= HandleRigsChanged;
             AccountContainer.AccountsChanged -= HandleAccountsChanged;
             SongContainer.LibraryRefreshed -= HandleLibraryRefreshed;
+            UpdateService.StateChanged -= HandleUpdateServiceStateChanged;
+            UpdateService.ProgressChanged -= HandleUpdateServiceProgressChanged;
             YARG.Online.OnlineSessionManager.SessionStateChanged -= HandleOnlineStateChanged;
             if (!YARG.Online.OnlineSessionManager.IsOnline)
             {
@@ -168,6 +182,8 @@ namespace YARG.Menu.Main
         private void HandleAccountsChanged() => MarkDirty();
         private void HandleOnlineStateChanged() => MarkDirty();
         private void OnLineupChanged(YargPlayer _) => MarkDirty();
+        private void HandleUpdateServiceStateChanged() => BindUpdateHeaderPill();
+        private void HandleUpdateServiceProgressChanged(UpdateProgress _) => BindUpdateHeaderPill();
 
         protected override void Update()
         {
@@ -382,6 +398,24 @@ namespace YARG.Menu.Main
 
             MaterialLayout.CreateSpacer(bar, flexW: true);
 
+            // Seamless Stage Noir Auto-Update Pill (hidden unless an update is available, downloading, or staged)
+            _updatePillBg = MaterialLayout.CreateSdfPill(
+                bar,
+                "UpdateStatusPill",
+                MaterialTokens.PrimaryContainer,
+                borderColor: MaterialTokens.Primary,
+                borderThickness: 1.5f,
+                raycastTarget: true);
+            _updatePill = _updatePillBg.rectTransform;
+            _updatePillGroup = _updatePill.gameObject.AddComponent<CanvasGroup>();
+            MaterialLayout.SetLayout(_updatePill, height: 46f, flexW: 0f, flexH: 0f);
+            MaterialLayout.AddHLayout(_updatePill, spacing: 9f, padding: new RectOffset(18, 20, 0, 0), align: TextAnchor.MiddleCenter);
+            _updatePillIcon = MaterialLayout.CreateIcon(_updatePill, "auto_awesome", 18f, MaterialTokens.Primary);
+            _updatePillTxt = MaterialLayout.CreateText(_updatePill, string.Empty, 14.5f, MaterialTokens.OnPrimaryContainer, FontWeight.Bold, allowOverflow: true);
+            MaterialLayout.SetLayout(_updatePillTxt, height: 22f, flexW: 0f, flexH: 0f);
+            MaterialLayout.MakeInteractive(_updatePill, () => UpdateModal10Ft.Show());
+            _updatePill.gameObject.SetActive(false);
+
             // Optional Now Playing Pill
             _nowPlayingPill = MaterialLayout.CreateSdfPill(bar, "NowPlayingPill", MaterialTokens.GlassChip, raycastTarget: true).rectTransform;
             MaterialLayout.SetLayout(_nowPlayingPill, height: 44f, flexW: 0f, flexH: 0f);
@@ -540,6 +574,7 @@ namespace YARG.Menu.Main
             int bandEra = band?.CurrentEra ?? 1;
 
             BindTopStatusAndAccount(activeAcct, band, totalSongs, dot);
+            BindUpdateHeaderPill();
             BindNowPlaying();
 
             int lanCount = YARG.Online.OnlineSessionManager.DiscoveredLanLobbies.Count;
@@ -676,6 +711,116 @@ namespace YARG.Menu.Main
             _nowPlayingPill.gameObject.SetActive(true);
             string dot = MaterialTokens.MidDot();
             _nowPlayingTxt.text = $"<b>{np.Name}</b> <color=#B8B2A8>{dot} {np.Artist}</color>";
+        }
+
+        private void BindUpdateHeaderPill()
+        {
+            if (_updatePill == null)
+            {
+                return;
+            }
+
+            if (!UpdateService.HasInstance)
+            {
+                _updatePill.gameObject.SetActive(false);
+                return;
+            }
+
+            var svc = UpdateService.Instance;
+            bool shouldShow = svc.State is UpdateServiceState.UpdateAvailable
+                or UpdateServiceState.Downloading
+                or UpdateServiceState.Verifying
+                or UpdateServiceState.ReadyToRestart
+                or UpdateServiceState.LaunchingUpdater
+                || (svc.State == UpdateServiceState.Error && svc.DeltaPlan != null);
+
+            if (!shouldShow)
+            {
+                _updatePillGroup.DOKill();
+                _updatePill.gameObject.SetActive(false);
+                return;
+            }
+
+            bool wasHidden = !_updatePill.gameObject.activeSelf;
+            string dot = MaterialTokens.MidDot();
+            string ver = svc.TargetVersionString;
+
+            if (svc.State is UpdateServiceState.ReadyToRestart or UpdateServiceState.LaunchingUpdater)
+            {
+                _updatePillBg.SetGradient(MaterialTokens.Primary, MaterialTokens.PrimaryGradientEnd, horizontal: false);
+                _updatePillBg.SetBorder(1.5f, MaterialTokens.WithAlpha(Color.white, 0.35f));
+                _updatePillBg.SetElevationShadow(16f, -5f, 0.34f, goldGlow: true);
+                _updatePillTxt.color = MaterialTokens.OnPrimary;
+                _updatePillTxt.text = $"Restart to Update {dot} v{ver}";
+                SetUpdatePillIcon("restart_alt", MaterialTokens.OnPrimary);
+            }
+            else if (svc.State is UpdateServiceState.Downloading or UpdateServiceState.Verifying)
+            {
+                _updatePillBg.ClearGradient();
+                _updatePillBg.color = MaterialTokens.PrimaryContainer;
+                _updatePillBg.SetBorder(1.5f, MaterialTokens.Primary);
+                _updatePillBg.SetElevationShadow(12f, -4f, 0.24f, goldGlow: true);
+                _updatePillTxt.color = MaterialTokens.OnPrimaryContainer;
+                int pct = Mathf.Clamp(Mathf.RoundToInt((float) ((svc.LatestProgress?.Fraction ?? 0.0) * 100.0)), 0, 100);
+                _updatePillTxt.text = svc.State == UpdateServiceState.Verifying
+                    ? $"Verifying v{ver} {dot} {pct}%"
+                    : $"Downloading v{ver} {dot} {pct}%";
+                SetUpdatePillIcon("sync", MaterialTokens.Primary);
+            }
+            else if (svc.State == UpdateServiceState.Error)
+            {
+                _updatePillBg.ClearGradient();
+                _updatePillBg.color = MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.18f);
+                _updatePillBg.SetBorder(1.5f, MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.65f));
+                _updatePillBg.ClearShadow();
+                _updatePillTxt.color = MaterialTokens.ErrorWarmCrimson;
+                _updatePillTxt.text = $"Update Retry {dot} v{ver}";
+                SetUpdatePillIcon("warning", MaterialTokens.ErrorWarmCrimson);
+            }
+            else
+            {
+                _updatePillBg.ClearGradient();
+                _updatePillBg.color = MaterialTokens.PrimaryContainer;
+                _updatePillBg.SetBorder(1.5f, MaterialTokens.Primary);
+                _updatePillBg.SetElevationShadow(14f, -4f, 0.28f, goldGlow: true);
+                _updatePillTxt.color = MaterialTokens.OnPrimaryContainer;
+                _updatePillTxt.text = $"Update Available {dot} v{ver}";
+                SetUpdatePillIcon("auto_awesome", MaterialTokens.Primary);
+            }
+
+            if (wasHidden)
+            {
+                _updatePillGroup.DOKill();
+                _updatePill.gameObject.SetActive(true);
+                if (!MaterialMotion.ReducedMotion && _updatePill.gameObject.activeInHierarchy)
+                {
+                    _updatePillGroup.alpha = 0f;
+                    _updatePillGroup.DOFade(1f, 0.22f)
+                        .SetEase(Ease.OutCubic)
+                        .SetUpdate(true)
+                        .SetLink(_updatePill.gameObject);
+                }
+                else
+                {
+                    _updatePillGroup.alpha = 1f;
+                }
+            }
+        }
+
+        private void SetUpdatePillIcon(string iconName, Color tint)
+        {
+            if (_updatePillIcon == null)
+            {
+                return;
+            }
+
+            Sprite? sp = V3AssetCache.GetIconSprite(iconName);
+            if (sp != null)
+            {
+                _updatePillIcon.sprite = sp;
+                _updatePillIcon.gameObject.SetActive(true);
+            }
+            _updatePillIcon.color = tint;
         }
 
         private static BandRecord? ResolveMainMenuBand(
