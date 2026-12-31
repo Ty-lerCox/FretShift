@@ -232,6 +232,72 @@ namespace YARG.Gameplay.Visuals
                 out screenRect);
         }
 
+        /// <summary>
+        /// Projects each active visible fret number and capo label within the horizontal screen span into
+        /// bottom-up screen pixels (ordered left-to-right by screen X) for overlap and bottom-clip verification.
+        /// </summary>
+        public List<(string Label, Rect ScreenRect)> GetVisibleFretLabelScreenRects(
+            HighwayCameraRendering rendering,
+            Camera trackCamera)
+        {
+            var results = new List<(string Label, Rect ScreenRect)>();
+            if (rendering == null || trackCamera == null)
+            {
+                return results;
+            }
+
+            void TryAddLabel(TextMeshPro tmp)
+            {
+                if (tmp == null || !tmp.gameObject.activeInHierarchy || string.IsNullOrWhiteSpace(tmp.text))
+                {
+                    return;
+                }
+
+                tmp.ForceMeshUpdate();
+                Bounds tb = tmp.textBounds;
+                Vector3 c = tb.center;
+                Vector3 ext = tb.extents;
+                if (ext.x < 0.005f || ext.y < 0.005f)
+                {
+                    Vector2 pref = tmp.GetPreferredValues(tmp.text);
+                    c = Vector3.zero;
+                    ext = new Vector3(Mathf.Max(0.02f, pref.x * 0.5f), Mathf.Max(0.02f, pref.y * 0.5f), 0f);
+                }
+                var t = tmp.transform;
+                var corners = new[]
+                {
+                    t.TransformPoint(new Vector3(c.x - ext.x, c.y - ext.y, 0f)),
+                    t.TransformPoint(new Vector3(c.x + ext.x, c.y - ext.y, 0f)),
+                    t.TransformPoint(new Vector3(c.x + ext.x, c.y + ext.y, 0f)),
+                    t.TransformPoint(new Vector3(c.x - ext.x, c.y + ext.y, 0f)),
+                };
+                if (!rendering.TryProjectTrackWorldPointsToScreen(trackCamera, corners, out Rect sr))
+                {
+                    return;
+                }
+
+                // Only include labels inside this highway's visible horizontal span
+                if (sr.xMax < 8f || sr.xMin > Screen.width - 8f)
+                {
+                    return;
+                }
+
+                results.Add((tmp.text.Replace("\n", " "), sr));
+            }
+
+            if (_fretNumbers != null)
+            {
+                for (int f = 1; f < _fretNumbers.Length; f++)
+                {
+                    TryAddLabel(_fretNumbers[f]);
+                }
+            }
+
+            TryAddLabel(_capoBarLabel);
+            results.Sort((a, b) => a.ScreenRect.center.x.CompareTo(b.ScreenRect.center.x));
+            return results;
+        }
+
         private bool TryProjectLocalBox(
             HighwayCameraRendering rendering,
             Camera trackCamera,
@@ -977,6 +1043,13 @@ namespace YARG.Gameplay.Visuals
 
             int capo = EffectiveCapo;
             bool relativePrimary = CapoRelativeFrets;
+            bool rocksmithView = _player != null && _player.UsesRocksmithView;
+            // On Zoom on the Hand (yawed CloseNeckCamera), place fret labels cleanly along the dark fretboard
+            // floor behind strikeZ so even high frets in 3P multiplayer stay comfortably above the bottom edge.
+            float labelZ = rocksmithView ? (strikeZ + 0.165f) : (strikeZ - 0.095f);
+            float labelHalfWindow = rocksmithView ? WINDOW_WIDTH * 0.45f : WINDOW_WIDTH * 0.72f;
+            float fretLabelBaseScale = rocksmithView ? (FretWidth / 0.52f) : (FretWidth / 0.38f);
+            float capoLabelBaseScale = rocksmithView ? (FretWidth / 0.56f) : (FretWidth / 0.44f);
 
             for (int f = 0; f <= MAX_FRET; f++)
             {
@@ -1024,27 +1097,36 @@ namespace YARG.Gameplay.Visuals
                 {
                     float nx = FretToX(f - 0.5f);
                     bool lockedByCapo = capo > 0 && f <= capo;
-                    bool show = Mathf.Abs(nx) <= halfWindow && !(capo > 0 && f == capo);
+                    bool show = Mathf.Abs(nx) <= labelHalfWindow && !(capo > 0 && f == capo);
                     number.gameObject.SetActive(show);
                     if (show)
                     {
                         if (lockedByCapo)
                         {
                             number.text = f.ToString();
+                            number.lineSpacing = 0f;
                             number.color = BehindCapoNumberColor;
                         }
                         else
                         {
                             string primary = RealGuitarTranspose.FormatPrimaryFretLabel(f, capo, relativePrimary);
                             string hint = RealGuitarTranspose.FormatSecondaryFretHint(f, capo, relativePrimary);
-                            number.text = hint.Length > 0 && f <= capo + 7
-                                ? $"{primary}<size=56%> {hint}</size>"
-                                : primary;
+                            // Stack secondary capo hint cleanly below the primary fret number so adjacent frets never collide.
+                            if (hint.Length > 0 && f <= capo + 7)
+                            {
+                                number.text = $"{primary}\n<size=46%>{hint}</size>";
+                                number.lineSpacing = -18f;
+                            }
+                            else
+                            {
+                                number.text = primary;
+                                number.lineSpacing = 0f;
+                            }
                             bool inHand = f > HandLow + 0.5f && f < HandHigh + 0.5f;
                             number.color = inHand ? HandNumberColor : OtherNumberColor;
                         }
-                        ScaleWithFret(number, FretWidth / 0.33f);
-                        number.transform.localPosition = new Vector3(nx, 0.003f, strikeZ - 0.16f);
+                        FitLabelInsideFret(number, fretLabelBaseScale, maxFretFraction: rocksmithView ? 0.64f : 0.72f);
+                        number.transform.localPosition = new Vector3(nx, 0.003f, labelZ);
                     }
                 }
             }
@@ -1053,10 +1135,15 @@ namespace YARG.Gameplay.Visuals
             if (_capoBarMetal != null && _capoBarPad != null && _capoBarLabel != null)
             {
                 float capoX = capo > 0 ? FretToX(capo - 0.14f) : 0f;
+                // Offset label clear of the 3D Capo clamp bar and keep it in front of the bar on yawed
+                // CloseNeckCamera so the vertical gold bar never occludes "CAPO N".
+                float capoLabelX = capo > 0 ? FretToX(capo - (rocksmithView ? 0.66f : 0.52f)) : 0f;
+                float capoLabelZ = rocksmithView ? (strikeZ - 0.035f) : labelZ;
                 bool showCapoBar = capo > 0 && Mathf.Abs(capoX) <= halfWindow + FretWidth * 0.5f;
+                bool showCapoLabel = showCapoBar && Mathf.Abs(capoLabelX) <= labelHalfWindow + (rocksmithView ? FretWidth * 0.35f : 0f);
                 _capoBarMetal.gameObject.SetActive(showCapoBar);
                 _capoBarPad.gameObject.SetActive(showCapoBar);
-                _capoBarLabel.gameObject.SetActive(showCapoBar);
+                _capoBarLabel.gameObject.SetActive(showCapoLabel);
                 if (showCapoBar)
                 {
                     float barWidth = Mathf.Clamp(FretWidth * 0.22f, 0.032f, 0.095f);
@@ -1069,10 +1156,14 @@ namespace YARG.Gameplay.Visuals
                     _capoBarMetal.localPosition = new Vector3(capoX, barHeight * 0.50f, strikeZ - 0.008f);
                     SetColor(_capoBarMetalRenderer, StudioGoldCapoColor);
 
-                    _capoBarLabel.text = $"CAPO {capo}";
-                    _capoBarLabel.color = StudioGoldCapoColor;
-                    ScaleWithFret(_capoBarLabel, Mathf.Clamp(FretWidth / 0.36f, 0.65f, 1.25f));
-                    _capoBarLabel.transform.localPosition = new Vector3(FretToX(capo - 0.5f), 0.004f, strikeZ - 0.16f);
+                    if (showCapoLabel)
+                    {
+                        _capoBarLabel.text = $"CAPO\n{capo}";
+                        _capoBarLabel.lineSpacing = -20f;
+                        _capoBarLabel.color = StudioGoldCapoColor;
+                        FitLabelInsideFret(_capoBarLabel, capoLabelBaseScale, maxFretFraction: rocksmithView ? 0.62f : 0.72f);
+                        _capoBarLabel.transform.localPosition = new Vector3(capoLabelX, 0.004f, capoLabelZ);
+                    }
                 }
             }
 
@@ -1130,10 +1221,16 @@ namespace YARG.Gameplay.Visuals
             }
         }
 
-        /// <summary>Scales a label with the fret width so numbers stay inside their fret when zoomed.</summary>
-        private static void ScaleWithFret(TextMeshPro text, float scale)
+        /// <summary>Scales a label with the fret width and strictly clamps preferred width inside its fret cell.</summary>
+        private void FitLabelInsideFret(TextMeshPro text, float baseScale, float maxFretFraction = 0.72f)
         {
-            float s = Mathf.Clamp(scale, 0.5f, 1.5f);
+            float s = Mathf.Clamp(baseScale, 0.34f, 1.15f);
+            Vector2 pref = text.GetPreferredValues(text.text);
+            float maxW = Mathf.Max(0.06f, FretWidth * maxFretFraction);
+            if (pref.x > 0.001f && (pref.x * s) > maxW)
+            {
+                s = Mathf.Clamp(maxW / pref.x, 0.24f, s);
+            }
             text.transform.localScale = new Vector3(s, s, s);
         }
 

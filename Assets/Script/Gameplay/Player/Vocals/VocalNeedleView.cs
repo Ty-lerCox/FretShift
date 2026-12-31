@@ -204,7 +204,9 @@ namespace YARG.Gameplay.Player
             var position = _positionRoot.localPosition;
             position.x = _initialPosition.x + _duetOffset.x;
             position.y = _initialPosition.y + _duetOffset.y;
-            float desiredZ = gameManager.VocalTrack.GetPosForPitch(pitch) + _duetOffset.z;
+            float desiredZ = (onNote && target != null && !target.IsNonPitched)
+                ? gameManager.VocalTrack.GetRenderedNoteZ(target, gameManager.VisualTime, pitch)
+                : gameManager.VocalTrack.GetPosForPitch(pitch);
             position.z = justAppeared
                 ? desiredZ
                 : Mathf.Lerp(position.z, desiredZ, Time.deltaTime * positionRate);

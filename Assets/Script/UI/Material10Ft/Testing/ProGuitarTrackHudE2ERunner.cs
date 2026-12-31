@@ -236,6 +236,7 @@ namespace YARG.UI.Material10Ft.Testing
                     Canvas.ForceUpdateCanvases();
 
                     VerifyNonOverlap("Scenario1_SoloZoomZeroOverlap", pg1, hud1, out string hRectStr, out string nRectStr);
+                    VerifyFretLabelsUnclippedAndNonOverlapping("Scenario1_SoloZoomFretLabelsClean", pg1);
                     _report.SoloZoomHudRect = hRectStr;
                     _report.SoloZoomNeckRect = nRectStr;
                     _report.SoloZoomPlacementZone = hud1.ActivePlacementZone;
@@ -285,6 +286,7 @@ namespace YARG.UI.Material10Ft.Testing
                         $"visible={pg2.TrackHud.IsVisible}, mult={pg2.TrackHud.DisplayedMultiplier}, spActive={pg2.TrackHud.IsStarPowerActive}, dbg=({pg2.TrackHud.VisibilityDebug})");
 
                     VerifyNonOverlap("Scenario2_StandardNeckLeftyZeroOverlap", pg2, pg2.TrackHud, out string hRectStr2, out _);
+                    VerifyFretLabelsUnclippedAndNonOverlapping("Scenario2_LeftyNeckFretLabelsClean", pg2);
                     _report.LeftyNeckHudRect = hRectStr2;
                     _report.LeftyNeckPlacementZone = pg2.TrackHud.ActivePlacementZone;
 
@@ -333,6 +335,7 @@ namespace YARG.UI.Material10Ft.Testing
                     Canvas.ForceUpdateCanvases();
 
                     VerifyNonOverlap("Scenario3_MultiplayerZeroOverlap", pg3, pg3.TrackHud, out string hRectStr3, out _);
+                    VerifyFretLabelsUnclippedAndNonOverlapping("Scenario3_MultiplayerFretLabelsClean", pg3);
                     _report.MultiplayerHudRect = hRectStr3;
                     _report.MultiplayerPlacementZone = pg3.TrackHud.ActivePlacementZone;
 
@@ -454,6 +457,47 @@ namespace YARG.UI.Material10Ft.Testing
                 checkName,
                 gotNeck && onScreen && neckOv <= 0.5f && fretOv <= 0.5f && soloOv <= 0.5f && pitchOv <= 0.5f,
                 $"zone={hud.ActivePlacementZone}, hud={hudRectStr}, neck={neckRectStr}, ov=(neck:{neckOv:0.0}, fret:{fretOv:0.0}, solo:{soloOv:0.0}, pitch:{pitchOv:0.0}), dbg=({hud.VisibilityDebug})");
+        }
+
+        private void VerifyFretLabelsUnclippedAndNonOverlapping(string checkName, ProGuitarPlayer pg)
+        {
+            var rendering = pg.HudTrackView?.HighwayRenderer;
+            if (pg.Neck == null || rendering == null || pg.TrackCamera == null)
+            {
+                RecordCheck(checkName, false, "Missing neck/rendering/camera");
+                return;
+            }
+
+            var labels = pg.Neck.GetVisibleFretLabelScreenRects(rendering, pg.TrackCamera);
+            if (labels.Count < 3)
+            {
+                RecordCheck(checkName, false, $"Only {labels.Count} visible fret labels found");
+                return;
+            }
+
+            float minY1080 = float.MaxValue;
+            float maxHorizOverlap = 0f;
+            string worstPair = "none";
+            for (int i = 0; i < labels.Count; i++)
+            {
+                float yMin1080 = (labels[i].ScreenRect.yMin / Mathf.Max(1f, Screen.height)) * 1080f;
+                if (yMin1080 < minY1080) minY1080 = yMin1080;
+
+                if (i + 1 < labels.Count)
+                {
+                    float ovX = labels[i].ScreenRect.xMax - labels[i + 1].ScreenRect.xMin;
+                    if (ovX > maxHorizOverlap)
+                    {
+                        maxHorizOverlap = ovX;
+                        worstPair = $"{labels[i].Label}|{labels[i + 1].Label}";
+                    }
+                }
+            }
+
+            RecordCheck(
+                checkName,
+                minY1080 >= 12f && maxHorizOverlap <= 0.5f,
+                $"count={labels.Count}, minBottomY1080={minY1080:F1}px, maxHorizOverlap={maxHorizOverlap:F1}px (pair={worstPair})");
         }
 
         private void VerifyRenderedHudPixels(string checkName, string pngPath, ProGuitarTrackHud hud, bool expectCyan)

@@ -888,6 +888,41 @@ namespace YARG.Gameplay.Player
         public float ClampTrackZ(float z) => Mathf.Clamp(z, TRACK_BOTTOM, _currentTrackTop);
 
         /// <summary>
+        /// Returns the exact rendered highway Z coordinate for a vocal note at <paramref name="songTime"/>,
+        /// including any harmony unison tube separation computed by <see cref="GetVisualHarmonyNoteOffsets"/>
+        /// so vocal needles sit dead-center on their own colored pitch tube.
+        /// </summary>
+        public float GetRenderedNoteZ(VocalNote target, double songTime, float fallbackPitch)
+        {
+            if (target == null || target.IsNonPitched)
+            {
+                return GetPosForPitch(fallbackPitch);
+            }
+
+            VocalNote activeSeg = target;
+            if (target.ChildNotes.Count > 0)
+            {
+                foreach (var seg in target.AllNotes)
+                {
+                    if (songTime >= seg.Time - 0.02 && songTime <= seg.TimeEnd + 0.02)
+                    {
+                        activeSeg = seg;
+                        break;
+                    }
+                }
+            }
+
+            float pitch = target.PitchAtSongTime(songTime);
+            if (pitch < 0f)
+            {
+                pitch = fallbackPitch;
+            }
+
+            GetVisualHarmonyNoteOffsets(target, activeSeg, out float zOffset, out _);
+            return ClampTrackZ(GetPosForPitch(pitch) + zOffset);
+        }
+
+        /// <summary>
         /// Computes subtle visual-only Z/Y offsets for harmony pitch tubes so overlapping same-pitch
         /// unison notes across HARM1 / HARM2 / HARM3 remain visibly distinct side-by-side rather than
         /// painting over one another, while distinct harmony chords sit at exact true pitch height.

@@ -131,6 +131,16 @@ namespace YARG.Gameplay.Player
         public bool IsAnyCometTrailActive => _needles.Any(n => n.View.HasActiveCometTrail);
         public Vector3 PrimaryNeedleLocalPosition => _needles.Count > 0 ? _needles[0].View.CurrentLocalPosition : Vector3.zero;
         public Color PrimaryNeedleColor => _needles.Count > 0 ? _needles[0].View.CurrentColor : _partColor;
+        public VocalNote PrimaryNeedleTargetNote => _needles.Count > 0
+            ? (_needles[0].DisplayTarget ?? _needles[0].Target ?? _lastTargetNote)
+            : _lastTargetNote;
+        public float PrimaryNeedleExpectedNoteZ =>
+            (GameManager?.VocalTrack != null && PrimaryNeedleTargetNote != null)
+                ? GameManager.VocalTrack.GetRenderedNoteZ(
+                    PrimaryNeedleTargetNote,
+                    GameManager.VisualTime,
+                    PrimaryNeedleTargetNote.Pitch)
+                : PrimaryNeedleLocalPosition.z;
 
 #if UNITY_EDITOR || YARG_DEV_BUILD
         private double _lastQaSampleRawTime = double.NegativeInfinity;
@@ -277,7 +287,7 @@ namespace YARG.Gameplay.Player
             var needleIndex = _totalVocalists >= 2
                 ? (vocalIndex == 0 ? 2 : 1)
                 : (vocalIndex % NEEDLES_COUNT) + 1;
-            InitializeNeedles(needleIndex, trackSpeed);
+            InitializeNeedles(needleIndex, trackSpeed, isHarmony);
             _handlesCountdown = vocalIndex == 0;
 
             _phraseIndex = -1;
@@ -1032,7 +1042,7 @@ namespace YARG.Gameplay.Player
             }
         }
 
-        private void InitializeNeedles(int firstMaterial, float trackSpeed)
+        private void InitializeNeedles(int firstMaterial, float trackSpeed, bool isHarmony)
         {
             transform.localPosition = Vector3.zero;
             // Clone only the visual subtree; the profile still owns one player and HUD.
@@ -1056,9 +1066,15 @@ namespace YARG.Gameplay.Player
                     speed.constant *= mic == 0 ? trackSpeed : 1f;
                     main.startSpeed = speed;
                 }
-                // Non-occluding vertical pitch stagger (+/-0.11 world units ~= +/-11px at 1080p: Singer 1 Lead Teal lower, Singer 2 Harmony Gold upper)
+                // Never shift Z (literal musical pitch height) off the note bar.
+                // In Harmonies mode keep X dead on the strikeline with subtle depth Y layering;
+                // in single-tube Unison duet mode apply only a tiny horizontal X micro-stagger so both
+                // colored arrows remain legible while staying dead-center vertically on true pitch.
                 Vector3 duetOffset = (_totalVocalists >= 2 && _micCount == 1)
-                    ? new Vector3(_vocalIndex == 0 ? -0.065f : 0.065f, _vocalIndex == 0 ? 0.015f : -0.015f, _vocalIndex == 0 ? -0.11f : 0.11f)
+                    ? new Vector3(
+                        isHarmony ? 0f : (_vocalIndex == 0 ? -0.055f : 0.055f),
+                        _vocalIndex == 0 ? 0.015f : -0.015f,
+                        0f)
                     : Vector3.zero;
                 _needles.Add(new NeedleState
                 {

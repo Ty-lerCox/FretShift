@@ -544,6 +544,18 @@ namespace YARG.UI.Material10Ft.Testing
                                 h3Vox[1].IsAnyCometTrailActive,
                                 $"song='{threePartSong.Name.Original}', tubes={h3Hud.ActiveTubeCount}, harms={h3Gm.VocalTrack.ActiveHarmonyPartCount}, lanes={h3Gm.VocalTrack.LyricLaneCount}, hitPct='{h3Hud.CurrentHitPercentText}'");
 
+                            float h3Err0 = Mathf.Abs(h3Vox[0].PrimaryNeedleLocalPosition.z - h3Vox[0].PrimaryNeedleExpectedNoteZ);
+                            float h3Err1 = Mathf.Abs(h3Vox[1].PrimaryNeedleLocalPosition.z - h3Vox[1].PrimaryNeedleExpectedNoteZ);
+                            float h3XDiff = Mathf.Abs(h3Vox[0].PrimaryNeedleLocalPosition.x - h3Vox[1].PrimaryNeedleLocalPosition.x);
+                            RecordCheck(
+                                "Scenario1B_NeedlesDeadCenterOnHarmonyNoteBars",
+                                h3Vox[0].PrimaryNeedleTargetNote != null &&
+                                h3Vox[1].PrimaryNeedleTargetNote != null &&
+                                h3Err0 <= 0.015f &&
+                                h3Err1 <= 0.015f &&
+                                h3XDiff <= 0.005f,
+                                $"n0Z={h3Vox[0].PrimaryNeedleLocalPosition.z:0.000} vs target0Z={h3Vox[0].PrimaryNeedleExpectedNoteZ:0.000} (err={h3Err0:0.000}), n1Z={h3Vox[1].PrimaryNeedleLocalPosition.z:0.000} vs target1Z={h3Vox[1].PrimaryNeedleExpectedNoteZ:0.000} (err={h3Err1:0.000}), dX={h3XDiff:0.000}");
+
                             DismissDialogsAndToasts();
                             await CapturePngAsync(outDir, "e2e-vocals-05-3part-harmonies-rb4.png", () =>
                             {
@@ -617,14 +629,12 @@ namespace YARG.UI.Material10Ft.Testing
                         if (vp0.IsAnyNeedleVisible && vp1.IsAnyNeedleVisible)
                         {
                             sawBothNeedles = true;
-                            if (vp0.Score > 0 && vp1.Score > 0)
+                            float e0 = Mathf.Abs(vp0.PrimaryNeedleLocalPosition.z - vp0.PrimaryNeedleExpectedNoteZ);
+                            float e1 = Mathf.Abs(vp1.PrimaryNeedleLocalPosition.z - vp1.PrimaryNeedleExpectedNoteZ);
+                            if (vp0.Score > 0 && vp1.Score > 0 &&
+                                vp0.PrimaryNeedleTargetNote != null && vp1.PrimaryNeedleTargetNote != null &&
+                                e0 <= 0.012f && e1 <= 0.012f)
                             {
-                                for (int extra = 0; extra < 22; extra++)
-                                {
-                                    vp0.QaInjectSyntheticSingFrame();
-                                    vp1.QaInjectSyntheticSingFrame();
-                                    await UniTask.NextFrame();
-                                }
                                 break;
                             }
                         }
@@ -635,11 +645,15 @@ namespace YARG.UI.Material10Ft.Testing
 
                     float needleXDelta = Mathf.Abs(vp0.PrimaryNeedleLocalPosition.x - vp1.PrimaryNeedleLocalPosition.x);
                     float needleZDelta = Mathf.Abs(vp0.PrimaryNeedleLocalPosition.z - vp1.PrimaryNeedleLocalPosition.z);
+                    float unisonErr0 = Mathf.Abs(vp0.PrimaryNeedleLocalPosition.z - vp0.PrimaryNeedleExpectedNoteZ);
+                    float unisonErr1 = Mathf.Abs(vp1.PrimaryNeedleLocalPosition.z - vp1.PrimaryNeedleExpectedNoteZ);
                     bool distinctColors = Vector4.Distance(vp0.PrimaryNeedleColor, vp1.PrimaryNeedleColor) > 0.25f;
                     RecordCheck(
-                        "BothNeedlesVisibleVerticallyStaggeredAndColorCoded",
-                        sawBothNeedles && needleXDelta > 0.10f && needleZDelta >= 0.15f && distinctColors && vp0.Score > 0 && vp1.Score > 0,
-                        $"bothVisible={sawBothNeedles}, dX={needleXDelta:0.000}, dZ={needleZDelta:0.000}, distinctColors={distinctColors}, score0={vp0.Score}, score1={vp1.Score}");
+                        "BothNeedlesDeadCenterOnPitchAndColorCoded",
+                        sawBothNeedles && needleXDelta >= 0.08f && needleZDelta <= 0.020f &&
+                        unisonErr0 <= 0.015f && unisonErr1 <= 0.015f &&
+                        distinctColors && vp0.Score > 0 && vp1.Score > 0,
+                        $"bothVisible={sawBothNeedles}, dX={needleXDelta:0.000}, dZ={needleZDelta:0.000}, err=({unisonErr0:0.000},{unisonErr1:0.000}), distinctColors={distinctColors}, score0={vp0.Score}, score1={vp1.Score}");
 
                     Canvas.ForceUpdateCanvases();
                     Rect hud0Rect = GetScreenRect((RectTransform) vp0.Hud.transform);
