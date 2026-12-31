@@ -39,6 +39,14 @@ namespace YARG.Gameplay.HUD
 
         public bool IsPlayerMenuOpen => _playerMenu?.IsOpen == true;
         public bool WasPlayerMenuClosedThisFrame => _playerMenu != null && _playerMenu.ClosedFrame == Time.frameCount;
+        public HighwayCameraRendering HighwayRenderer => _highwayRenderer;
+        public RectTransform SoloBoxRect => _soloBox != null ? _soloBox.transform as RectTransform : null;
+        public RectTransform PlayerNameRect => _playerNameDisplay != null ? _playerNameDisplay.transform as RectTransform : null;
+        public RectTransform CountdownRect => _countdownDisplay != null ? _countdownDisplay.transform as RectTransform : null;
+        public RectTransform TopElementContainerRect => _topElementContainer;
+        public RectTransform PlayerMenuPanelRect => _playerMenu != null ? _playerMenu.PanelRect : null;
+        public float CurrentHudScale => _scaleContainer != null ? _scaleContainer.localScale.x : 1f;
+        public int CurrentHighwayIndex => _highwayIndex;
 
 
         private HighwayCameraRendering _highwayRenderer;

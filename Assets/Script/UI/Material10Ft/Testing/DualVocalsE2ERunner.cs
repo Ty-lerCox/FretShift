@@ -145,10 +145,19 @@ namespace YARG.UI.Material10Ft.Testing
                     SettingsManager.Settings.StaticVocalsMode.Value = false;
 
                     string? songDir = GetArg("-dual-vocals-song-dir");
-                    if (!string.IsNullOrWhiteSpace(songDir) && Directory.Exists(songDir))
+                    string? harm3Dir = GetArg("-dual-vocals-harmony3-dir");
+                    if ((!string.IsNullOrWhiteSpace(songDir) && Directory.Exists(songDir)) ||
+                        (!string.IsNullOrWhiteSpace(harm3Dir) && Directory.Exists(harm3Dir)))
                     {
                         SettingsManager.Settings.SongFolders.Clear();
-                        SettingsManager.Settings.SongFolders.Add(songDir!);
+                        if (!string.IsNullOrWhiteSpace(songDir) && Directory.Exists(songDir))
+                        {
+                            SettingsManager.Settings.SongFolders.Add(songDir!);
+                        }
+                        if (!string.IsNullOrWhiteSpace(harm3Dir) && Directory.Exists(harm3Dir))
+                        {
+                            SettingsManager.Settings.SongFolders.Add(harm3Dir!);
+                        }
                         SettingsManager.SaveSettings();
                         await SongContainer.RunRefresh(quick: false, context: null);
                     }
@@ -207,8 +216,8 @@ namespace YARG.UI.Material10Ft.Testing
                     "UnifiedPartyVocalsNormalized",
                     voxRig1.CurrentInstrument == Instrument.PartyVocals &&
                     voxRig2.CurrentInstrument == Instrument.PartyVocals &&
-                    voxRig1.PartyVocalsChartPreference == PartyVocalsChartPreference.Solo &&
-                    voxRig2.PartyVocalsChartPreference == PartyVocalsChartPreference.Solo,
+                    voxRig1.PartyVocalsChartPreference == PartyVocalsChartPreference.Harmony &&
+                    voxRig2.PartyVocalsChartPreference == PartyVocalsChartPreference.Harmony,
                     $"Inst1={voxRig1.CurrentInstrument}/{voxRig1.PartyVocalsChartPreference}, Inst2={voxRig2.CurrentInstrument}/{voxRig2.PartyVocalsChartPreference}");
 
                 var seated1 = InstrumentRigService.SeatRig(voxRig1);
@@ -476,11 +485,83 @@ namespace YARG.UI.Material10Ft.Testing
                 DismissDialogsAndToasts();
 
                 // =================================================================
+                // SCENARIO 1B: Real 3-Part RB4 Distinct-Pitch Harmonies (if 3-part song loaded)
+                //              (e2e-vocals-05-3part-harmonies-rb4.png)
+                // =================================================================
+                var threePartSong = PickThreePartHarmonySong();
+                if (threePartSong != null)
+                {
+                    GlobalVariables.State.SetPlaybackSong(threePartSong);
+                    GlobalVariables.State.IsPractice = false;
+                    SettingsManager.Settings!.VocalTrackPosition.Value = VocalTrackPositionMode.Top;
+                    SettingsManager.Settings.StaticVocalsMode.Value = false;
+                    MenuManager.Instance!.OpenOrFocusMenu(MenuManager.Menu.DifficultySelect);
+                    await UniTask.Delay(320, DelayType.Realtime);
+                    var h3Diff = FindFirstObjectByType<DifficultySelectMenu>();
+                    h3Diff?.QaSetVocalChartPreference(PartyVocalsChartPreference.Harmony);
+                    h3Diff?.QaLaunchGameplay();
+
+                    var h3Gm = await WaitForGameplayStartedAsync(timeoutSec: 22f);
+                    if (h3Gm != null && h3Gm.Started)
+                    {
+                        var h3Vox = h3Gm.Players.OfType<VocalsPlayer>().Where(vp => vp.IsActive).OrderBy(vp => vp.VocalIndex).ToList();
+                        if (h3Vox.Count == 2)
+                        {
+                            double triTime = FindThreePartDistinctChordTime(h3Gm.Chart);
+                            if (triTime > 0.5 && triTime < h3Gm.SongLength - 4.0)
+                            {
+                                h3Gm.SetSongTime(Math.Max(0.4, triTime - 0.55), delayTime: 0.0);
+                                h3Vox[0].SetReplayTime(h3Gm.SongTime);
+                                h3Vox[1].SetReplayTime(h3Gm.SongTime);
+                            }
+
+                            float triDeadline = Time.realtimeSinceStartup + 3.2f;
+                            while (Time.realtimeSinceStartup < triDeadline)
+                            {
+                                h3Vox[0].QaInjectSyntheticSingFrame();
+                                h3Vox[1].QaInjectSyntheticSingFrame();
+                                await UniTask.NextFrame();
+                                if (h3Gm.SongTime >= triTime + 0.15 && h3Vox[0].IsAnyNeedleVisible && h3Vox[1].IsAnyNeedleVisible)
+                                {
+                                    for (int extra = 0; extra < 8; extra++)
+                                    {
+                                        h3Vox[0].QaInjectSyntheticSingFrame();
+                                        h3Vox[1].QaInjectSyntheticSingFrame();
+                                        await UniTask.NextFrame();
+                                    }
+                                    break;
+                                }
+                            }
+
+                            Canvas.ForceUpdateCanvases();
+                            var h3Hud = h3Vox[0].Hud;
+                            RecordCheck(
+                                "Scenario1B_ThreePartRb4HarmoniesRendered",
+                                h3Hud.ActiveTubeCount == 3 &&
+                                h3Gm.VocalTrack.ActiveHarmonyPartCount == 3 &&
+                                h3Gm.VocalTrack.LyricLaneCount >= 2 &&
+                                h3Vox[0].IsAnyCometTrailActive &&
+                                h3Vox[1].IsAnyCometTrailActive,
+                                $"song='{threePartSong.Name.Original}', tubes={h3Hud.ActiveTubeCount}, harms={h3Gm.VocalTrack.ActiveHarmonyPartCount}, lanes={h3Gm.VocalTrack.LyricLaneCount}, hitPct='{h3Hud.CurrentHitPercentText}'");
+
+                            DismissDialogsAndToasts();
+                            await CapturePngAsync(outDir, "e2e-vocals-05-3part-harmonies-rb4.png", () =>
+                            {
+                                h3Vox[0].QaInjectSyntheticSingFrame();
+                                h3Vox[1].QaInjectSyntheticSingFrame();
+                            });
+                        }
+
+                        h3Gm.ForceQuitSong();
+                        await WaitForMenuSceneReadyAsync();
+                        DismissDialogsAndToasts();
+                    }
+                }
+
+                // =================================================================
                 // SCENARIO 2: Unison Dual Vocals + Both RB3 6-Row Overshells + Live Options
                 //             (e2e-vocals-02-unison-overshells.png)
                 // =================================================================
-                voxRig1.PartyVocalsChartPreference = PartyVocalsChartPreference.Solo;
-                voxRig2.PartyVocalsChartPreference = PartyVocalsChartPreference.Solo;
                 SettingsManager.Settings!.VocalTrackPosition.Value = VocalTrackPositionMode.Top;
                 SettingsManager.Settings.StaticVocalsMode.Value = false;
 
@@ -489,6 +570,7 @@ namespace YARG.UI.Material10Ft.Testing
                 MenuManager.Instance!.OpenOrFocusMenu(MenuManager.Menu.DifficultySelect);
                 await UniTask.Delay(320, DelayType.Realtime);
                 var unisonDiff = FindFirstObjectByType<DifficultySelectMenu>();
+                unisonDiff?.QaSetVocalChartPreference(PartyVocalsChartPreference.Solo);
                 unisonDiff?.QaLaunchGameplay();
 
                 var gm = await WaitForGameplayStartedAsync(timeoutSec: 22f);
@@ -1111,7 +1193,7 @@ namespace YARG.UI.Material10Ft.Testing
                             p.PhraseParentNote.ChildNotes.Any(n => !n.IsNonPitched && !n.IsPercussion && n.TotalTimeLength >= 0.35));
                         int talkiePenalty = chart.Harmony.Parts[0].NotePhrases.Sum(p =>
                             p?.PhraseParentNote != null ? p.PhraseParentNote.ChildNotes.Count(n => n.IsNonPitched) : 0);
-                        int score = (melodicDualPhrases * 500) - (talkiePenalty * 20) + chart.Harmony.Parts[1].NotePhrases.Count;
+                        int score = (melodicDualPhrases * 500) - (talkiePenalty * 20) + chart.Harmony.Parts[1].NotePhrases.Count + (chart.Harmony.Parts.Count == 2 ? 25000 : 0);
                         if (score > bestScore)
                         {
                             bestScore = score;
@@ -1126,6 +1208,86 @@ namespace YARG.UI.Material10Ft.Testing
             }
 
             return bestSong ?? songs.FirstOrDefault(s => s.HasInstrument(Instrument.Harmony));
+        }
+
+        private static SongEntry? PickThreePartHarmonySong()
+        {
+            var songs = SongContainer.Songs;
+            if (songs == null || songs.Length == 0)
+            {
+                return null;
+            }
+
+            foreach (var s in songs.Where(x => x.HasInstrument(Instrument.Harmony)))
+            {
+                try
+                {
+                    var chart = s.LoadChart();
+                    if (chart != null &&
+                        chart.Harmony.Parts.Count >= 3 &&
+                        chart.Harmony.Parts[0].NotePhrases.Count > 0 &&
+                        chart.Harmony.Parts[1].NotePhrases.Count > 0 &&
+                        chart.Harmony.Parts[2].NotePhrases.Count > 0)
+                    {
+                        return s;
+                    }
+                }
+                catch
+                {
+                    // Skip
+                }
+            }
+
+            return null;
+        }
+
+        private static double FindThreePartDistinctChordTime(SongChart? chart)
+        {
+            if (chart == null || chart.Harmony.Parts.Count < 3)
+            {
+                return FindDualHarmonyPhraseTime(chart);
+            }
+
+            var p0 = chart.Harmony.Parts[0];
+            var p1 = chart.Harmony.Parts[1];
+            var p2 = chart.Harmony.Parts[2];
+
+            foreach (var ph2 in p2.NotePhrases)
+            {
+                if (ph2?.PhraseParentNote == null) continue;
+                foreach (var n2 in ph2.PhraseParentNote.ChildNotes)
+                {
+                    if (n2.IsPercussion || n2.IsNonPitched || n2.Time < 2.0) continue;
+                    var n0 = FindOverlappingPitchedNote(p0, n2.Time, n2.TimeEnd);
+                    var n1 = FindOverlappingPitchedNote(p1, n2.Time, n2.TimeEnd);
+                    if (n0 != null && n1 != null &&
+                        Math.Abs(n0.Pitch - n1.Pitch) >= 1.5f &&
+                        Math.Abs(n0.Pitch - n2.Pitch) >= 1.5f &&
+                        Math.Abs(n1.Pitch - n2.Pitch) >= 1.5f)
+                    {
+                        return n2.Time;
+                    }
+                }
+            }
+
+            return FindDualHarmonyPhraseTime(chart);
+        }
+
+        private static VocalNote? FindOverlappingPitchedNote(VocalsPart part, double tStart, double tEnd)
+        {
+            foreach (var ph in part.NotePhrases)
+            {
+                if (ph?.PhraseParentNote == null || ph.TimeEnd < tStart) continue;
+                if (ph.Time > tEnd) break;
+                foreach (var n in ph.PhraseParentNote.ChildNotes)
+                {
+                    if (!n.IsPercussion && !n.IsNonPitched && n.Time <= tEnd && n.TimeEnd >= tStart)
+                    {
+                        return n;
+                    }
+                }
+            }
+            return null;
         }
 
         private static SongEntry? PickDuetTestSong()

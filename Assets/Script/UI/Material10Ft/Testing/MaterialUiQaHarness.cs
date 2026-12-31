@@ -53,6 +53,11 @@ namespace YARG.UI.Material10Ft.Testing
                 return;
             }
 
+            if (ProGuitarTrackHudE2ERunner.TryStartFromCommandLine())
+            {
+                return;
+            }
+
             if (Wave3FunctionalQaRunner.TryStartFromCommandLine())
             {
                 return;

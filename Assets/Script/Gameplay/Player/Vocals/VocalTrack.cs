@@ -101,7 +101,7 @@ namespace YARG.Gameplay.Player
         /// </summary>
         private const float RANGE_PADDING_PERCENT = 0.1f;
 
-        private const float NOTE_WIDTH_MULTIPLIER = 1.5f;
+        private const float NOTE_WIDTH_MULTIPLIER = 2.10f;
 
         /// <summary>
         /// The minimum vocal range that should be displayed on the vocal highway, in semi-tones.
@@ -883,6 +883,103 @@ namespace YARG.Gameplay.Player
             float rangePercent = Mathf.InverseLerp(_viewRange.Min, _viewRange.Max, pitch);
             var trackPosition = Mathf.Lerp(TRACK_BOTTOM, _currentTrackTop, rangePercent);
             return Mathf.Clamp(trackPosition, TRACK_BOTTOM, _currentTrackTop);
+        }
+
+        public float ClampTrackZ(float z) => Mathf.Clamp(z, TRACK_BOTTOM, _currentTrackTop);
+
+        /// <summary>
+        /// Computes subtle visual-only Z/Y offsets for harmony pitch tubes so overlapping same-pitch
+        /// unison notes across HARM1 / HARM2 / HARM3 remain visibly distinct side-by-side rather than
+        /// painting over one another, while distinct harmony chords sit at exact true pitch height.
+        /// </summary>
+        public void GetVisualHarmonyNoteOffsets(VocalNote noteRef, VocalNote childNote, out float zOffset, out float yOffset)
+        {
+            zOffset = 0f;
+            yOffset = 0f;
+            if (noteRef == null || childNote == null || _vocalsTrack == null || _vocalsTrack.Parts.Count < 2)
+            {
+                return;
+            }
+
+            int myPart = Mathf.Clamp(noteRef.HarmonyPart, 0, 2);
+            // Track camera sits at +Y looking down -Y, so tiny per-part Y stepping prevents depth z-fighting.
+            yOffset = (2 - myPart) * 0.006f;
+
+            // Keep an isolated single harmony track centered on its exact pitch in Practice Mode.
+            if (IsolatedHarmonyPart >= 0)
+            {
+                return;
+            }
+
+            const double TIME_EPS = 0.02;
+            const float PITCH_EPS = 0.65f;
+            double cStart = childNote.Time + TIME_EPS;
+            double cEnd = childNote.TimeEnd - TIME_EPS;
+            if (cEnd < cStart)
+            {
+                cStart = childNote.Time;
+                cEnd = childNote.TimeEnd;
+            }
+
+            int totalOverlapping = 0;
+            int myRank = 0;
+            int partLimit = Math.Min(_vocalsTrack.Parts.Count, 3);
+            for (int pIdx = 0; pIdx < partLimit; pIdx++)
+            {
+                if (pIdx == myPart)
+                {
+                    myRank = totalOverlapping;
+                    totalOverlapping++;
+                    continue;
+                }
+
+                if (PartHasOverlappingPitch(_vocalsTrack.Parts[pIdx], cStart, cEnd, childNote.Pitch, PITCH_EPS))
+                {
+                    totalOverlapping++;
+                }
+            }
+
+            if (totalOverlapping >= 2)
+            {
+                float spacing = CurrentNoteWidth * 0.68f;
+                zOffset = (myRank - ((totalOverlapping - 1) * 0.5f)) * spacing;
+            }
+        }
+
+        private static bool PartHasOverlappingPitch(
+            VocalsPart part,
+            double startTime,
+            double endTime,
+            float pitch,
+            float pitchEps)
+        {
+            if (part?.NotePhrases == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < part.NotePhrases.Count; i++)
+            {
+                var phrase = part.NotePhrases[i];
+                if (phrase?.PhraseParentNote == null) continue;
+                if (phrase.TimeEnd < startTime) continue;
+                if (phrase.Time > endTime) break;
+
+                var children = phrase.PhraseParentNote.ChildNotes;
+                for (int c = 0; c < children.Count; c++)
+                {
+                    var cn = children[c];
+                    if (cn.IsNonPitched || cn.IsPercussion) continue;
+                    if (cn.TimeEnd < startTime) continue;
+                    if (cn.Time > endTime) break;
+                    if (Math.Abs(cn.Pitch - pitch) <= pitchEps)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         private void ApplyStaticHoldTextVisibility(bool staticMode)

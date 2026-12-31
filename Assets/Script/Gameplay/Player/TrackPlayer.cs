@@ -447,6 +447,7 @@ namespace YARG.Gameplay.Player
         protected bool IsBass { get; private set; }
 
         public int LaneCount { get; protected set; }
+        public TrackView HudTrackView => TrackView;
 
         private float _spawnAheadDelay;
 

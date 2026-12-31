@@ -165,6 +165,65 @@ namespace YARG.Gameplay.Visuals
             return true;
         }
 
+        public bool TryProjectTrackWorldPointsToScreen(Camera trackCamera, ReadOnlySpan<Vector3> worldPoints, out Rect screenRect)
+        {
+            screenRect = Rect.zero;
+            if (trackCamera == null || worldPoints.Length == 0)
+            {
+                return false;
+            }
+
+            int idx = _cameras.IndexOf(trackCamera);
+            if (idx < 0)
+            {
+                return false;
+            }
+
+            float minX = float.MaxValue;
+            float minY = float.MaxValue;
+            float maxX = float.MinValue;
+            float maxY = float.MinValue;
+            bool anyValid = false;
+
+            for (int i = 0; i < worldPoints.Length; i++)
+            {
+                Vector3 ws = worldPoints[i];
+                Vector4 clip = (_camProjMatrices[idx] * _camViewMatrices[idx]) * new Vector4(ws.x, ws.y, ws.z, 1.0f);
+                if (clip.w <= 0.001f)
+                {
+                    continue;
+                }
+
+                float vx = ((clip.x / clip.w) + 1.0f) * 0.5f;
+                float vy = ((clip.y / clip.w) + 1.0f) * 0.5f;
+                if (SystemInfo.graphicsUVStartsAtTop)
+                {
+                    vy = 1.0f - vy;
+                }
+
+                if (float.IsNaN(vx) || float.IsNaN(vy) || float.IsInfinity(vx) || float.IsInfinity(vy))
+                {
+                    continue;
+                }
+
+                float sx = vx * Screen.width;
+                float sy = vy * Screen.height;
+                if (sx < minX) minX = sx;
+                if (sx > maxX) maxX = sx;
+                if (sy < minY) minY = sy;
+                if (sy > maxY) maxY = sy;
+                anyValid = true;
+            }
+
+            if (!anyValid || maxX <= minX || maxY <= minY)
+            {
+                return false;
+            }
+
+            screenRect = Rect.MinMaxRect(minX, minY, maxX, maxY);
+            return true;
+        }
+
         private Vector2 CalculateFadeParams(int index, Vector3 trackPosition, float zeroFadePosition, float fadeSize)
         {
             // Tracks are always spawned at Z = 0, with Z increasing along the highway and

@@ -199,6 +199,69 @@ namespace YARG.Gameplay.Visuals
 
         public float TopStringY => STRING_BASE + (_stringCount - 1) * STRING_GAP;
 
+        /// <summary>
+        /// Projects the complete visible Pro Guitar neck volume (strings, fret wires, capo clamp,
+        /// and fret numbers below the strike line) into bottom-up Unity screen pixels.
+        /// </summary>
+        public bool TryGetProjectedNeckScreenRect(HighwayCameraRendering rendering, Camera trackCamera, out Rect screenRect)
+        {
+            return TryProjectLocalBox(
+                rendering,
+                trackCamera,
+                halfX: WINDOW_WIDTH * 0.54f,
+                minY: -0.02f,
+                maxY: TopStringY + 0.08f,
+                minZ: StrikeZ - 0.34f,
+                maxZ: FarZ,
+                out screenRect);
+        }
+
+        /// <summary>
+        /// Projects the front strings + fret-number band around the strike line into bottom-up Unity screen pixels.
+        /// </summary>
+        public bool TryGetProjectedFretNumbersScreenRect(HighwayCameraRendering rendering, Camera trackCamera, out Rect screenRect)
+        {
+            return TryProjectLocalBox(
+                rendering,
+                trackCamera,
+                halfX: WINDOW_WIDTH * 0.54f,
+                minY: -0.02f,
+                maxY: TopStringY + 0.08f,
+                minZ: StrikeZ - 0.34f,
+                maxZ: StrikeZ + 0.22f,
+                out screenRect);
+        }
+
+        private bool TryProjectLocalBox(
+            HighwayCameraRendering rendering,
+            Camera trackCamera,
+            float halfX,
+            float minY,
+            float maxY,
+            float minZ,
+            float maxZ,
+            out Rect screenRect)
+        {
+            screenRect = Rect.zero;
+            if (rendering == null || trackCamera == null)
+            {
+                return false;
+            }
+
+            System.Span<Vector3> corners = stackalloc Vector3[8];
+            Transform t = transform;
+            corners[0] = t.TransformPoint(new Vector3(-halfX, minY, minZ));
+            corners[1] = t.TransformPoint(new Vector3( halfX, minY, minZ));
+            corners[2] = t.TransformPoint(new Vector3(-halfX, maxY, minZ));
+            corners[3] = t.TransformPoint(new Vector3( halfX, maxY, minZ));
+            corners[4] = t.TransformPoint(new Vector3(-halfX, minY, maxZ));
+            corners[5] = t.TransformPoint(new Vector3( halfX, minY, maxZ));
+            corners[6] = t.TransformPoint(new Vector3(-halfX, maxY, maxZ));
+            corners[7] = t.TransformPoint(new Vector3( halfX, maxY, maxZ));
+
+            return rendering.TryProjectTrackWorldPointsToScreen(trackCamera, corners, out screenRect);
+        }
+
         public void Initialize(ProGuitarPlayer player, int stringCount)
         {
             _player = player;

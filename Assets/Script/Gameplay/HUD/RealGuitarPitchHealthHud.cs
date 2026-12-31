@@ -25,6 +25,9 @@ namespace YARG.Gameplay.HUD
         private float _targetAlpha;
         private float _nextCheckTime;
 
+        public RectTransform? PillRect => _pillBg != null ? _pillBg.rectTransform : null;
+        public bool IsVisible => _canvasGroup != null && _canvasGroup.alpha > 0.02f;
+
         public void Attach(ProGuitarPlayer player)
         {
             _player = player;

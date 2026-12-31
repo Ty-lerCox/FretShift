@@ -216,7 +216,67 @@ namespace YARG.Gameplay.Player
         private byte _appliedCapoDrop;
         private double _activeCapoTrimCents;
         private RealGuitarPitchHealthHud _pitchHealthHud;
+        private ProGuitarTrackHud _trackHud;
         private readonly List<ExpectedChord> _expected = new();
+
+        public ProGuitarTrackHud TrackHud => _trackHud;
+        public RealGuitarPitchHealthHud PitchHealthHud => _pitchHealthHud;
+
+#if UNITY_EDITOR || YARG_DEV_BUILD
+        private bool _qaHudOverrideActive;
+        private int _qaScoreMultiplier = 1;
+        private int _qaDisplayMultiplier = 1;
+        private int _qaMaxMultiplier = 4;
+        private int _qaCombo;
+        private bool _qaIsFc = true;
+        private double _qaSpAmount;
+        private bool _qaSpActive;
+        private bool _qaCodaStarted;
+
+        public bool QaAreLegacy3DHudsHidden =>
+            (ComboMeter == null || !ComboMeter.gameObject.activeSelf) &&
+            (StarpowerBar == null || !StarpowerBar.gameObject.activeSelf) &&
+            (SunburstEffects == null || !SunburstEffects.gameObject.activeSelf);
+
+        public void QaApplyHudOverrideForTest(
+            int scoreMultiplier,
+            int displayMultiplier,
+            int maxMultiplier,
+            int combo,
+            bool isFc,
+            double starPowerAmount,
+            bool starPowerActive,
+            bool codaStarted)
+        {
+            _qaHudOverrideActive = true;
+            _qaScoreMultiplier = scoreMultiplier;
+            _qaDisplayMultiplier = displayMultiplier;
+            _qaMaxMultiplier = maxMultiplier;
+            _qaCombo = combo;
+            _qaIsFc = isFc;
+            _qaSpAmount = starPowerAmount;
+            _qaSpActive = starPowerActive;
+            _qaCodaStarted = codaStarted;
+            _trackHud?.SyncFromPlayer(
+                scoreMultiplier,
+                displayMultiplier,
+                maxMultiplier,
+                combo,
+                isFc,
+                starPowerAmount,
+                starPowerActive,
+                codaStarted,
+                GameManager != null ? GameManager.BeatEventHandler.Visual.StrongBeat.CurrentPercentage : 0.0,
+                GameManager != null && GameManager.IsPractice,
+                IsActive);
+            _trackHud?.UpdatePlacement(forceImmediate: true);
+        }
+
+        public void QaClearHudOverrideForTest()
+        {
+            _qaHudOverrideActive = false;
+        }
+#endif
 
         private static readonly Dictionary<(string Input, int CapoFret), double> SessionCapoTrimByInputAndCapo = new();
 
@@ -1166,6 +1226,67 @@ namespace YARG.Gameplay.Player
             }
 
             CreateNeck();
+
+            if (TrackView != null)
+            {
+                _trackHud = ProGuitarTrackHud.AttachToTrackView(TrackView, this, GameManager);
+            }
+        }
+
+        protected override void UpdateVisuals(double visualTime)
+        {
+            base.UpdateVisuals(visualTime);
+
+            if (_trackHud == null || Engine == null)
+            {
+                return;
+            }
+
+            double beatPct = GameManager != null ? GameManager.BeatEventHandler.Visual.StrongBeat.CurrentPercentage : 0.0;
+            bool isPractice = GameManager != null && GameManager.IsPractice;
+
+#if UNITY_EDITOR || YARG_DEV_BUILD
+            if (_qaHudOverrideActive)
+            {
+                _trackHud.SyncFromPlayer(
+                    _qaScoreMultiplier,
+                    _qaDisplayMultiplier,
+                    _qaMaxMultiplier,
+                    _qaCombo,
+                    _qaIsFc,
+                    _qaSpAmount,
+                    _qaSpActive,
+                    _qaCodaStarted,
+                    beatPct,
+                    isPractice,
+                    IsActive);
+                return;
+            }
+#endif
+
+            var stats = Engine.BaseStats;
+            int maxMultiplier = Engine.BaseParameters.MaxMultiplier;
+            if (stats.IsStarPowerActive)
+            {
+                maxMultiplier *= 2;
+            }
+
+            int displayMultiplier = GameManager.TotalPlayers > 1 && stats.IsStarPowerActive
+                ? stats.ScoreMultiplier / 2
+                : stats.ScoreMultiplier;
+
+            _trackHud.SyncFromPlayer(
+                stats.ScoreMultiplier,
+                displayMultiplier,
+                maxMultiplier,
+                stats.Combo,
+                IsFc,
+                Engine.GetStarPowerBarAmount(),
+                stats.IsStarPowerActive,
+                Engine.CodaHasStarted,
+                beatPct,
+                isPractice,
+                IsActive);
         }
 
         private void CreateNeck()
@@ -1827,6 +1948,11 @@ namespace YARG.Gameplay.Player
                 SetClunkVolume(StockClunkVolume);
             }
             _destroyed = true;
+            if (_trackHud != null)
+            {
+                Destroy(_trackHud.gameObject);
+                _trackHud = null;
+            }
             _reopening?.ContinueWith(task =>
             {
                 if (task.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) task.Result?.Dispose();
@@ -1847,6 +1973,18 @@ namespace YARG.Gameplay.Player
             _heardChords.Clear();
             _sustainCount = 0;
             Neck?.ResetHitFeedback();
+            _trackHud?.SyncFromPlayer(
+                1,
+                1,
+                IsBassPart ? 6 : 4,
+                0,
+                IsFc,
+                0.0,
+                false,
+                false,
+                0.0,
+                GameManager != null && GameManager.IsPractice,
+                IsActive);
         }
 
         public override void SetStemMuteState(bool muted)

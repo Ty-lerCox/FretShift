@@ -78,7 +78,7 @@ namespace YARG.Accounts
                 rigProfile.DifficultyFallback = Difficulty.Medium;
                 if (isVocalRig)
                 {
-                    rigProfile.PartyVocalsChartPreference = PartyVocalsChartPreference.Solo;
+                    rigProfile.PartyVocalsChartPreference = PartyVocalsChartPreference.Harmony;
                     rigProfile.HarmonyIndex = 0;
                 }
                 ClearAllModifiers(rigProfile);
@@ -138,7 +138,7 @@ namespace YARG.Accounts
 
                 if (isVocalRig)
                 {
-                    rigProfile.PartyVocalsChartPreference = PartyVocalsChartPreference.Solo;
+                    rigProfile.PartyVocalsChartPreference = PartyVocalsChartPreference.Harmony;
                 }
             }
 

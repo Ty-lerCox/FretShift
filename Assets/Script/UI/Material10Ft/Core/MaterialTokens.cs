@@ -77,13 +77,15 @@ namespace YARG.UI.Material10Ft
         public static readonly Color TertiaryContainer = Hex("#7FD6A0", 0.16f);
         public static readonly Color ErrorWarmCrimson = Hex("#F26D63");
 
-        // Dual Vocals & Harmony Singer Identity Tokens (Stitch Row 13: S1 / Lead HARM1 = Teal #5CE1E6, S2 / HARM2 = Gold #F5BC4E)
-        public static readonly Color Singer1Teal = Hex("#5CE1E6");
+        // Dual Vocals & Harmony Singer Identity Tokens (RB4 3-Part Palette: H1 Lead = Cyan, H2 = Warm Orange, H3 = Golden Yellow)
+        public static readonly Color Singer1Teal = Hex("#3FD8F5");
         public static readonly Color Singer1TealContainer = Hex("#103538");
         public static readonly Color OnSinger1TealContainer = Hex("#B8F6F8");
         public static readonly Color Singer2Gold = Primary; // #F5BC4E
         public static readonly Color Singer2GoldContainer = PrimaryContainer; // #3F2E0D
         public static readonly Color OnSinger2GoldContainer = OnPrimaryContainer; // #FFE2A8
+        public static readonly Color Harmony2Orange = Hex("#F2852C");
+        public static readonly Color Harmony3Gold = Hex("#F5C542");
         public static readonly Color Harmony3Sage = StageSage; // #7FD6A0
 
         // Preserved token aliases
@@ -109,8 +111,8 @@ namespace YARG.UI.Material10Ft
         public static Color GetHarmonyPartAccent(int partIndex) => partIndex switch
         {
             0 => Singer1Teal,
-            1 => Singer2Gold,
-            _ => Harmony3Sage,
+            1 => Harmony2Orange,
+            _ => Harmony3Gold,
         };
 
         // =========================================================================

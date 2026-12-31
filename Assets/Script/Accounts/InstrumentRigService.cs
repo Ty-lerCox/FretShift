@@ -1043,7 +1043,7 @@ namespace YARG.Accounts
             if (DualVocalsRules.IsVocalMode(mode))
             {
                 VocalProfileMigration.SelectVocals(prof);
-                prof.PartyVocalsChartPreference = PartyVocalsChartPreference.Solo;
+                prof.PartyVocalsChartPreference = PartyVocalsChartPreference.Harmony;
             }
 
             PlayerContainer.AddProfile(prof);

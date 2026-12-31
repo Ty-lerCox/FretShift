@@ -160,7 +160,7 @@ namespace YARG.Accounts
 
         public int HarmonyIndex { get; set; }
 
-        public int PartyVocalsChartPreference { get; set; } = (int) YARG.Core.PartyVocalsChartPreference.Solo;
+        public int PartyVocalsChartPreference { get; set; } = (int) YARG.Core.PartyVocalsChartPreference.Harmony;
 
         public DateTime UpdatedAt { get; set; }
 

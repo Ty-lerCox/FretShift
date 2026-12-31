@@ -110,9 +110,10 @@ namespace YARG.Gameplay.Visuals
             Vector3? lastPoint = null;
             foreach (var note in NoteRef.AllNotes)
             {
-                var z = VocalTrack.GetPosForPitch(note.Pitch);
-                var p1 = new Vector3(VocalTrack.GetPosForTime(note.Time - NoteRef.Time), 0f, z);
-                var p2 = new Vector3(VocalTrack.GetPosForTime(note.TimeEnd - NoteRef.Time), 0f, z);
+                VocalTrack.GetVisualHarmonyNoteOffsets(NoteRef, note, out float zOffset, out float yOffset);
+                var z = VocalTrack.ClampTrackZ(VocalTrack.GetPosForPitch(note.Pitch) + zOffset);
+                var p1 = new Vector3(VocalTrack.GetPosForTime(note.Time - NoteRef.Time), yOffset, z);
+                var p2 = new Vector3(VocalTrack.GetPosForTime(note.TimeEnd - NoteRef.Time), yOffset, z);
                 _points.Add(p1);
                 _points.Add(p2);
                 if (lastPoint.HasValue)

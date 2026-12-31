@@ -118,6 +118,8 @@ namespace YARG.Menu.DifficultySelect
         private BadgePill _speedPill = null!;
         private FretActionButton _startSongBtn = null!;
 
+        private static bool _userExplicitlyToggledVocalModeInSession;
+
         protected override int SortingOrder => 115;
         protected override MenuManager.Menu? AutoConfigureMenuType => MenuManager.Menu.DifficultySelect;
         protected override bool UseV3Native1080pCanvas => true;
@@ -218,6 +220,28 @@ namespace YARG.Menu.DifficultySelect
                     else
                     {
                         activeLocalVocals++;
+                    }
+                }
+            }
+
+            // When 2 vocalists are seated on a harmony-charted song and the player has not explicitly
+            // switched to Unison in this session, default both vocal seats to HARMONY VOCALS so players
+            // upgrading from older Solo-default saves automatically get multi-part Harmonies.
+            if (song.HasInstrument(Instrument.Harmony) &&
+                (activeRemoteVocals + activeLocalVocals) >= 2 &&
+                !_userExplicitlyToggledVocalModeInSession)
+            {
+                foreach (var p in PlayerContainer.Players)
+                {
+                    if (p.Profile.IsBot || !DualVocalsRules.IsVocalMode(p.Profile.GameMode))
+                    {
+                        continue;
+                    }
+
+                    if (p.Profile.PartyVocalsChartPreference != PartyVocalsChartPreference.Harmony)
+                    {
+                        p.Profile.PartyVocalsChartPreference = PartyVocalsChartPreference.Harmony;
+                        anyMutated = true;
                     }
                 }
             }
@@ -1106,6 +1130,19 @@ namespace YARG.Menu.DifficultySelect
                     if (LobbyInstrumentResolver.CyclePartForProfile(song, capturedProfForPart, out string nextPartLbl))
                     {
                         _sittingOutProfileIds.Remove(capturedProfForPart.Id);
+                        if (DualVocalsRules.IsVocalMode(capturedProfForPart.GameMode))
+                        {
+                            _userExplicitlyToggledVocalModeInSession = true;
+                            var syncedPref = capturedProfForPart.PartyVocalsChartPreference;
+                            foreach (var peer in PlayerContainer.Players)
+                            {
+                                if (peer != null && !peer.Profile.IsBot && DualVocalsRules.IsVocalMode(peer.Profile.GameMode))
+                                {
+                                    peer.Profile.PartyVocalsChartPreference = syncedPref;
+                                    AccountContainer.CaptureRigFeelToActivePlayer(peer.Profile);
+                                }
+                            }
+                        }
                         PlayerContainer.SaveProfiles();
                         ToastManager.ToastInformation($"{capturedSeatName}: {nextPartLbl}");
                         RefreshScreen();
@@ -2036,6 +2073,20 @@ namespace YARG.Menu.DifficultySelect
 
             GlobalVariables.State.SongSpeed = _songSpeed;
             GlobalVariables.Instance.LoadScene(SceneIndex.Gameplay);
+        }
+
+        public void QaSetVocalChartPreference(PartyVocalsChartPreference preference)
+        {
+            _userExplicitlyToggledVocalModeInSession = true;
+            foreach (var peer in PlayerContainer.Players)
+            {
+                if (peer != null && !peer.Profile.IsBot && DualVocalsRules.IsVocalMode(peer.Profile.GameMode))
+                {
+                    peer.Profile.PartyVocalsChartPreference = preference;
+                }
+            }
+            PlayerContainer.SaveProfiles();
+            RefreshScreen();
         }
 
         public void SongSpeedEndEdit(string text)
