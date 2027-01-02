@@ -17,11 +17,12 @@ ASSETS_DIR = HERE / "assets"
 sys.path.insert(0, str(SRC_DIR))
 from chapters_a import build_chapters_a
 from chapters_b import build_chapters_b
+from chapters_instruments import build_chapters_instruments
 
 NAV_GROUPS = [
-    ("Basic", ["index", "instruments-and-audio", "players-and-couch-coop"]),
-    ("Intermediate", ["real-guitar-setup", "real-guitar-transpose", "vocals-and-transpose", "band-tour-and-shop"]),
-    ("Advanced", ["real-guitar-detection", "online-coop", "songs-and-troubleshooting"]),
+    ("Start Here", ["index", "instruments-and-audio", "players-and-couch-coop"]),
+    ("By Instrument Type", ["five-fret-guitar", "real-guitar-setup", "bass", "drums", "keys", "vocals-and-transpose"]),
+    ("Modes &amp; Deep Dives", ["real-guitar-transpose", "real-guitar-detection", "band-tour-and-shop", "online-coop", "songs-and-troubleshooting"]),
 ]
 
 ORDERED_KEYS = [key for _, keys in NAV_GROUPS for key in keys]
@@ -42,10 +43,24 @@ ALLOWED_HEX = {
     "#d4a853",
 }
 
-VOCALS_SEMANTIC_HEX = {
-    "#3fd8f5",  # Lead / Harm 1 Teal
-    "#f2852c",  # Harm 2 Warm Orange
-    "#ffffff",  # Multiplayer White Overdrive drain
+INSTRUMENT_SEMANTIC_HEX = {
+    "#3fd8f5",  # Lead / Harm 1 Teal / Real Guitar high e
+    "#f2852c",  # Harm 2 Warm Orange / 5-Fret Orange / Drum Kick
+    "#ffffff",  # Multiplayer White Overdrive drain / HOPO / Pro Keys white
+    "#45c47a",  # 5-Fret Green / Drum Floor / Real Guitar B
+    "#e05555",  # 5-Fret Red / Drum Snare / Real Guitar E
+    "#e5be4f",  # 5-Fret Yellow / Drum Hi-Hat / Real Guitar A
+    "#4d9cf2",  # 5-Fret Blue / Drum Ride / Real Guitar D / Black Keys
+    "#a66ef0",  # Bass Purple Open Note / Bass Groove ring
+}
+
+INSTRUMENT_HTML_PAGES = {
+    "five-fret-guitar/index.html",
+    "real-guitar-setup/index.html",
+    "bass/index.html",
+    "drums/index.html",
+    "keys/index.html",
+    "vocals-and-transpose/index.html",
 }
 
 HYGIENE_FORBIDDEN_RE = [
@@ -245,10 +260,12 @@ def build_site(out_dir: Path) -> list[Path]:
 
     chapters_root: dict[str, dict] = {}
     chapters_root.update(build_chapters_a("./"))
+    chapters_root.update(build_chapters_instruments("./"))
     chapters_root.update(build_chapters_b("./"))
 
     chapters_sub: dict[str, dict] = {}
     chapters_sub.update(build_chapters_a("../"))
+    chapters_sub.update(build_chapters_instruments("../"))
     chapters_sub.update(build_chapters_b("../"))
 
     generated_html: list[Path] = []
@@ -343,8 +360,8 @@ def verify_site(out_dir: Path, html_files: list[Path]) -> None:
                 errors.append(f"FORBIDDEN CSS CHROME in {rel}")
             hexes = {h.lower() for h in re.findall(r"#[0-9a-fA-F]{6}\b", text)}
             allowed_palette = (
-                ALLOWED_HEX | VOCALS_SEMANTIC_HEX
-                if rel_posix == "vocals-and-transpose/index.html"
+                ALLOWED_HEX | INSTRUMENT_SEMANTIC_HEX
+                if rel_posix in INSTRUMENT_HTML_PAGES
                 else ALLOWED_HEX
             )
             disallowed = hexes - allowed_palette
@@ -382,9 +399,13 @@ def verify_site(out_dir: Path, html_files: list[Path]) -> None:
 
             wc = count_main_flow_words(text)
             if rel == "index.html":
-                limit = 140
+                limit = 220
+            elif rel == "instruments-and-audio/index.html":
+                limit = 520
             elif rel == "vocals-and-transpose/index.html":
-                limit = 1650
+                limit = 1800
+            elif rel in INSTRUMENT_HTML_PAGES:
+                limit = 900
             else:
                 limit = 210
             word_report.append(f"{rel}: {wc}w (max {limit})")

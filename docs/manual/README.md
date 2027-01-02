@@ -2,18 +2,28 @@
 
 Minimalist, diagram-first documentation for FretShift (`https://ty-lercox.github.io/FretShift/`).
 
-## Topics
+## Start Here
 
-1. **Quick Start** (`/`)
-2. **Instruments** (`instruments-and-audio/`)
-3. **Couch Co-Op** (`players-and-couch-coop/`)
-4. **Real Guitar** (`real-guitar-setup/`)
-5. **Transposing** (`real-guitar-transpose/`)
-6. **Tuning** (`real-guitar-detection/`)
-7. **Vocals** (`vocals-and-transpose/`)
-8. **Band Tour** (`band-tour-and-shop/`)
-9. **Online Co-Op** (`online-coop/`)
-10. **Charting** (`songs-and-troubleshooting/`)
+- **Quick Start** (`/`)
+- **Gear & Buying Guide** (`instruments-and-audio/`)
+- **Couch Co-Op** (`players-and-couch-coop/`)
+
+## By Instrument Type
+
+- **5-Fret Guitar (Lead & Rhythm)** (`five-fret-guitar/`)
+- **Real Guitar (22-Fret)** (`real-guitar-setup/`)
+- **Bass (5-Fret & Real Bass)** (`bass/`)
+- **Drums & Pro Drums** (`drums/`)
+- **Keys & Pro Keys** (`keys/`)
+- **Vocals** (`vocals-and-transpose/`)
+
+## Modes & Deep Dives
+
+- **Transposing** (`real-guitar-transpose/`)
+- **Tuning** (`real-guitar-detection/`)
+- **Band Tour & Shop** (`band-tour-and-shop/`)
+- **Online Co-Op** (`online-coop/`)
+- **Charting** (`songs-and-troubleshooting/`)
 
 ## Local Build & Verification
 

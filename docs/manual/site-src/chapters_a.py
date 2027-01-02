@@ -54,45 +54,61 @@ def build_chapters_a(R: str) -> dict[str, dict]:
       <section aria-labelledby="topics-heading">
         <h2 id="topics-heading">Jump to a topic</h2>
         <div class="topic-group">
-          <div class="topic-group-label">Basic</div>
+          <div class="topic-group-label">Start Here</div>
           <div class="topic-grid">
             <a class="topic-row" href="{R}instruments-and-audio/">
-              <span class="topic-title">Instruments</span>
-              <span class="topic-desc">Connect guitars, drums, and mics</span>
+              <span class="topic-title">Gear &amp; Buying Guide</span>
+              <span class="topic-desc">Where to buy Stage Tour, CRKD, e-drums, mics, and interfaces</span>
             </a>
             <a class="topic-row" href="{R}players-and-couch-coop/">
               <span class="topic-title">Couch Co-Op</span>
-              <span class="topic-desc">Unlimited local players and swaps</span>
+              <span class="topic-desc">Unlimited local players and one-click swaps</span>
             </a>
           </div>
         </div>
         <div class="topic-group">
-          <div class="topic-group-label">Intermediate</div>
+          <div class="topic-group-label">By Instrument Type</div>
           <div class="topic-grid">
+            <a class="topic-row" href="{R}five-fret-guitar/">
+              <span class="topic-title">5-Fret Guitar</span>
+              <span class="topic-desc">Lead and Rhythm highway, HOPOs, strumming, and pathing</span>
+            </a>
             <a class="topic-row" href="{R}real-guitar-setup/">
               <span class="topic-title">Real Guitar</span>
-              <span class="topic-desc">Audio interfaces, cables, and tiers</span>
+              <span class="topic-desc">22-fret tablature, audio interfaces, and 5 tiers</span>
             </a>
-            <a class="topic-row" href="{R}real-guitar-transpose/">
-              <span class="topic-title">Transposing</span>
-              <span class="topic-desc">Shift songs without re-learning chords</span>
+            <a class="topic-row" href="{R}bass/">
+              <span class="topic-title">Bass</span>
+              <span class="topic-desc">Open Notes, 6x Bass Groove, and Real Bass</span>
+            </a>
+            <a class="topic-row" href="{R}drums/">
+              <span class="topic-title">Drums &amp; Pro Drums</span>
+              <span class="topic-desc">Pads vs. cymbals, kick pedal, and MIDI e-kits</span>
+            </a>
+            <a class="topic-row" href="{R}keys/">
+              <span class="topic-title">Keys &amp; Pro Keys</span>
+              <span class="topic-desc">5-Lane Keys, 25-Key Pro Keys, and range shifts</span>
             </a>
             <a class="topic-row" href="{R}vocals-and-transpose/">
               <span class="topic-title">Vocals</span>
               <span class="topic-desc">Highway guide, harmonies, scroll speed, and key shift</span>
             </a>
-            <a class="topic-row" href="{R}band-tour-and-shop/">
-              <span class="topic-title">Band Tour</span>
-              <span class="topic-desc">Venues, fans, and gear unlocks</span>
-            </a>
           </div>
         </div>
         <div class="topic-group">
-          <div class="topic-group-label">Advanced</div>
+          <div class="topic-group-label">Modes &amp; Deep Dives</div>
           <div class="topic-grid">
+            <a class="topic-row" href="{R}real-guitar-transpose/">
+              <span class="topic-title">Transposing</span>
+              <span class="topic-desc">Shift songs without re-learning chords</span>
+            </a>
             <a class="topic-row" href="{R}real-guitar-detection/">
               <span class="topic-title">Tuning</span>
               <span class="topic-desc">Quick tuner and pitch checks</span>
+            </a>
+            <a class="topic-row" href="{R}band-tour-and-shop/">
+              <span class="topic-title">Band Tour</span>
+              <span class="topic-desc">Venues, fans, and gear unlocks</span>
             </a>
             <a class="topic-row" href="{R}online-coop/">
               <span class="topic-title">Online Co-Op</span>
@@ -116,9 +132,120 @@ def build_chapters_a(R: str) -> dict[str, dict]:
     )
 
     ch02_body = f"""      <header class="page-header">
-        <h1>Instruments and Audio</h1>
-        <p class="subtitle">Bind each physical guitar, drum kit, or mic once, then hand it to anyone in the room.</p>
+        <h1>Gear and Buying Guide</h1>
+        <p class="subtitle">Bind each physical guitar, drum kit, keyboard, or mic once, and browse verified official shops for modern rhythm-game gear.</p>
       </header>
+
+      <section class="section-block" id="where-to-buy" aria-labelledby="buy-heading">
+        <h2 id="buy-heading">Where to buy instruments</h2>
+        <p class="prose-note shop-intro">Stage Tour and CRKD lead the modern rhythm-game hardware lineup. All links below go directly to verified official manufacturer stores (opening in a new tab).</p>
+        <div class="shop-grid">
+          <a class="shop-card featured" href="https://stagetour.com" target="_blank" rel="noopener noreferrer">
+            <div class="shop-card-top">
+              <span class="shop-name">Stage Tour</span>
+              <span class="shop-tag gold">Featured</span>
+            </div>
+            <div class="shop-desc">Kramer Wireless Guitar Controller, Stage Tour Drum Kit, Pro Cymbal Expansion, Extra Kick Pedal, official microphones, and Band Kit bundles.</div>
+            <div class="shop-link-label">stagetour.com &rarr;</div>
+          </a>
+          <a class="shop-card featured" href="https://crkd.gg" target="_blank" rel="noopener noreferrer">
+            <div class="shop-card-top">
+              <span class="shop-name">CRKD</span>
+              <span class="shop-tag gold">Featured</span>
+            </div>
+            <div class="shop-desc">Officially licensed Gibson Les Paul (Pro &amp; Encore) and Gibson SG guitar controllers with rapid polling and swappable fret necks.</div>
+            <div class="shop-link-label">crkd.gg &rarr;</div>
+          </a>
+          <a class="shop-card" href="https://www.turtlebeach.com" target="_blank" rel="noopener noreferrer">
+            <div class="shop-card-top">
+              <span class="shop-name">Turtle Beach / PDP</span>
+              <span class="shop-tag">Guitars</span>
+            </div>
+            <div class="shop-desc">PDP Riffmaster foldable wireless guitar controller with low-latency USB receiver for Xbox/PC and PlayStation/PC.</div>
+            <div class="shop-link-label">turtlebeach.com &rarr;</div>
+          </a>
+          <a class="shop-card" href="https://shop.retrocultmods.com" target="_blank" rel="noopener noreferrer">
+            <div class="shop-card-top">
+              <span class="shop-name">RetroCultMods</span>
+              <span class="shop-tag">Adapters</span>
+            </div>
+            <div class="shop-desc">V3 Wii Guitar Adapter and Revival solderless mechanical fret kits to modernize classic Guitar Hero and Rock Band gear.</div>
+            <div class="shop-link-label">shop.retrocultmods.com &rarr;</div>
+          </a>
+          <a class="shop-card" href="https://www.alesisdrums.com/electronic-drum-kits/nitro-max-kit/" target="_blank" rel="noopener noreferrer">
+            <div class="shop-card-top">
+              <span class="shop-name">Alesis Drums</span>
+              <span class="shop-tag">E-Drums</span>
+            </div>
+            <div class="shop-desc">Nitro Max mesh electronic drum kit with direct USB-MIDI PC connection for quiet, authentic Pro Drums play.</div>
+            <div class="shop-link-label">alesisdrums.com &rarr;</div>
+          </a>
+          <a class="shop-card" href="https://www.roland.com" target="_blank" rel="noopener noreferrer">
+            <div class="shop-card-top">
+              <span class="shop-name">Roland V-Drums</span>
+              <span class="shop-tag">Pro E-Drums</span>
+            </div>
+            <div class="shop-desc">Stage-grade mesh electronic drum kits built for durability, low crosstalk, and expressive dynamic hits.</div>
+            <div class="shop-link-label">roland.com &rarr;</div>
+          </a>
+          <a class="shop-card" href="https://rolllimitless.com" target="_blank" rel="noopener noreferrer">
+            <div class="shop-card-top">
+              <span class="shop-name">Roll Limitless</span>
+              <span class="shop-tag">MIDI</span>
+            </div>
+            <div class="shop-desc">Cross-play MIDI adapter for linking electronic drum kits cleanly across consoles and multi-platform setups.</div>
+            <div class="shop-link-label">rolllimitless.com &rarr;</div>
+          </a>
+          <a class="shop-card" href="https://focusrite.com" target="_blank" rel="noopener noreferrer">
+            <div class="shop-card-top">
+              <span class="shop-name">Focusrite</span>
+              <span class="shop-tag">Audio</span>
+            </div>
+            <div class="shop-desc">Scarlett Solo and 2i2 USB audio interfaces with Hi-Z guitar inputs and studio XLR mic preamps for Real Guitar, Bass, and Vocals.</div>
+            <div class="shop-link-label">focusrite.com &rarr;</div>
+          </a>
+          <a class="shop-card" href="https://www.akaipro.com" target="_blank" rel="noopener noreferrer">
+            <div class="shop-card-top">
+              <span class="shop-name">Akai Professional</span>
+              <span class="shop-tag">Keys</span>
+            </div>
+            <div class="shop-desc">Compact LPK25 and MPK Mini USB-MIDI keyboards for plug-and-play 5-Lane Keys and 25-Key Pro Keys.</div>
+            <div class="shop-link-label">akaipro.com &rarr;</div>
+          </a>
+          <a class="shop-card" href="https://www.arturia.com" target="_blank" rel="noopener noreferrer">
+            <div class="shop-card-top">
+              <span class="shop-name">Arturia</span>
+              <span class="shop-tag">Keys</span>
+            </div>
+            <div class="shop-desc">KeyStep USB-MIDI slim-key controllers tailored for crisp arpeggios, trills, and fast Pro Keys solos.</div>
+            <div class="shop-link-label">arturia.com &rarr;</div>
+          </a>
+          <a class="shop-card" href="https://novationmusic.com" target="_blank" rel="noopener noreferrer">
+            <div class="shop-card-top">
+              <span class="shop-name">Novation</span>
+              <span class="shop-tag">Keys</span>
+            </div>
+            <div class="shop-desc">Launchkey 25 and 49 full-size synth-action USB-MIDI keyboards for living-room and studio Pro Keys rigs.</div>
+            <div class="shop-link-label">novationmusic.com &rarr;</div>
+          </a>
+          <a class="shop-card" href="https://www.alesis.com" target="_blank" rel="noopener noreferrer">
+            <div class="shop-card-top">
+              <span class="shop-name">Alesis (Keyboards)</span>
+              <span class="shop-tag">Keys</span>
+            </div>
+            <div class="shop-desc">V25 and V49 full-size USB-MIDI keyboards offering an approachable entry point into 25-Key Pro Keys.</div>
+            <div class="shop-link-label">alesis.com &rarr;</div>
+          </a>
+        </div>
+        <div class="guide-jump-row">
+          <a href="{R}five-fret-guitar/">5-Fret Guitar &rarr;</a>
+          <a href="{R}real-guitar-setup/">Real Guitar &rarr;</a>
+          <a href="{R}bass/">Bass &rarr;</a>
+          <a href="{R}drums/">Drums &amp; Pro Drums &rarr;</a>
+          <a href="{R}keys/">Keys &amp; Pro Keys &rarr;</a>
+          <a href="{R}vocals-and-transpose/">Vocals &rarr;</a>
+        </div>
+      </section>
 
       <section class="section-block" aria-labelledby="split-heading">
         <h2 id="split-heading">Hardware rigs stay separate from player accounts</h2>
@@ -262,108 +389,6 @@ def build_chapters_a(R: str) -> dict[str, dict]:
       </section>
 
 {ch03_details}"""
-
-    # ------------------------------------------------------------------
-    # Topic 4: Real Guitar
-    # ------------------------------------------------------------------
-    ch04_details = details_block(
-        '          <p>Real Tone Cable: leave Guitar Input on <span class="tech-mono">Automatic (Real Tone Cable)</span> and keep <span class="tech-mono">Real Guitar Exclusive Mode</span> enabled for minimal Windows WASAPI delay. Turn Exclusive Mode off only if sharing the cable with Discord or OBS.</p>\n'
-        '          <p>ASIO interfaces (Focusrite, MOTU, Steinberg): pick your <span class="tech-mono">ASIO</span> driver in <span class="tech-mono">Settings &gt; Sound &amp; Real Guitar &gt; Output &amp; ASIO</span> and assign Channel 1 or 2.</p>\n'
-        f'          <p>Latency and Practice Studio: raw string detection runs at <span class="tech-mono">0 ms</span> added pitch-shift delay; live amp monitoring runs at <span class="tech-mono">0 ms</span> unshifted (<span class="tech-mono">12.7 ms</span> when digitally shifted). Practice Studio loops any section from <span class="tech-mono">50%</span> to <span class="tech-mono">95%</span> speed with pitch lock and Auto-Ramp (<span class="tech-mono">+5%</span> speed after every <span class="tech-mono">95%+</span> pass). For synthesized vocal <span class="tech-mono">Guide Pitch</span> and harmony <span class="tech-mono">View Track</span> isolation, see <a class="inline-link" href="{R}vocals-and-transpose/#vocal-practice">Vocal Practice Studio</a>.</p>'
-    )
-
-    ch04_body = f"""      <header class="page-header">
-        <h1>Real Guitar</h1>
-        <p class="subtitle">Plug in any electric, bass, or acoustic-electric guitar and play real 22-fret tablature.</p>
-      </header>
-
-      <section class="section-block" aria-labelledby="chain-heading">
-        <h2 id="chain-heading">Dual-path guitar audio</h2>
-        <div class="diagram-frame">
-          <svg viewBox="0 0 740 214" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Guitar cable or ASIO interface splits into direct hit detection for the highway and a live amp monitor path to your speakers or headphones">
-            <!-- Left source node -->
-            <rect x="28" y="77" width="152" height="60" rx="4" fill="#0A0B0D" stroke="#4B5263" stroke-width="1" />
-            <text x="104" y="103" fill="#ECEEF2" font-family="{SANS}" font-size="13" font-weight="500" text-anchor="middle">Guitar Input</text>
-            <text x="104" y="121" fill="#8E95A2" font-family="{SANS}" font-size="11.5" text-anchor="middle">USB cable or ASIO</text>
-
-            <!-- Split lines -->
-            <path d="M 180 107 L 200 107 C 214 107, 214 58, 228 58 L 238 58" fill="none" stroke="#8E95A2" stroke-width="1.25" />
-            <polyline points="233,54 239,58 233,62" fill="none" stroke="#8E95A2" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
-
-            <path d="M 180 107 L 200 107 C 214 107, 214 156, 228 156 L 238 156" fill="none" stroke="#D4A853" stroke-width="1.25" />
-            <polyline points="233,152 239,156 233,160" fill="none" stroke="#D4A853" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
-
-            <!-- Upper path: Direct Hit Detection -->
-            <rect x="242" y="28" width="204" height="60" rx="4" fill="#0A0B0D" stroke="#4B5263" stroke-width="1" />
-            <text x="344" y="54" fill="#ECEEF2" font-family="{SANS}" font-size="13" font-weight="500" text-anchor="middle">Direct Hit Detection</text>
-            <text x="344" y="72" fill="#8E95A2" font-family="{SANS}" font-size="11.5" text-anchor="middle">Listens to raw strings</text>
-
-            <line x1="446" y1="58" x2="480" y2="58" stroke="#8E95A2" stroke-width="1.25" />
-            <polyline points="475,54 481,58 475,62" fill="none" stroke="#8E95A2" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
-
-            <rect x="484" y="28" width="228" height="60" rx="4" fill="#0A0B0D" stroke="#4B5263" stroke-width="1" />
-            <text x="598" y="54" fill="#ECEEF2" font-family="{SANS}" font-size="13" font-weight="500" text-anchor="middle">Note Highway</text>
-            <text x="598" y="72" fill="#8E95A2" font-family="{SANS}" font-size="11.5" text-anchor="middle">Instant chord and note grading</text>
-
-            <!-- Lower path: Live Guitar Monitor (gold accent) -->
-            <rect x="242" y="126" width="204" height="60" rx="4" fill="#0A0B0D" stroke="#D4A853" stroke-width="1.25" />
-            <text x="344" y="152" fill="#D4A853" font-family="{SANS}" font-size="13" font-weight="500" text-anchor="middle">Live Guitar Monitor</text>
-            <text x="344" y="170" fill="#8E95A2" font-family="{SANS}" font-size="11.5" text-anchor="middle">Dry, Clean, Crunch, or Acoustic</text>
-
-            <line x1="446" y1="156" x2="480" y2="156" stroke="#D4A853" stroke-width="1.25" />
-            <polyline points="475,152 481,156 475,160" fill="none" stroke="#D4A853" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
-
-            <rect x="484" y="126" width="228" height="60" rx="4" fill="#0A0B0D" stroke="#4B5263" stroke-width="1" />
-            <text x="598" y="152" fill="#ECEEF2" font-family="{SANS}" font-size="13" font-weight="500" text-anchor="middle">Speakers / Headphones</text>
-            <text x="598" y="170" fill="#8E95A2" font-family="{SANS}" font-size="11.5" text-anchor="middle">Blended into the band mix</text>
-          </svg>
-        </div>
-        <p class="prose-note">FretShift reads your raw strings directly for responsive grading while sending a separate signal to your amp tone monitor. Mute the built-in monitor anytime if you use a physical floor amp.</p>
-      </section>
-
-      <section class="section-block" aria-labelledby="tiers-heading">
-        <h2 id="tiers-heading">Five progressive tiers</h2>
-        <div class="diagram-frame">
-          <svg viewBox="0 0 740 108" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Five Real Guitar tiers from Beginner root notes up to Expert full 22-fret tab">
-            <!-- Horizontal progression rail -->
-            <line x1="74" y1="36" x2="666" y2="36" stroke="#4B5263" stroke-width="1.25" />
-            <line x1="518" y1="36" x2="666" y2="36" stroke="#D4A853" stroke-width="1.5" />
-
-            <!-- 5 nodes -->
-            <circle cx="74" cy="36" r="5" fill="#101215" stroke="#8E95A2" stroke-width="1.5" />
-            <circle cx="222" cy="36" r="5" fill="#101215" stroke="#8E95A2" stroke-width="1.5" />
-            <circle cx="370" cy="36" r="5" fill="#101215" stroke="#ECEEF2" stroke-width="1.5" />
-            <circle cx="518" cy="36" r="5" fill="#101215" stroke="#ECEEF2" stroke-width="1.5" />
-            <circle cx="666" cy="36" r="6" fill="#D4A853" />
-
-            <!-- Labels -->
-            <g font-family="{SANS}" font-size="12.5" font-weight="500" text-anchor="middle">
-              <text x="74" y="64" fill="#ECEEF2">Beginner</text>
-              <text x="222" y="64" fill="#ECEEF2">Easy</text>
-              <text x="370" y="64" fill="#ECEEF2">Medium</text>
-              <text x="518" y="64" fill="#ECEEF2">Hard</text>
-              <text x="666" y="64" fill="#D4A853">Expert</text>
-            </g>
-            <g font-family="{SANS}" font-size="11" fill="#8E95A2" text-anchor="middle">
-              <text x="74" y="83">Root notes</text>
-              <text x="222" y="83">Open strums</text>
-              <text x="370" y="83">Core riffs</text>
-              <text x="518" y="83">Simplified tab</text>
-              <text x="666" y="83">Full 22-fret tab</text>
-            </g>
-          </svg>
-        </div>
-        <p class="prose-note">Start with single root notes on Beginner and build smoothly up to full chord voicings, slides, and solos on Expert.</p>
-      </section>
-
-      <section class="section-block" aria-label="Sound and Real Guitar settings screenshot">
-        <figure class="shot">
-          <img src="{img}/shot-audio-rg-chain.webp" alt="Sound and Real Guitar input and monitor settings" width="1600" height="900" loading="lazy" />
-          <figcaption>Sound and Real Guitar settings with input selection, Exclusive Mode, and the 60-Second Lab.</figcaption>
-        </figure>
-      </section>
-
-{ch04_details}"""
 
     # ------------------------------------------------------------------
     # Topic 5: Transposing (exact approved prototype)
@@ -662,10 +687,10 @@ def build_chapters_a(R: str) -> dict[str, dict]:
         "instruments-and-audio": {
             "num": 2,
             "slug": "instruments-and-audio",
-            "nav_label": "Instruments",
-            "title": "Instruments and Audio",
-            "summary": "Separate hardware rigs from player accounts, check live rig status, and calibrate devices.",
-            "keywords": "instruments audio hardware rig player account bindings calibration bluetooth mic seated standby unplugged gamepad",
+            "nav_label": "Gear &amp; Buying Guide",
+            "title": "Gear and Buying Guide",
+            "summary": "Where to buy Stage Tour, CRKD, e-drums, MIDI keyboards, mics, and audio interfaces, plus how hardware rigs stay separate from player accounts.",
+            "keywords": "gear buying guide where to buy stage tour crkd kramer gibson les paul sg riffmaster turtle beach pdp retrocultmods alesis nitro max roland v-drums roll limitless focusrite akai arturia novation shure audio-technica instruments audio hardware rig player account calibration",
             "body": ch02_body,
         },
         "players-and-couch-coop": {
@@ -677,17 +702,8 @@ def build_chapters_a(R: str) -> dict[str, dict]:
             "keywords": "couch coop local multiplayer pass guitar swap player stage dock unlimited rigs guest score claim note speed lefty flip",
             "body": ch03_body,
         },
-        "real-guitar-setup": {
-            "num": 4,
-            "slug": "real-guitar-setup",
-            "nav_label": "Real Guitar",
-            "title": "Real Guitar",
-            "summary": "Plug in with a Real Tone Cable or ASIO interface, dual-path audio, and five progressive tiers.",
-            "keywords": "real guitar real tone cable usb asio focusrite dual path monitor clean crunch acoustic tiers practice studio auto ramp",
-            "body": ch04_body,
-        },
         "real-guitar-transpose": {
-            "num": 5,
+            "num": 10,
             "slug": "real-guitar-transpose",
             "nav_label": "Transposing",
             "title": "Transposing Real Guitar",

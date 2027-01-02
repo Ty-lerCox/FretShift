@@ -644,6 +644,45 @@ def build_chapters_b(R: str) -> dict[str, dict]:
         </section>
       </div>
 
+      <section class="section-block" id="vocal-gear" aria-labelledby="vocal-gear-heading">
+        <h2 id="vocal-gear-heading">Where to buy vocal gear</h2>
+        <p class="prose-note shop-intro">Use any wired USB microphone, official Stage Tour mic, or XLR studio microphone routed through a USB audio interface. Avoid Bluetooth headsets to eliminate audio lag.</p>
+        <div class="shop-grid">
+          <a class="shop-card featured" href="https://stagetour.com" target="_blank" rel="noopener noreferrer">
+            <div class="shop-card-top">
+              <span class="shop-name">Stage Tour</span>
+              <span class="shop-tag gold">Featured</span>
+            </div>
+            <div class="shop-desc">Official wired and wireless Stage Tour Microphones built for low-latency rhythm singing and full Band Kit bundles.</div>
+            <div class="shop-link-label">stagetour.com &rarr;</div>
+          </a>
+          <a class="shop-card" href="https://www.shure.com" target="_blank" rel="noopener noreferrer">
+            <div class="shop-card-top">
+              <span class="shop-name">Shure</span>
+              <span class="shop-tag">Dynamic Mics</span>
+            </div>
+            <div class="shop-desc">Iconic SM58 and MV7X vocal mics with tight cardioid rejection that keep speaker bleed out of living-room duets.</div>
+            <div class="shop-link-label">shure.com &rarr;</div>
+          </a>
+          <a class="shop-card" href="https://www.audio-technica.com" target="_blank" rel="noopener noreferrer">
+            <div class="shop-card-top">
+              <span class="shop-name">Audio-Technica</span>
+              <span class="shop-tag">USB &amp; XLR</span>
+            </div>
+            <div class="shop-desc">Reliable wired dynamic and USB vocal microphones suited for solo singing, harmonies, and streaming setups.</div>
+            <div class="shop-link-label">audio-technica.com &rarr;</div>
+          </a>
+          <a class="shop-card" href="https://focusrite.com" target="_blank" rel="noopener noreferrer">
+            <div class="shop-card-top">
+              <span class="shop-name">Focusrite</span>
+              <span class="shop-tag">Interfaces</span>
+            </div>
+            <div class="shop-desc">Scarlett Solo and 2i2 USB audio interfaces for connecting one or two XLR microphones with clean zero-lag monitoring.</div>
+            <div class="shop-link-label">focusrite.com &rarr;</div>
+          </a>
+        </div>
+      </section>
+
 {ch07_details}"""
 
     # ------------------------------------------------------------------
