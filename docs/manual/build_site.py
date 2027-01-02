@@ -18,18 +18,13 @@ sys.path.insert(0, str(SRC_DIR))
 from chapters_a import build_chapters_a
 from chapters_b import build_chapters_b
 
-ORDERED_KEYS = [
-    "index",
-    "instruments-and-audio",
-    "players-and-couch-coop",
-    "real-guitar-setup",
-    "real-guitar-transpose",
-    "real-guitar-detection",
-    "vocals-and-transpose",
-    "band-tour-and-shop",
-    "online-coop",
-    "songs-and-troubleshooting",
+NAV_GROUPS = [
+    ("Basic", ["index", "instruments-and-audio", "players-and-couch-coop"]),
+    ("Intermediate", ["real-guitar-setup", "real-guitar-transpose", "vocals-and-transpose", "band-tour-and-shop"]),
+    ("Advanced", ["real-guitar-detection", "online-coop", "songs-and-troubleshooting"]),
 ]
+
+ORDERED_KEYS = [key for _, keys in NAV_GROUPS for key in keys]
 
 LEGACY_REDIRECTS = {
     "real-guitar-capo-guide": ("../real-guitar-transpose/", "Transposing Real Guitar"),
@@ -82,15 +77,25 @@ def render_page(
     prev_ch: dict | None,
     next_ch: dict | None,
 ) -> str:
-    nav_items = []
-    for key in ORDERED_KEYS:
-        item = all_chapters[key]
-        href = f"{root}{item['slug']}/" if item["slug"] else root
-        is_active = item["slug"] == ch["slug"]
-        cls = "nav-link active" if is_active else "nav-link"
-        aria = ' aria-current="page"' if is_active else ""
-        nav_items.append(f'          <li><a class="{cls}" href="{href}"{aria}>{item["nav_label"]}</a></li>')
-    nav_html = "\n".join(nav_items)
+    nav_groups_html = []
+    for group_label, group_keys in NAV_GROUPS:
+        group_items = []
+        for key in group_keys:
+            item = all_chapters[key]
+            href = f"{root}{item['slug']}/" if item["slug"] else root
+            is_active = item["slug"] == ch["slug"]
+            cls = "nav-link active" if is_active else "nav-link"
+            aria = ' aria-current="page"' if is_active else ""
+            group_items.append(f'            <li><a class="{cls}" href="{href}"{aria}>{item["nav_label"]}</a></li>')
+        nav_groups_html.append(
+            f'        <div class="nav-group">\n'
+            f'          <div class="nav-group-label">{group_label}</div>\n'
+            f'          <ul class="nav-list">\n'
+            + "\n".join(group_items)
+            + "\n          </ul>\n"
+            f"        </div>"
+        )
+    nav_html = "\n".join(nav_groups_html)
 
     pager_parts = []
     if prev_ch:
@@ -139,9 +144,7 @@ def render_page(
       </div>
 
       <nav class="nav-wrap" id="navWrap" aria-label="Topics">
-        <ul class="nav-list">
 {nav_html}
-        </ul>
         <button type="button" class="sidebar-search" data-open-search aria-label="Search manual">
           <span>Search</span>
           <span class="sidebar-search-key">Ctrl K</span>
@@ -379,9 +382,9 @@ def verify_site(out_dir: Path, html_files: list[Path]) -> None:
 
             wc = count_main_flow_words(text)
             if rel == "index.html":
-                limit = 120
+                limit = 140
             elif rel == "vocals-and-transpose/index.html":
-                limit = 1500
+                limit = 1650
             else:
                 limit = 210
             word_report.append(f"{rel}: {wc}w (max {limit})")

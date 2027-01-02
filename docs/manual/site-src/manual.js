@@ -175,4 +175,50 @@
       } catch (e) {}
     });
   });
+
+  // 5. Level Filter for Basic / Intermediate / Advanced
+  var levelBtns = Array.from(document.querySelectorAll("[data-level-filter]"));
+  var tierGroups = Array.from(document.querySelectorAll(".tier-group[data-level]"));
+
+  function applyLevelFilter(level) {
+    levelBtns.forEach(function (btn) {
+      var active = btn.getAttribute("data-level-filter") === level;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    tierGroups.forEach(function (group) {
+      var hide = level !== "all" && group.getAttribute("data-level") !== level;
+      group.classList.toggle("tier-hidden", hide);
+    });
+  }
+
+  function revealTargetTier(hash) {
+    if (!hash || hash.length < 2) return;
+    var el = document.getElementById(hash.slice(1));
+    if (!el) return;
+    var hiddenGroup = el.closest(".tier-group.tier-hidden");
+    if (hiddenGroup) {
+      applyLevelFilter("all");
+    }
+  }
+
+  if (levelBtns.length && tierGroups.length) {
+    levelBtns.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        applyLevelFilter(btn.getAttribute("data-level-filter") || "all");
+      });
+    });
+
+    document.querySelectorAll('a[href^="#"]').forEach(function (link) {
+      link.addEventListener("click", function () {
+        revealTargetTier(link.getAttribute("href"));
+      });
+    });
+
+    window.addEventListener("hashchange", function () {
+      revealTargetTier(window.location.hash);
+    });
+
+    revealTargetTier(window.location.hash);
+  }
 })();

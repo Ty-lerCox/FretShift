@@ -53,43 +53,56 @@ def build_chapters_a(R: str) -> dict[str, dict]:
 
       <section aria-labelledby="topics-heading">
         <h2 id="topics-heading">Jump to a topic</h2>
-        <div class="topic-grid">
-          <a class="topic-row" href="{R}real-guitar-transpose/">
-            <span class="topic-title">Transposing</span>
-            <span class="topic-desc">Shift songs without re-learning chords</span>
-          </a>
-          <a class="topic-row" href="{R}instruments-and-audio/">
-            <span class="topic-title">Instruments</span>
-            <span class="topic-desc">Connect guitars, drums, and mics</span>
-          </a>
-          <a class="topic-row" href="{R}real-guitar-setup/">
-            <span class="topic-title">Real Guitar</span>
-            <span class="topic-desc">Audio interfaces, cables, and tiers</span>
-          </a>
-          <a class="topic-row" href="{R}players-and-couch-coop/">
-            <span class="topic-title">Couch Co-Op</span>
-            <span class="topic-desc">Unlimited local players and swaps</span>
-          </a>
-          <a class="topic-row" href="{R}real-guitar-detection/">
-            <span class="topic-title">Tuning</span>
-            <span class="topic-desc">Quick tuner and pitch checks</span>
-          </a>
-          <a class="topic-row" href="{R}vocals-and-transpose/">
-            <span class="topic-title">Vocals</span>
-            <span class="topic-desc">Highway guide, harmonies, scroll speed, and key shift</span>
-          </a>
-          <a class="topic-row" href="{R}band-tour-and-shop/">
-            <span class="topic-title">Band Tour</span>
-            <span class="topic-desc">Venues, fans, and gear unlocks</span>
-          </a>
-          <a class="topic-row" href="{R}online-coop/">
-            <span class="topic-title">Online Co-Op</span>
-            <span class="topic-desc">Jam over LAN or Tailscale</span>
-          </a>
-          <a class="topic-row" href="{R}songs-and-troubleshooting/">
-            <span class="topic-title">Charting</span>
-            <span class="topic-desc">Song folders and custom tracks</span>
-          </a>
+        <div class="topic-group">
+          <div class="topic-group-label">Basic</div>
+          <div class="topic-grid">
+            <a class="topic-row" href="{R}instruments-and-audio/">
+              <span class="topic-title">Instruments</span>
+              <span class="topic-desc">Connect guitars, drums, and mics</span>
+            </a>
+            <a class="topic-row" href="{R}players-and-couch-coop/">
+              <span class="topic-title">Couch Co-Op</span>
+              <span class="topic-desc">Unlimited local players and swaps</span>
+            </a>
+          </div>
+        </div>
+        <div class="topic-group">
+          <div class="topic-group-label">Intermediate</div>
+          <div class="topic-grid">
+            <a class="topic-row" href="{R}real-guitar-setup/">
+              <span class="topic-title">Real Guitar</span>
+              <span class="topic-desc">Audio interfaces, cables, and tiers</span>
+            </a>
+            <a class="topic-row" href="{R}real-guitar-transpose/">
+              <span class="topic-title">Transposing</span>
+              <span class="topic-desc">Shift songs without re-learning chords</span>
+            </a>
+            <a class="topic-row" href="{R}vocals-and-transpose/">
+              <span class="topic-title">Vocals</span>
+              <span class="topic-desc">Highway guide, harmonies, scroll speed, and key shift</span>
+            </a>
+            <a class="topic-row" href="{R}band-tour-and-shop/">
+              <span class="topic-title">Band Tour</span>
+              <span class="topic-desc">Venues, fans, and gear unlocks</span>
+            </a>
+          </div>
+        </div>
+        <div class="topic-group">
+          <div class="topic-group-label">Advanced</div>
+          <div class="topic-grid">
+            <a class="topic-row" href="{R}real-guitar-detection/">
+              <span class="topic-title">Tuning</span>
+              <span class="topic-desc">Quick tuner and pitch checks</span>
+            </a>
+            <a class="topic-row" href="{R}online-coop/">
+              <span class="topic-title">Online Co-Op</span>
+              <span class="topic-desc">Jam over LAN or Tailscale</span>
+            </a>
+            <a class="topic-row" href="{R}songs-and-troubleshooting/">
+              <span class="topic-title">Charting</span>
+              <span class="topic-desc">Song folders and custom tracks</span>
+            </a>
+          </div>
         </div>
       </section>"""
 
