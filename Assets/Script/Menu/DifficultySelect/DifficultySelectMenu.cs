@@ -189,11 +189,6 @@ namespace YARG.Menu.DifficultySelect
 
             foreach (var p in PlayerContainer.Players)
             {
-                if (p.Profile.IsBot)
-                {
-                    continue;
-                }
-
                 bool hasChartedPart = LobbyInstrumentResolver.AutoResolveProfileForSong(
                     song,
                     p.Profile,
@@ -233,7 +228,7 @@ namespace YARG.Menu.DifficultySelect
             {
                 foreach (var p in PlayerContainer.Players)
                 {
-                    if (p.Profile.IsBot || !DualVocalsRules.IsVocalMode(p.Profile.GameMode))
+                    if (!DualVocalsRules.IsVocalMode(p.Profile.GameMode))
                     {
                         continue;
                     }
@@ -708,7 +703,7 @@ namespace YARG.Menu.DifficultySelect
                 AutoResolveSeatsForSong(song);
             }
 
-            _humanPlayers = PlayerContainer.Players.Where(p => !p.Profile.IsBot).ToList();
+            _humanPlayers = PlayerContainer.Players.ToList();
             if (_humanPlayers.Count > 0)
             {
                 _focusedSeatIndex = Mathf.Clamp(_focusedSeatIndex, 0, _humanPlayers.Count - 1);
@@ -910,6 +905,28 @@ namespace YARG.Menu.DifficultySelect
                 var joinBtn = new FretActionButton(height: 58f, fontSize: 21f, padX: 30);
                 joinBtn.Mount(empty);
                 joinBtn.Bind(new FretActionButtonProps("Open Instruments & Audio", FretButtonVariant.PrimaryCyan, null, () => MenuManager.Instance.PushMenu(MenuManager.Menu.ProfileList)));
+
+                if (!YARG.Tour.TourSessionManager.HasActiveGig && !YARG.Online.OnlineSessionManager.IsOnline)
+                {
+                    var botBtn = new FretActionButton(height: 48f, fontSize: 17f, padX: 24);
+                    botBtn.Mount(empty);
+                    botBtn.Bind(new FretActionButtonProps("Preview with Bot Assist (Autoplay)", FretButtonVariant.SecondaryTonal, null, () =>
+                    {
+                        var botRig = InstrumentRigService.CreateAndLinkRig(
+                            "Bot Assist Preview",
+                            GameMode.FiveFretGuitar,
+                            accountId: null,
+                            seatImmediately: false);
+                        botRig.IsBot = true;
+                        if (song != null)
+                        {
+                            LobbyInstrumentResolver.AutoResolveProfileForSong(song, botRig, out _, out _);
+                        }
+                        PlayerContainer.SaveProfiles();
+                        InstrumentRigService.SeatRig(botRig);
+                        RefreshScreen();
+                    }, "smart_toy"));
+                }
                 return;
             }
 
@@ -976,7 +993,10 @@ namespace YARG.Menu.DifficultySelect
                 }
 
                 var canonicalParts = LobbyInstrumentResolver.GetCanonicalChartedParts(song, profile.GameMode);
-                bool canSwitchParts = !isUncharted && canonicalParts.Count > 1;
+                bool canSwitchParts = !isUncharted &&
+                    (profile.IsBot
+                        ? LobbyInstrumentResolver.GetAllChartedBotPreviewTargets(song).Count > 1
+                        : canonicalParts.Count > 1);
 
                 Color? ringCol = duetVocalOrdinal >= 0
                     ? MaterialTokens.WithAlpha(MaterialTokens.GetVocalistAccent(duetVocalOrdinal), isFocusedCol ? 0.85f : 0.58f)
@@ -1050,24 +1070,51 @@ namespace YARG.Menu.DifficultySelect
                     sittingOut ? MaterialTokens.PrimaryContainer : MaterialTokens.TertiaryContainer,
                     sittingOut ? MaterialTokens.OnPrimaryContainer : MaterialTokens.StageSage));
 
-                // Hardware Rig Top Strip (always-visible connection status)
+                // Hardware Rig Top Strip (always-visible connection status + 1-click Bot Assist toggle)
                 var rigStatus = InstrumentRigService.BuildRigStatus(profile);
-                bool rigAlert = rigStatus.ConnectionState == RigConnectionState.SeatedDisconnected;
+                bool rigAlert = !profile.IsBot && rigStatus.ConnectionState == RigConnectionState.SeatedDisconnected;
                 var rigStrip = MaterialLayout.CreateSdfPill(
                     colCard,
                     "RigStatusStrip",
-                    rigAlert ? MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.16f) : MaterialTokens.SurfaceContainer,
-                    raycastTarget: false).rectTransform;
+                    profile.IsBot
+                        ? MaterialTokens.PrimaryContainer
+                        : (rigAlert ? MaterialTokens.WithAlpha(MaterialTokens.ErrorWarmCrimson, 0.16f) : MaterialTokens.SurfaceContainer),
+                    raycastTarget: true).rectTransform;
                 MaterialLayout.SetLayout(rigStrip, height: 28f, flexW: 1f, flexH: 0f);
                 MaterialLayout.AddHLayout(rigStrip, spacing: 8f, padding: new RectOffset(12, 12, 0, 0), align: TextAnchor.MiddleLeft);
-                MaterialLayout.CreateStatusDot(rigStrip, rigAlert ? MaterialTokens.ErrorWarmCrimson : MaterialTokens.StageSage, size: 8f);
+                MaterialLayout.CreateStatusDot(
+                    rigStrip,
+                    profile.IsBot ? MaterialTokens.Primary : (rigAlert ? MaterialTokens.ErrorWarmCrimson : MaterialTokens.StageSage),
+                    size: 8f);
+                string rigStripLabel = profile.IsBot
+                    ? $"Bot Assist (Autoplay) {dot} Any Instrument"
+                    : (rigAlert ? $"{rigStatus.RigName} {dot} Unplugged!" : rigStatus.RigName);
                 var rigTxt = MaterialLayout.CreateText(
                     rigStrip,
-                    rigAlert ? $"{rigStatus.RigName} · Unplugged!" : rigStatus.RigName,
+                    rigStripLabel,
                     12f,
-                    rigAlert ? MaterialTokens.ErrorWarmCrimson : MaterialTokens.OnSurfaceVariant,
+                    profile.IsBot ? MaterialTokens.Primary : (rigAlert ? MaterialTokens.ErrorWarmCrimson : MaterialTokens.OnSurfaceVariant),
                     FontWeight.Bold);
                 MaterialLayout.SetLayout(rigTxt, height: 16f, flexW: 1f, flexH: 0f);
+                var capturedProfForBotToggle = profile;
+                MaterialLayout.MakeInteractive(rigStrip, () =>
+                {
+                    if (YARG.Online.OnlineSessionManager.IsOnline)
+                    {
+                        ToastManager.ToastWarning("Bot Assist cannot be toggled during Online Co-Op.");
+                        return;
+                    }
+                    capturedProfForBotToggle.IsBot = !capturedProfForBotToggle.IsBot;
+                    if (capturedProfForBotToggle.IsBot && song != null)
+                    {
+                        LobbyInstrumentResolver.AutoResolveProfileForSong(song, capturedProfForBotToggle, out _, out _);
+                    }
+                    PlayerContainer.SaveProfiles();
+                    ToastManager.ToastInformation(capturedProfForBotToggle.IsBot
+                        ? "Bot Assist (Autoplay) ON - click Switch Part to preview any instrument"
+                        : "Bot Assist OFF");
+                    RefreshScreen();
+                });
 
                 // 1-Click Pass-the-Instrument Player Switcher Pill
                 string nameLine = rigStatus.IsExplicitGuest
@@ -1262,6 +1309,7 @@ namespace YARG.Menu.DifficultySelect
                 }
                 else if (isVocalSeat)
                 {
+                    int vScrollMs = YARG.Gameplay.HUD.GameplayOvershellRules.NormalizeVocalScrollSpeedMs(profile.VocalScrollSpeedMs);
                     var (sMin, sMax) = account != null
                         ? AccountContainer.GetVocalRange(account.Id)
                         : (VocalAutoFitCalculator.DEFAULT_MIN_MIDI, VocalAutoFitCalculator.DEFAULT_MAX_MIDI);
@@ -1269,11 +1317,11 @@ namespace YARG.Menu.DifficultySelect
                     if (cachedPitchProfForSeats != null && cachedPitchProfForSeats.HasPitchedVocals)
                     {
                         var seatFit = VocalAutoFitCalculator.Evaluate(cachedPitchProfForSeats, sMin, sMax, _currentTranspose);
-                        footLeft = $"Range {rNotes} {dot} {seatFit.CurrentFitPercent}% Fit";
+                        footLeft = $"Range {rNotes} ({seatFit.CurrentFitPercent}%) {dot} Scroll Speed {vScrollMs}";
                     }
                     else
                     {
-                        footLeft = $"Vocal Range {rNotes}";
+                        footLeft = $"Range {rNotes} {dot} Scroll Speed {vScrollMs}";
                     }
                 }
                 else
@@ -1283,15 +1331,36 @@ namespace YARG.Menu.DifficultySelect
 
                 string footRight = sittingOut
                     ? "Sitting Out"
-                    : (duetVocalOrdinal >= 0 ? MaterialTokens.GetVocalistNeedleBadge(duetVocalOrdinal) : $"Seat {i + 1}");
-                Color footRightCol = (!sittingOut && duetVocalOrdinal >= 0)
+                    : (profile.IsBot ? "Autoplay" : (duetVocalOrdinal >= 0 ? MaterialTokens.GetVocalistNeedleBadge(duetVocalOrdinal) : $"Seat {i + 1}"));
+                Color footRightCol = (!sittingOut && duetVocalOrdinal >= 0 && !profile.IsBot)
                     ? MaterialTokens.GetVocalistAccent(duetVocalOrdinal)
                     : MaterialTokens.Primary;
 
-                var fl = MaterialLayout.CreateText(seatFoot, footLeft, 13.5f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
+                var fl = MaterialLayout.CreateText(seatFoot, footLeft, 13f, MaterialTokens.OnSurfaceVariant, FontWeight.Medium);
                 MaterialLayout.SetLayout(fl, height: 20f, flexW: 1f, flexH: 0f);
-                var fr = MaterialLayout.CreateText(seatFoot, footRight, 13.5f, footRightCol, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+                var fr = MaterialLayout.CreateText(seatFoot, footRight, 13f, footRightCol, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
                 MaterialLayout.SetLayout(fr, height: 20f, flexW: 0f, flexH: 0f);
+
+                if (isVocalSeat)
+                {
+                    var capturedVocalSeatProf = profile;
+                    MaterialLayout.MakeInteractive(seatFoot, () =>
+                    {
+                        int nextMs = YARG.Gameplay.HUD.GameplayOvershellRules.StepVocalScrollSpeedMs(
+                            capturedVocalSeatProf.VocalScrollSpeedMs,
+                            1);
+                        if (nextMs == capturedVocalSeatProf.VocalScrollSpeedMs)
+                        {
+                            // Wrap from fastest (1700) back to slowest (3000) on single-click lobby cycle
+                            nextMs = YARG.Gameplay.HUD.GameplayOvershellRules.VocalScrollSpeedPresetsMs[0];
+                        }
+                        capturedVocalSeatProf.VocalScrollSpeedMs = nextMs;
+                        AccountContainer.CaptureRigFeelToActivePlayer(capturedVocalSeatProf);
+                        PlayerContainer.SaveProfiles();
+                        ToastManager.ToastInformation(YARG.Gameplay.HUD.GameplayOvershellRules.FormatVocalScrollSpeedLabel(nextMs));
+                        RefreshScreen();
+                    });
+                }
             }
 
             // Append read-only Remote Bandmate seat cards during Online Co-Op
@@ -2060,6 +2129,13 @@ namespace YARG.Menu.DifficultySelect
                 return;
             }
 
+            if (YARG.Tour.TourSessionManager.HasActiveGig &&
+                !_humanPlayers.Any(p => !IsSeatSittingOut(p.Profile.Id) && !p.Profile.IsBot))
+            {
+                ToastManager.ToastWarning("Ranked Tour Gigs require at least one non-bot player - disable Bot Assist to start gig.");
+                return;
+            }
+
             foreach (var p in _humanPlayers)
             {
                 p.SittingOut = IsSeatSittingOut(p.Profile.Id);
@@ -2080,7 +2156,7 @@ namespace YARG.Menu.DifficultySelect
             _userExplicitlyToggledVocalModeInSession = true;
             foreach (var peer in PlayerContainer.Players)
             {
-                if (peer != null && !peer.Profile.IsBot && DualVocalsRules.IsVocalMode(peer.Profile.GameMode))
+                if (peer != null && DualVocalsRules.IsVocalMode(peer.Profile.GameMode))
                 {
                     peer.Profile.PartyVocalsChartPreference = preference;
                 }

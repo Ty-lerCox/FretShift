@@ -124,11 +124,13 @@ namespace YARG.Gameplay.Player
         private SongChart _chart;
 
         public int VocalIndex => _vocalIndex;
+        public int AssignedHarmonyPartIndex => _totalVocalists >= 2 ? _vocalIndex : Player.Profile.HarmonyIndex;
         public bool HandlesCountdown => _handlesCountdown;
         public VocalsPlayerHUD Hud => _hud;
         public int NeedleCount => _needles.Count;
         public bool IsAnyNeedleVisible => _needles.Any(n => n.View.IsVisible);
         public bool IsAnyCometTrailActive => _needles.Any(n => n.View.HasActiveCometTrail);
+        public bool IsAnyTalkieHitEffectActive => _needles.Any(n => n.View.IsTalkieHitEffectActive);
         public Vector3 PrimaryNeedleLocalPosition => _needles.Count > 0 ? _needles[0].View.CurrentLocalPosition : Vector3.zero;
         public Color PrimaryNeedleColor => _needles.Count > 0 ? _needles[0].View.CurrentColor : _partColor;
         public VocalNote PrimaryNeedleTargetNote => _needles.Count > 0
@@ -617,10 +619,56 @@ namespace YARG.Gameplay.Player
             SettingsManager.SaveSettings();
         }
 
+        private int EffectiveVocalScrollSpeedMs =>
+            GameplayOvershellRules.NormalizeVocalScrollSpeedMs(
+                Player?.Profile?.VocalScrollSpeedMs ?? GameplayOvershellRules.DEFAULT_VOCAL_SCROLL_SPEED_MS);
+
+        public void StepLiveVocalScrollSpeed(int stepDelta)
+        {
+            if (Player?.Profile == null)
+            {
+                return;
+            }
+
+            int nextMs = GameplayOvershellRules.StepVocalScrollSpeedMs(EffectiveVocalScrollSpeedMs, stepDelta);
+            Player.Profile.VocalScrollSpeedMs = nextMs;
+            YARG.Accounts.AccountContainer.CaptureRigFeelToActivePlayer(Player.Profile);
+            PlayerContainer.SaveProfiles();
+            GameManager?.VocalTrack?.SetVocalScrollSpeedLive(nextMs);
+        }
+
+        private void ToggleLiveAnyMicHarmony()
+        {
+            if (SettingsManager.Settings == null)
+            {
+                return;
+            }
+
+            SettingsManager.Settings.AnyMicPlaysAnyHarmonyPart.Value =
+                !SettingsManager.Settings.AnyMicPlaysAnyHarmonyPart.Value;
+            SettingsManager.SaveSettings();
+        }
+
+        private void ToggleLiveThreeLaneHarmonyLyrics()
+        {
+            if (SettingsManager.Settings == null)
+            {
+                return;
+            }
+
+            bool next = !SettingsManager.Settings.UseThreeLaneLyricsInHarmony.Value;
+            GameManager?.VocalTrack?.SetThreeLaneHarmonyLyricsLive(next);
+        }
+
         private IReadOnlyList<PlayerMenuItem> BuildVocalOptionsItems(System.Action popSubMenu)
         {
-            return new List<PlayerMenuItem>(6)
+            var items = new List<PlayerMenuItem>(9)
             {
+                new(
+                    label: "Scroll Speed",
+                    onConfirm: () => StepLiveVocalScrollSpeed(1),
+                    onStep: StepLiveVocalScrollSpeed,
+                    labelGetter: () => GameplayOvershellRules.FormatVocalScrollSpeedLabel(EffectiveVocalScrollSpeedMs)),
                 new(
                     label: "Static Lyrics",
                     onConfirm: ToggleLiveStaticLyrics,
@@ -631,28 +679,45 @@ namespace YARG.Gameplay.Player
                     onConfirm: ToggleLiveVocalTrackPosition,
                     onStep: _ => ToggleLiveVocalTrackPosition(),
                     labelGetter: FormatVocalTrackPositionLabel),
-                new(
-                    label: "Mic Monitor",
-                    onConfirm: () => StepLiveMicMonitor(1),
-                    onStep: StepLiveMicMonitor,
-                    labelGetter: () => $"Mic Monitor: {GameplayOvershellRules.FormatPercent(SettingsManager.Settings?.VocalMonitoring?.Value ?? 0f)}"),
-                new(
-                    label: "Guide Vocals",
-                    onConfirm: ToggleLiveGuideVocalsMute,
-                    isEnabled: () => GameManager.HasIsolatedStem(SongStem.Vocals),
-                    onStep: StepLiveGuideVocals,
-                    labelGetter: () => GameManager.HasIsolatedStem(SongStem.Vocals)
-                        ? $"Guide Stem: {YARG.Tour.LiveVocalMixerState.FormatPercentOrMuted(SettingsManager.Settings?.VocalsVolume?.Value ?? 1f)}"
-                        : "Guide Stem: In Mix"),
-                new(
-                    label: "Bleed Guard",
-                    onConfirm: () => StepLiveBleedGuard(1),
-                    onStep: StepLiveBleedGuard,
-                    labelGetter: () => $"Bleed Guard: {FormatLiveBleedGuard()}"),
-                new(
-                    label: "Back",
-                    onConfirm: popSubMenu),
             };
+
+            if (_chartSource == Instrument.Harmony)
+            {
+                items.Add(new(
+                    label: "Harmony Matching",
+                    onConfirm: ToggleLiveAnyMicHarmony,
+                    onStep: _ => ToggleLiveAnyMicHarmony(),
+                    labelGetter: () => $"Harmony Matching: {((SettingsManager.Settings?.AnyMicPlaysAnyHarmonyPart?.Value ?? true) ? "Any Part (RB3)" : "Assigned Part")}"));
+                items.Add(new(
+                    label: "Harmony Lanes",
+                    onConfirm: ToggleLiveThreeLaneHarmonyLyrics,
+                    onStep: _ => ToggleLiveThreeLaneHarmonyLyrics(),
+                    labelGetter: () => $"Harmony Lanes: {((SettingsManager.Settings?.UseThreeLaneLyricsInHarmony?.Value ?? false) ? "3-Lane (View All)" : "2-Lane (Combined)")}"));
+            }
+
+            items.Add(new(
+                label: "Mic Monitor",
+                onConfirm: () => StepLiveMicMonitor(1),
+                onStep: StepLiveMicMonitor,
+                labelGetter: () => $"Mic Monitor: {GameplayOvershellRules.FormatPercent(SettingsManager.Settings?.VocalMonitoring?.Value ?? 0f)}"));
+            items.Add(new(
+                label: "Guide Vocals",
+                onConfirm: ToggleLiveGuideVocalsMute,
+                isEnabled: () => GameManager.HasIsolatedStem(SongStem.Vocals),
+                onStep: StepLiveGuideVocals,
+                labelGetter: () => GameManager.HasIsolatedStem(SongStem.Vocals)
+                    ? $"Guide Stem: {YARG.Tour.LiveVocalMixerState.FormatPercentOrMuted(SettingsManager.Settings?.VocalsVolume?.Value ?? 1f)}"
+                    : "Guide Stem: In Mix"));
+            items.Add(new(
+                label: "Bleed Guard",
+                onConfirm: () => StepLiveBleedGuard(1),
+                onStep: StepLiveBleedGuard,
+                labelGetter: () => $"Bleed Guard: {FormatLiveBleedGuard()}"));
+            items.Add(new(
+                label: "Back",
+                onConfirm: popSubMenu));
+
+            return items;
         }
 
         private IReadOnlyList<PlayerMenuItem> GetPlayerMenuItems()
@@ -834,6 +899,16 @@ namespace YARG.Gameplay.Player
 
         private void OnPartyVocalsPhrase(PhraseGrade grade, IReadOnlyList<PartyPartResult> parts, bool isLastPhrase)
         {
+            if (Engine is PartyVocalsCoordinatorEngine coordinator && GameManager?.VocalTrack != null)
+            {
+                string key = GameManager.VocalTrack.RecordAndEvaluateJointHarmonyPhraseEnd(
+                    Engine.NoteIndex,
+                    coordinator,
+                    parts);
+                _hud.ShowHarmonyPhraseCalloutKey(key);
+                return;
+            }
+
             _hud.ShowPartyVocalsGrade(grade, Combo);
         }
 
@@ -963,21 +1038,35 @@ namespace YARG.Gameplay.Player
                 double beatPhase = GameManager.BeatEventHandler.Visual.StrongBeat.CurrentPercentage;
                 double maxPartMeter = 0.0;
                 bool partInCurr = false;
+
+                bool useJointMeters = (SettingsManager.Settings == null || SettingsManager.Settings.AnyMicPlaysAnyHarmonyPart.Value) &&
+                    GameManager.VocalTrack != null &&
+                    GameManager.VocalTrack.TryGetJointCombinedHarmonyMeters(out double jm0, out double jm1, out double jm2);
+                double cm0 = 0.0, cm1 = 0.0, cm2 = 0.0;
+                if (useJointMeters)
+                {
+                    GameManager.VocalTrack.TryGetJointCombinedHarmonyMeters(out cm0, out cm1, out cm2);
+                }
+
                 for (int part = 0; part < coordinator.PartCount; part++)
                 {
+                    double meterVal = useJointMeters
+                        ? (part == 0 ? cm0 : (part == 1 ? cm1 : cm2))
+                        : coordinator.CanonicalMeters[part];
+
                     bool inCurr = coordinator.PartInCurrentPhrase(part);
                     if (inCurr)
                     {
                         partInCurr = true;
-                        if (coordinator.CanonicalMeters[part] > maxPartMeter)
+                        if (meterVal > maxPartMeter)
                         {
-                            maxPartMeter = coordinator.CanonicalMeters[part];
+                            maxPartMeter = meterVal;
                         }
                     }
 
                     var state = HarmonyMeterPresentation.Evaluate(
                         inCurr, coordinator.PartInNextPhrase(part),
-                        coordinator.CurrentPhraseProgress, coordinator.CanonicalMeters[part],
+                        coordinator.CurrentPhraseProgress, meterVal,
                         coordinator.AwesomeThreshold, beatPhase);
                     _hud.UpdateHarmonyMeter(part, state, _harmonyColors[part]);
                 }
@@ -1022,7 +1111,7 @@ namespace YARG.Gameplay.Player
                 _hotStartChecked = true;
             }
 
-            if (LastHighScore != null && !_newHighScoreShown && Score > LastHighScore)
+            if (Player.IsScoreValid && LastHighScore != null && !_newHighScoreShown && Score > LastHighScore)
             {
                 _hud.ShowNotification(TextNotificationType.NewHighScore);
                 _newHighScoreShown = true;
@@ -1113,19 +1202,29 @@ namespace YARG.Gameplay.Player
             {
                 var needle = _needles[mic];
                 float pitch = Engine.PitchSang;
-                int part = Player.Profile.HarmonyIndex;
+                int part = AssignedHarmonyPartIndex;
                 var target = _lastTargetNote;
                 bool singing = IsInThreshold(nowTime, _lastSingTime);
                 bool hitting = IsInThreshold(nowTime, _lastHitTime);
                 if (Engine is PartyVocalsCoordinatorEngine party)
                 {
                     if (party.DidMicSingThisTick(mic)) needle.LastSing = nowTime;
-                    int matchedPart = party.GetMicDisplayPart(mic);
+                    int matchedPart = -1;
+                    if (GameManager?.VocalTrack != null &&
+                        GameManager.VocalTrack.TryGetJointMicDisplayPart(this, mic, out int jointPart))
+                    {
+                        matchedPart = jointPart;
+                    }
+                    else
+                    {
+                        matchedPart = party.GetMicDisplayPart(mic);
+                    }
+
                     if (matchedPart >= 0)
                     {
                         needle.LastHit = nowTime;
                         needle.DisplayPart = matchedPart;
-                        needle.DisplayTarget = party.GetMicDisplayNote(mic);
+                        needle.DisplayTarget = party.GetMicMatchedNoteForPart(mic, matchedPart) ?? party.GetMicDisplayNote(mic);
                     }
                     else if (party.DidMicSingThisTick(mic))
                     {
@@ -1137,6 +1236,12 @@ namespace YARG.Gameplay.Player
                     part = needle.DisplayPart;
                     target = hitting ? needle.DisplayTarget ?? needle.Target : needle.Target;
                 }
+
+                if (hitting && target != null && target.IsNonPitched && GameManager != null && !GameManager.Rewinding)
+                {
+                    GameManager.VocalTrack?.SetTalkieHitForPartThisFrame(part);
+                }
+
                 needle.View.Update(target, pitch, singing, hitting, GetNeedleColor(part), GameManager, EngineParams, _shouldHideNeedle);
             }
         }

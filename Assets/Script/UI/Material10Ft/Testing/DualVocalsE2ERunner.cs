@@ -970,7 +970,7 @@ namespace YARG.UI.Material10Ft.Testing
                         _report.PracticeGuidePitchCycle = string.Join(" -> ", observedGuideLabels);
                         bool hasAllExpectedGuideModes =
                             observedGuideLabels.Contains("Off") &&
-                            observedGuideLabels.Contains("Lead") &&
+                            !observedGuideLabels.Contains("Lead") &&
                             observedGuideLabels.Contains("Harm 1") &&
                             observedGuideLabels.Contains("Harm 2") &&
                             observedGuideLabels.Contains("All");

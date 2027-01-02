@@ -1639,6 +1639,9 @@
         "Vocals": {
             "MicrophonesAvailable": "{0} of {1} microphones available",
             "Performance": {
+                "Perfect": "PERFECT!",
+                "DoublePerfect": "DOUBLE PERFECT!",
+                "TriplePerfect": "TRIPLE PERFECT!",
                 "Awesome": "AWESOME!",
                 "DoubleAwesome": "DOUBLE AWESOME!",
                 "TripleAwesome": "TRIPLE AWESOME!",
@@ -3073,6 +3076,10 @@
             "UseThreeLaneLyricsInHarmony": {
                 "Name": "Use Three Lyric Lanes In Harmony",
                 "Description": "If enabled, the game will display three lyric lanes in harmony mode (one for each harmony). When disabled, the game will combine the lyrics of harmonies 2 and 3 into one lane at the top."
+            },
+            "AnyMicPlaysAnyHarmonyPart": {
+                "Name": "Shared Harmony Parts (RB3)",
+                "Description": "If enabled, any microphone can dynamically sing and score any active harmony part (H1, H2, or H3) just like Rock Band 3. When disabled, each singer is locked strictly to their assigned harmony part."
             },
             "EnableTrackEffects": {
                 "Name": "Enable Track Effects",

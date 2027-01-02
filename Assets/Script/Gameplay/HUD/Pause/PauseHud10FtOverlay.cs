@@ -1537,16 +1537,21 @@ namespace YARG.Gameplay.HUD
                 return null;
             }
 
+            BasePlayer? firstBotFallback = null;
             for (int i = 0; i < GameplayManager.Players.Count; i++)
             {
                 var p = GameplayManager.Players[i];
-                if (p.IsActive && !p.IsBot && !p.Player.IsRemote)
+                if (p.IsActive && !p.Player.IsRemote)
                 {
-                    return p;
+                    if (!p.IsBot)
+                    {
+                        return p;
+                    }
+                    firstBotFallback ??= p;
                 }
             }
 
-            return null;
+            return firstBotFallback;
         }
 
         private void BindStageAndInstrumentOptionsCard(bool isOnline)
@@ -1712,6 +1717,19 @@ namespace YARG.Gameplay.HUD
             }
             else if (primaryPlayer is VocalsPlayer vp)
             {
+                int curScrollMs = GameplayOvershellRules.NormalizeVocalScrollSpeedMs(
+                    vp.Player?.Profile?.VocalScrollSpeedMs ?? GameplayOvershellRules.DEFAULT_VOCAL_SCROLL_SPEED_MS);
+                MountInlineStepperPill(
+                    _instrumentControlsRow,
+                    "Scroll Speed",
+                    GameplayOvershellRules.FormatVocalScrollSpeedShortValue(curScrollMs),
+                    delta =>
+                    {
+                        vp.StepLiveVocalScrollSpeed(delta);
+                        RefreshScreen();
+                    });
+                added++;
+
                 bool staticLyrics = SettingsManager.Settings.StaticVocalsMode.Value;
                 MountInlineTogglePill(
                     _instrumentControlsRow,
@@ -1721,6 +1739,20 @@ namespace YARG.Gameplay.HUD
                     onClick: () =>
                     {
                         GameplayManager?.VocalTrack?.SetStaticVocalsModeLive(!staticLyrics, GameplayManager.VisualTime);
+                        RefreshScreen();
+                    });
+                added++;
+
+                bool anyMicHarmony = SettingsManager.Settings.AnyMicPlaysAnyHarmonyPart.Value;
+                MountInlineTogglePill(
+                    _instrumentControlsRow,
+                    $"RB3 Harmony: {(anyMicHarmony ? "Any Part" : "Assigned")}",
+                    active: anyMicHarmony,
+                    enabled: true,
+                    onClick: () =>
+                    {
+                        SettingsManager.Settings.AnyMicPlaysAnyHarmonyPart.Value = !anyMicHarmony;
+                        SettingsManager.SaveSettings();
                         RefreshScreen();
                     });
                 added++;

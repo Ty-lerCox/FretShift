@@ -422,7 +422,7 @@ namespace YARG.Menu.DifficultySelect
 
             if (player.Profile.IsBot)
             {
-                return mode == player.Profile.GameMode;
+                return true;
             }
 
             if (mode == GameMode.ProGuitar)

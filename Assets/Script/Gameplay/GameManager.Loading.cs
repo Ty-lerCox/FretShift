@@ -639,10 +639,13 @@ namespace YARG.Gameplay
                         }
                         else
                         {
-                            if (!player.IsRemote && !player.Profile.IsBot)
+                            if (!player.IsRemote)
                             {
                                 YARG.Core.Game.VocalProfileMigration.SelectVocals(player.Profile);
-                                YARG.Accounts.InstrumentRigService.SyncVocalMicGateIfNeeded(player.Profile);
+                                if (!player.Profile.IsBot)
+                                {
+                                    YARG.Accounts.InstrumentRigService.SyncVocalMicGateIfNeeded(player.Profile);
+                                }
                             }
 
                             if (!liveVocalRequest.HasValue)

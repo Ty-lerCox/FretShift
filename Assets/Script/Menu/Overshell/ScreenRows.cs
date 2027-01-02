@@ -1039,16 +1039,28 @@ namespace YARG.Menu.Overshell
         {
             var profile = card.Player.Profile;
             var available = CollectAvailableSettings(profile);
-            AddNumberStepper(
-                rows: rows,
-                labelKey: NOTE_SPEED_LABEL,
-                stepper: StepperKind.NoteSpeed,
-                valueText: FormatSettingNumber(profile.NoteSpeed));
-            AddNumberStepper(
-                rows: rows,
-                labelKey: HIGHWAY_LENGTH_LABEL,
-                stepper: StepperKind.TrackLength,
-                valueText: FormatSettingNumber(profile.HighwayLength));
+            bool isVocal = YARG.Accounts.DualVocalsRules.IsVocalMode(profile.GameMode);
+            if (isVocal)
+            {
+                rows.Add(ShownRow.Stepper(
+                    key: new RowKey(RowId.Stepper, NOTE_SPEED_LABEL),
+                    header: "Scroll Speed",
+                    stepper: StepperKind.NoteSpeed,
+                    stepperText: YARG.Gameplay.HUD.GameplayOvershellRules.FormatVocalScrollSpeedValue(profile.VocalScrollSpeedMs)));
+            }
+            else
+            {
+                AddNumberStepper(
+                    rows: rows,
+                    labelKey: NOTE_SPEED_LABEL,
+                    stepper: StepperKind.NoteSpeed,
+                    valueText: FormatSettingNumber(profile.NoteSpeed));
+                AddNumberStepper(
+                    rows: rows,
+                    labelKey: HIGHWAY_LENGTH_LABEL,
+                    stepper: StepperKind.TrackLength,
+                    valueText: FormatSettingNumber(profile.HighwayLength));
+            }
             if (available.Contains(ProfileSettingStrings.HIGHWAY_PRESET))
             {
                 AddSettingRow(card, rows, setting: ScreenId.HighwayPreset);
@@ -1092,9 +1104,11 @@ namespace YARG.Menu.Overshell
 
         private string SummarizeHighway(YargProfile profile, HashSet<string> available)
         {
-            string speedSummary = _game.Text(
-                key: "Menu.DifficultySelect.Band.NoteSpeedSummary",
-                args: new object[] { FormatSettingNumber(profile.NoteSpeed) });
+            string speedSummary = YARG.Accounts.DualVocalsRules.IsVocalMode(profile.GameMode)
+                ? YARG.Gameplay.HUD.GameplayOvershellRules.FormatVocalScrollSpeedLabel(profile.VocalScrollSpeedMs)
+                : _game.Text(
+                    key: "Menu.DifficultySelect.Band.NoteSpeedSummary",
+                    args: new object[] { FormatSettingNumber(profile.NoteSpeed) });
             if (!available.Contains(ProfileSettingStrings.THEME_SELECT))
             {
                 return speedSummary;

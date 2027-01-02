@@ -209,6 +209,7 @@ namespace YARG.Settings
                 nameof(Settings.VocalTrackPosition),
                 nameof(Settings.StaticVocalsMode),
                 nameof(Settings.UseThreeLaneLyricsInHarmony),
+                nameof(Settings.AnyMicPlaysAnyHarmonyPart),
                 nameof(Settings.EnableTrackEffects),
                 nameof(Settings.EnableHighwayAnimation),
                 nameof(Settings.KickBounceMultiplier),

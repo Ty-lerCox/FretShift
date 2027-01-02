@@ -13,15 +13,20 @@ namespace YARG.Gameplay.Player
         private const float ROTATION_LERP = 25f;
         private const float MAX_ROTATION = 12f;
         private const float OUTLINE_WIDTH = 7.5f;
+        private const float TALKIE_OUTLINE_WIDTH = 10.5f;
         private const float SINGING_IDLE_OUTLINE_WIDTH = 3.2f;
 
-        private const int TRAIL_CAPACITY = 44;
+        private const int TRAIL_CAPACITY = 96;
         private const float MAX_TRAIL_SPAN_X = 3.45f; // ~340px at 1080p
-        private const float INITIAL_SEED_SPAN_X = 1.45f;
-        private const float MIN_SAMPLE_STEP_X = 0.055f;
+        private const float INITIAL_HIT_SEED_SPAN_X = 0.24f;
+        private const float TALKIE_FLARE_SPAN_X = 1.10f;
+        private const float MIN_SAMPLE_STEP_X = 0.048f;
+        private const float SUSTAIN_DROPOUT_GRACE_SEC = 0.16f;
 
         private static readonly int OutlineWidthID = Shader.PropertyToID("_OutlineWidth");
         private static readonly int OutlineColorID = Shader.PropertyToID("_OutlineColor");
+        private static readonly int BaseColorID = Shader.PropertyToID("_BaseColor");
+        private static readonly int LegacyColorID = Shader.PropertyToID("_Color");
         private static Material s_sharedTrailMaterial;
 
         private readonly Transform _positionRoot;
@@ -51,12 +56,16 @@ namespace YARG.Gameplay.Player
         private int _trailCount;
         private Color _color;
         private Color _trailAppliedColor = Color.clear;
-        private bool _trailAppliedHitting;
+        private bool _trailAppliedTalkie;
+        private float _trailAppliedShimmerBucket = -1f;
         private bool _hasFeedback;
         private float _appliedOutlineWidth = -1f;
+        private float _sustainGraceRemaining;
+        private bool _isTalkieHitActive;
 
         public bool IsVisible => _visualContainer != null && _visualContainer.activeSelf;
         public bool HasActiveCometTrail => _trailRootGo != null && _trailRootGo.activeSelf && _trailCount >= 2;
+        public bool IsTalkieHitEffectActive => _isTalkieHitActive;
         public int ActiveTrailPointCount => _trailCount;
         public Color CurrentColor => _color;
         public Vector3 CurrentLocalPosition => _positionRoot != null ? _positionRoot.localPosition : Vector3.zero;
@@ -95,7 +104,7 @@ namespace YARG.Gameplay.Player
             _outerGlowTrail = CreateTrailLineRenderer(_trailRootGo.transform, "OuterHalo", layer, highwayTrailMat, headWidth: 0.21f, tailWidth: 0.03f, sortingOrder: -2);
             _innerCoreTrail = CreateTrailLineRenderer(_trailRootGo.transform, "InnerCore", layer, highwayTrailMat, headWidth: 0.095f, tailWidth: 0.016f, sortingOrder: -1);
 
-            ApplyTrailGradient(color, hitting: false, force: true);
+            ApplyTrailGradient(color, isTalkie: false, shimmer: 0f, force: true);
             Reset();
         }
 
@@ -158,7 +167,7 @@ namespace YARG.Gameplay.Player
         {
             if (!singing || hide)
             {
-                Stop();
+                Stop(preserveSustainGrace: !hide && gameManager != null && !gameManager.Rewinding);
                 return;
             }
 
@@ -172,8 +181,12 @@ namespace YARG.Gameplay.Player
 
             float targetPitch = target?.PitchAtSongTime(gameManager.VisualTime) ?? -1f;
             float rotation = 0f;
-            bool onNote = target != null && hitting;
-            SetFeedback(onNote && !gameManager.Rewinding, singingActive: !gameManager.Rewinding, color);
+            bool onNote = target != null && hitting && !gameManager.Rewinding;
+            bool isTalkieHit = onNote && target.IsNonPitched;
+            _isTalkieHitActive = isTalkieHit;
+
+            float talkieShimmer = isTalkieHit ? (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 28f)) : 0f;
+            SetFeedback(onNote, singingActive: !gameManager.Rewinding, color, isTalkieHit, talkieShimmer);
 
             if (onNote)
             {
@@ -185,10 +198,6 @@ namespace YARG.Gameplay.Player
                     float window = parameters.PitchWindow - deadZone;
                     rotation = window > 0 ? Mathf.Clamp(adjusted / window, -1, 1) * MAX_ROTATION : 0;
                     pitch = targetPitch;
-                }
-                else
-                {
-                    pitch += 12f;
                 }
             }
             else if (target != null && !target.IsNonPitched)
@@ -204,89 +213,150 @@ namespace YARG.Gameplay.Player
             var position = _positionRoot.localPosition;
             position.x = _initialPosition.x + _duetOffset.x;
             position.y = _initialPosition.y + _duetOffset.y;
-            float desiredZ = (onNote && target != null && !target.IsNonPitched)
-                ? gameManager.VocalTrack.GetRenderedNoteZ(target, gameManager.VisualTime, pitch)
-                : gameManager.VocalTrack.GetPosForPitch(pitch);
+            float desiredZ;
+            if (isTalkieHit)
+            {
+                // Keep unpitched talkie hits centered smoothly in the staff with subtle shimmer oscillation
+                // instead of jumping +12 semitones to the top ceiling.
+                desiredZ = gameManager.VocalTrack.GetTrackMidpointZ() + (Mathf.Sin(Time.unscaledTime * 24f) * 0.035f);
+            }
+            else if (onNote && target != null)
+            {
+                desiredZ = gameManager.VocalTrack.GetRenderedNoteZ(target, gameManager.VisualTime, pitch);
+            }
+            else
+            {
+                desiredZ = gameManager.VocalTrack.GetPosForPitch(pitch);
+            }
+
             position.z = justAppeared
                 ? desiredZ
                 : Mathf.Lerp(position.z, desiredZ, Time.deltaTime * positionRate);
             _positionRoot.localPosition = position;
+
+            float scalePulse = isTalkieHit ? (1.08f + 0.14f * talkieShimmer) : 1.0f;
+            _needleTransform.localScale = Vector3.one * scalePulse;
             _needleTransform.rotation = Quaternion.Lerp(_needleTransform.rotation,
                 Quaternion.Euler(0, rotation + 90f, 0), Time.deltaTime * ROTATION_LERP);
 
-            UpdateCometTrail(position, color, onNote && !gameManager.Rewinding, gameManager.VocalTrack.TrackSpeed, justAppeared);
+            UpdateCometTrail(position, color, onNote, isTalkieHit, talkieShimmer, gameManager.VocalTrack.TrackSpeed);
         }
 
-        private void UpdateCometTrail(Vector3 headPos, Color color, bool hitting, float trackSpeed, bool justAppeared)
+        private void UpdateCometTrail(Vector3 headPos, Color color, bool hitting, bool isTalkieHit, float talkieShimmer, float trackSpeed)
         {
             if (_trailRootGo == null)
             {
                 return;
             }
 
+            float dt = Mathf.Max(0f, Time.deltaTime);
+            float scrollStep = Mathf.Max(0.01f, trackSpeed) * dt;
+            Vector3 trailHead = new(headPos.x - 0.04f, headPos.y - 0.015f, headPos.z);
+
+            if (!hitting)
+            {
+                // Brief sustain dropout hysteresis prevents consonant dips from resetting the trail mid-sustain,
+                // while genuinely off-note / off-pitch singing hides the comet trail completely.
+                if (_sustainGraceRemaining > 0f && _trailCount >= 2)
+                {
+                    _sustainGraceRemaining -= dt;
+                    if (_sustainGraceRemaining > 0f)
+                    {
+                        AdvanceExistingTrailPoints(trailHead, scrollStep, MAX_TRAIL_SPAN_X, appendHead: false);
+                        RenderTrailPoints();
+                        return;
+                    }
+                }
+
+                _sustainGraceRemaining = 0f;
+                ClearTrail();
+                return;
+            }
+
+            _sustainGraceRemaining = SUSTAIN_DROPOUT_GRACE_SEC;
+
             if (!_trailRootGo.activeSelf)
             {
                 _trailRootGo.SetActive(true);
             }
 
-            ApplyTrailGradient(color, hitting, force: false);
+            ApplyTrailGradient(color, isTalkieHit, talkieShimmer, force: false);
+            float maxSpan = isTalkieHit ? TALKIE_FLARE_SPAN_X : MAX_TRAIL_SPAN_X;
 
-            Vector3 trailHead = new(headPos.x - 0.04f, headPos.y - 0.015f, headPos.z);
-            float scrollStep = Mathf.Max(0.01f, trackSpeed) * Mathf.Max(0f, Time.deltaTime);
-
-            if (justAppeared || _trailCount == 0)
+            if (_trailCount < 2)
             {
-                // Seed a smooth immediate luminous comet wake behind the needle head so single-burst phrases
-                // and instant visual captures immediately show the signature comet tail.
-                const int seedPoints = 10;
+                // Seed a compact 4-point wake at note-hit onset so sustains grow organically
+                // without a 1.45-unit pre-bar snapping when ring buffer reaches capacity.
+                float seedSpan = isTalkieHit ? 0.55f : INITIAL_HIT_SEED_SPAN_X;
+                const int seedPoints = 4;
                 _trailCount = seedPoints;
                 for (int i = 0; i < seedPoints; i++)
                 {
                     float t = i / (float) (seedPoints - 1);
-                    _trailHistory[i] = new Vector3(trailHead.x - (t * INITIAL_SEED_SPAN_X), trailHead.y, trailHead.z);
+                    _trailHistory[i] = new Vector3(trailHead.x - (t * seedSpan), trailHead.y, trailHead.z);
                 }
             }
             else
             {
-                // Shift historical pitch points left along the scrolling vocal ribbon
-                int validCount = 0;
-                for (int i = 0; i < _trailCount; i++)
-                {
-                    Vector3 pt = _trailHistory[i];
-                    pt.x -= scrollStep;
-                    if (trailHead.x - pt.x <= MAX_TRAIL_SPAN_X)
-                    {
-                        _trailHistory[validCount++] = pt;
-                    }
-                }
-                _trailCount = validCount;
-
-                if (_trailCount == 0)
-                {
-                    _trailHistory[0] = trailHead;
-                    _trailCount = 1;
-                }
-                else if (trailHead.x - _trailHistory[0].x >= MIN_SAMPLE_STEP_X)
-                {
-                    int newCount = Mathf.Min(TRAIL_CAPACITY, _trailCount + 1);
-                    for (int i = newCount - 1; i >= 1; i--)
-                    {
-                        _trailHistory[i] = _trailHistory[i - 1];
-                    }
-                    _trailHistory[0] = trailHead;
-                    _trailCount = newCount;
-                }
-                else
-                {
-                    _trailHistory[0] = trailHead;
-                }
+                AdvanceExistingTrailPoints(trailHead, scrollStep, maxSpan, appendHead: true);
             }
 
             if (_trailCount < 2)
             {
                 _trailHistory[0] = trailHead;
-                _trailHistory[1] = new Vector3(trailHead.x - 0.65f, trailHead.y, trailHead.z);
+                _trailHistory[1] = new Vector3(trailHead.x - 0.20f, trailHead.y, trailHead.z);
                 _trailCount = 2;
+            }
+
+            RenderTrailPoints();
+        }
+
+        private void AdvanceExistingTrailPoints(Vector3 trailHead, float scrollStep, float maxSpanX, bool appendHead)
+        {
+            int validCount = 0;
+            for (int i = 0; i < _trailCount; i++)
+            {
+                Vector3 pt = _trailHistory[i];
+                pt.x -= scrollStep;
+                if (trailHead.x - pt.x <= maxSpanX)
+                {
+                    _trailHistory[validCount++] = pt;
+                }
+            }
+            _trailCount = validCount;
+
+            if (!appendHead)
+            {
+                return;
+            }
+
+            if (_trailCount == 0)
+            {
+                _trailHistory[0] = trailHead;
+                _trailCount = 1;
+            }
+            else if (trailHead.x - _trailHistory[0].x >= MIN_SAMPLE_STEP_X)
+            {
+                int newCount = Mathf.Min(TRAIL_CAPACITY, _trailCount + 1);
+                for (int i = newCount - 1; i >= 1; i--)
+                {
+                    _trailHistory[i] = _trailHistory[i - 1];
+                }
+                _trailHistory[0] = trailHead;
+                _trailCount = newCount;
+            }
+            else
+            {
+                _trailHistory[0] = trailHead;
+            }
+        }
+
+        private void RenderTrailPoints()
+        {
+            if (_trailCount < 2)
+            {
+                ClearTrail();
+                return;
             }
 
             for (int i = 0; i < _trailCount; i++)
@@ -302,21 +372,28 @@ namespace YARG.Gameplay.Player
             _innerCoreTrail.SetPositions(_renderBuffer);
         }
 
-        private void ApplyTrailGradient(Color color, bool hitting, bool force)
+        private void ApplyTrailGradient(Color color, bool isTalkie, float shimmer, bool force)
         {
-            if (!force && _trailAppliedColor == color && _trailAppliedHitting == hitting)
+            float bucket = isTalkie ? Mathf.Round(shimmer * 8f) : 0f;
+            if (!force && _trailAppliedColor == color && _trailAppliedTalkie == isTalkie && Mathf.Approximately(_trailAppliedShimmerBucket, bucket))
             {
                 return;
             }
 
             _trailAppliedColor = color;
-            _trailAppliedHitting = hitting;
+            _trailAppliedTalkie = isTalkie;
+            _trailAppliedShimmerBucket = bucket;
 
-            Color brightCore = Color.Lerp(color, Color.white, hitting ? 0.48f : 0.25f);
-            float outerAlpha = hitting ? 0.48f : 0.28f;
-            float innerAlpha = hitting ? 0.96f : 0.72f;
+            Color brightCore = isTalkie
+                ? Color.Lerp(color, Color.white, 0.68f + (0.24f * shimmer))
+                : Color.Lerp(color, Color.white, 0.50f);
+            Color outerTint = isTalkie
+                ? Color.Lerp(color, Color.white, 0.25f * shimmer)
+                : color;
+            float outerAlpha = isTalkie ? (0.58f + 0.22f * shimmer) : 0.48f;
+            float innerAlpha = 0.96f;
 
-            _outerColorKeys[0] = new GradientColorKey(color, 0f);
+            _outerColorKeys[0] = new GradientColorKey(outerTint, 0f);
             _outerColorKeys[1] = new GradientColorKey(color, 1f);
             _outerAlphaKeys[0] = new GradientAlphaKey(outerAlpha, 0f);
             _outerAlphaKeys[1] = new GradientAlphaKey(outerAlpha * 0.45f, 0.55f);
@@ -340,42 +417,74 @@ namespace YARG.Gameplay.Player
             }
         }
 
-        private void SetFeedback(bool hittingNote, bool singingActive, Color color)
+        private void SetFeedback(bool hittingNote, bool singingActive, Color color, bool isTalkieHit, float talkieShimmer)
         {
             if (hittingNote) _particles.Play();
             else _particles.Stop();
 
-            float desiredWidth = hittingNote
-                ? OUTLINE_WIDTH
-                : (singingActive ? SINGING_IDLE_OUTLINE_WIDTH : 0f);
+            float desiredWidth = isTalkieHit
+                ? (TALKIE_OUTLINE_WIDTH + 2.8f * talkieShimmer)
+                : (hittingNote ? OUTLINE_WIDTH : (singingActive ? SINGING_IDLE_OUTLINE_WIDTH : 0f));
 
-            if (_hasFeedback && _color == color && Mathf.Approximately(_appliedOutlineWidth, desiredWidth)) return;
+            Color outlineColor = isTalkieHit
+                ? Color.Lerp(color, Color.white, 0.45f + 0.35f * talkieShimmer)
+                : color;
+
+            if (_hasFeedback && !isTalkieHit && _color == color && Mathf.Approximately(_appliedOutlineWidth, desiredWidth))
+            {
+                return;
+            }
+
             _properties.SetFloat(OutlineWidthID, desiredWidth);
-            _properties.SetColor(OutlineColorID, color);
+            _properties.SetColor(OutlineColorID, outlineColor);
+            _properties.SetColor(BaseColorID, Color.Lerp(Color.white, color, 0.55f));
+            _properties.SetColor(LegacyColorID, Color.Lerp(Color.white, color, 0.55f));
             _renderer.SetPropertyBlock(_properties);
+
+            Color particleColor = isTalkieHit ? Color.Lerp(color, Color.white, 0.50f) : color;
             foreach (var system in _particleSystems)
             {
                 var main = system.main;
-                main.startColor = color;
+                main.startColor = particleColor;
             }
             _color = color;
             _hasFeedback = true;
             _appliedOutlineWidth = desiredWidth;
         }
 
-        public void Stop()
+        public void Stop(bool preserveSustainGrace = false)
         {
-            SetFeedback(hittingNote: false, singingActive: false, _color);
+            _isTalkieHitActive = false;
+            SetFeedback(hittingNote: false, singingActive: false, _color, isTalkieHit: false, talkieShimmer: 0f);
             _visualContainer.SetActive(false);
+            _needleTransform.localScale = Vector3.one;
+
+            if (preserveSustainGrace && _sustainGraceRemaining > 0f && _trailCount >= 2)
+            {
+                _sustainGraceRemaining -= Mathf.Max(0f, Time.deltaTime);
+                if (_sustainGraceRemaining > 0f)
+                {
+                    if (_trailRootGo != null && _trailRootGo.activeSelf)
+                    {
+                        _trailRootGo.SetActive(false);
+                    }
+                    return;
+                }
+            }
+
+            _sustainGraceRemaining = 0f;
             ClearTrail();
         }
 
         public void Reset()
         {
-            Stop();
+            _sustainGraceRemaining = 0f;
+            _isTalkieHitActive = false;
+            Stop(preserveSustainGrace: false);
             foreach (var system in _particleSystems) system.Clear();
             _positionRoot.localPosition = _initialPosition + _duetOffset;
             _needleTransform.localRotation = _initialRotation;
+            _needleTransform.localScale = Vector3.one;
         }
 
         private void ClearTrail()

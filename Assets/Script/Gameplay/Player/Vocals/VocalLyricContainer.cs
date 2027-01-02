@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using YARG.Core.Chart;
+using YARG.Gameplay.HUD;
 using YARG.Gameplay.Visuals;
 using YARG.Settings;
 using static YARG.Gameplay.Player.VocalTrack;
@@ -22,10 +23,10 @@ namespace YARG.Gameplay.Player
         public const float SMALL_GAP_PHRASE_SPACING = 0.58f;
         public const float NO_GAP_PHRASE_SPACING    = 0.14f;
 
-        public const float BOTTOM_LANE_Z      = -0.740f;
-        public const float MIDDLE_LANE_Z      = 0.675f;
-        public const float TOP_TWO_LANE_Z     = 0.900f;
-        public const float TOP_THREE_LANE_Z   = 0.900f;
+        public const float BOTTOM_LANE_Z      = -0.905f;
+        public const float MIDDLE_LANE_Z      = 0.768f;
+        public const float TOP_TWO_LANE_Z     = 1.060f;
+        public const float TOP_THREE_LANE_Z   = 1.065f;
 
         [Header("Index 0 should be bottom, 2 should be top.")]
         [SerializeField]
@@ -43,10 +44,28 @@ namespace YARG.Gameplay.Player
         public float TrackSpeed { get; set; }
         public int IsolatedHarmonyPart { get; set; } = -1;
 
-        private string _lastSecondHarmonyLyric;
+        private HashSet<LyricEvent> _suppressedCombinedHarm3Lyrics = new();
+        private HashSet<(int PartIndex, uint Tick)> _syntheticIsolationLyricKeys = new();
         private TextMeshPro[] _scrollingWidthTesters;
         private TextMeshPro[] _staticWidthTesters;
         private Material _highContrastFadeMaterial;
+
+        public void SetSyntheticIsolationLyricKeys(HashSet<(int PartIndex, uint Tick)> keys)
+        {
+            _syntheticIsolationLyricKeys = keys ?? new HashSet<(int PartIndex, uint Tick)>();
+        }
+
+        public void RebuildSuppressedHarm3Set(IReadOnlyList<VocalsPart> parts)
+        {
+            if (parts != null && parts.Count >= 3)
+            {
+                _suppressedCombinedHarm3Lyrics = GameplayOvershellRules.BuildSuppressedCombinedHarm3Lyrics(parts[1], parts[2]);
+            }
+            else
+            {
+                _suppressedCombinedHarm3Lyrics.Clear();
+            }
+        }
 
         public Material GetHighContrastFadeMaterial()
         {
@@ -101,12 +120,13 @@ namespace YARG.Gameplay.Player
         }
 
         /// <summary>
-        /// Maps a vocal/harmony part index onto canonical RB3 / RB4 / YARG physical highway lyric rails:
+        /// Maps a vocal/harmony part index onto canonical RB3 / RB4 physical highway lyric rails:
         /// - Solo / Unison (<c>totalHarms &lt;= 1</c>): single bottom lyric rail (<c>0</c>).
-        /// - Dual-Edge Harmonies (<c>2</c> lanes): Lead / <c>HARM1</c> ALWAYS on bottom rail (<c>0</c>, Teal),
-        ///   Harmony / <c>HARM2</c> (+ merged <c>HARM3</c>) on top rail (<c>2</c>, Warm Gold).
-        /// - 3-Lane Harmonies (<c>3</c> lanes): Lead / <c>HARM1</c> on bottom rail (<c>0</c>),
-        ///   <c>HARM2</c> on top rail (<c>2</c>), <c>HARM3</c> in middle rail (<c>1</c>).
+        /// - Dual-Edge Harmonies (<c>2</c> lanes): Lead / <c>HARM1</c> on bottom rail (<c>0</c>, Teal),
+        ///   Harmony / <c>HARM2</c> (+ merged <c>HARM3</c>) on top rail (<c>2</c>, Orange).
+        /// - 3-Lane Harmonies (<c>3</c> lanes / View All Tracks): Lead / <c>HARM1</c> on bottom rail (<c>0</c>, Teal),
+        ///   <c>HARM2</c> in middle rail (<c>1</c>, Orange), and <c>HARM3</c> on top rail (<c>2</c>, Gold),
+        ///   matching the [H3 Top, H2 Middle, H1 Bottom] HUD bar stacking order 1:1.
         /// </summary>
         public static int GetLaneIndex(int totalHarms, int harmIndex)
         {
@@ -130,8 +150,8 @@ namespace YARG.Gameplay.Player
             return harmIndex switch
             {
                 0 => 0,
-                1 => 2,
-                2 => 1,
+                1 => 1,
+                2 => 2,
                 _ => throw new InvalidOperationException("Unexpected lyric lane count")
             };
         }
@@ -146,29 +166,40 @@ namespace YARG.Gameplay.Player
             _staticPools[laneIndex].PrewarmTo(targetTotalCount);
         }
 
-        private bool ShouldAllowHarmonyHiding(int harmIndex)
+        private bool IsSyntheticIsolationHidden(int harmIndex, LyricEvent lyric)
         {
-            if (IsolatedHarmonyPart >= 0 && IsolatedHarmonyPart == harmIndex)
+            if (lyric == null || _syntheticIsolationLyricKeys.Count == 0)
             {
-                // When isolating Harmony 2 or Harmony 3 in Practice Mode, never hide $-flagged unison syllables!
                 return false;
             }
 
-            var combineHarmonyLyrics = !SettingsManager.Settings.UseThreeLaneLyricsInHarmony.Value;
-            return harmIndex != 0 && combineHarmonyLyrics;
+            if (!_syntheticIsolationLyricKeys.Contains((harmIndex, lyric.Tick)))
+            {
+                return false;
+            }
+
+            return !(IsolatedHarmonyPart >= 0 && IsolatedHarmonyPart == harmIndex);
+        }
+
+        private bool ShouldAllowHarmonyHiding(int harmIndex, LyricEvent lyric = null)
+        {
+            // Real chart-authored $-prefixed lyrics (HarmonyHidden) are always unhidden with '$' stripped;
+            // only synthetic isolation backfill copies from Lead are hidden outside single-part isolation.
+            return lyric != null && IsSyntheticIsolationHidden(harmIndex, lyric);
         }
 
         public VocalScrollingLyricSyllableElement.PreparedLyric PrepareScrollingLyric(
             LyricEvent lyric, int totalHarms, int harmIndex)
         {
-            bool allowHiding = ShouldAllowHarmonyHiding(harmIndex);
+            bool allowHiding = ShouldAllowHarmonyHiding(harmIndex, lyric);
             string displayText = lyric.HarmonyHidden && allowHiding ? string.Empty : lyric.Text;
             bool multiLaneHarmony = totalHarms >= 2;
+            bool threeLaneHarmony = totalHarms >= 3 && SettingsManager.Settings.UseThreeLaneLyricsInHarmony.Value;
 
             float width = 0f;
             if (!string.IsNullOrEmpty(displayText))
             {
-                var tester = GetScrollingWidthTester(GetLaneIndex(totalHarms, harmIndex), multiLaneHarmony);
+                var tester = GetScrollingWidthTester(GetLaneIndex(totalHarms, harmIndex), multiLaneHarmony, threeLaneHarmony);
                 tester.fontStyle = FontStyles.Bold | (lyric.NonPitched ? FontStyles.Italic : FontStyles.Normal);
                 tester.text = displayText;
                 width = tester.GetPreferredValues().x;
@@ -180,7 +211,8 @@ namespace YARG.Gameplay.Player
         public VocalStaticLyricPhraseElement.PreparedPhrase PrepareStaticLyricPhrase(
             VocalsPhrase phrase, List<VocalsPhrase> scoringPhrases, int totalHarms, int harmIndex)
         {
-            bool allowHiding = ShouldAllowHarmonyHiding(harmIndex);
+            bool allowHiding = phrase?.Lyrics != null && phrase.Lyrics.Count > 0 &&
+                IsSyntheticIsolationHidden(harmIndex, phrase.Lyrics[0]);
             var preparedPhrase = new VocalStaticLyricPhraseElement.PreparedPhrase(
                 phrase, scoringPhrases, allowHiding, 0f);
 
@@ -204,24 +236,18 @@ namespace YARG.Gameplay.Player
             var lyric = preparedLyric.Lyric;
             int laneIndex = GetLaneIndex(totalHarms, harmIndex);
             bool multiLaneHarmony = totalHarms >= 2;
+            bool threeLaneHarmony = totalHarms >= 3 && !combineHarmonyLyrics;
 
-            // When combining lyrics (and not isolating HARM3 alone), suppress duplicate HARM3 lyrics matching HARM2
-            if (combineHarmonyLyrics && IsolatedHarmonyPart != 2 && harmIndex == 2 && _lastSecondHarmonyLyric == lyric.Text)
+            // When combining HARM2 + HARM3 onto the shared 2-lane top rail (and not isolating HARM3 alone),
+            // suppress duplicate HARM3 lyrics where HARM2 plays the same note timing/duration and lyric text.
+            if (combineHarmonyLyrics && IsolatedHarmonyPart != 2 && harmIndex == 2 &&
+                _suppressedCombinedHarm3Lyrics.Contains(lyric))
             {
-                _lastSecondHarmonyLyric = null;
                 return LyricSpawnResult.Suppressed;
             }
 
             if (preparedLyric.IsHidden)
             {
-                _lastLyricEdgeTime[laneIndex] = Math.Max(lyric.Time, _lastLyricEdgeTime[laneIndex]) +
-                    LYRIC_SPACING / TrackSpeed;
-
-                if (combineHarmonyLyrics && harmIndex == 1)
-                {
-                    _lastSecondHarmonyLyric = lyric.Text;
-                }
-
                 return LyricSpawnResult.Suppressed;
             }
 
@@ -232,7 +258,7 @@ namespace YARG.Gameplay.Player
             }
 
             // Spawn the vocal lyric
-            bool allowHiding = ShouldAllowHarmonyHiding(harmIndex);
+            bool allowHiding = ShouldAllowHarmonyHiding(harmIndex, lyric);
             var obj = (VocalScrollingLyricSyllableElement) _scrollingPools[laneIndex].TakeWithoutEnabling();
             obj.Initialize(
                 preparedLyric,
@@ -241,17 +267,12 @@ namespace YARG.Gameplay.Player
                 harmIndex,
                 allowHiding,
                 multiLaneHarmony,
-                GetHighContrastFadeMaterial());
+                GetHighContrastFadeMaterial(),
+                threeLaneHarmony);
             obj.EnableFromPool();
 
             // Set the edge time
             _lastLyricEdgeTime[laneIndex] = obj.ElementTime + (preparedLyric.Width + LYRIC_SPACING) / TrackSpeed;
-
-            // When combining lyrics, prevent duplicates on HARM3
-            if (combineHarmonyLyrics && harmIndex == 1)
-            {
-                _lastSecondHarmonyLyric = lyric.Text;
-            }
 
             return LyricSpawnResult.Spawned;
         }
@@ -399,7 +420,6 @@ namespace YARG.Gameplay.Player
             _lastLyricEdgeTime[0] = double.NegativeInfinity;
             _lastLyricEdgeTime[1] = double.NegativeInfinity;
             _lastLyricEdgeTime[2] = double.NegativeInfinity;
-            _lastSecondHarmonyLyric = null;
 
             foreach (var pool in _scrollingPools)
             {
@@ -421,12 +441,12 @@ namespace YARG.Gameplay.Player
             }
         }
 
-        private TextMeshPro GetScrollingWidthTester(int laneIndex, bool multiLaneHarmony)
+        private TextMeshPro GetScrollingWidthTester(int laneIndex, bool multiLaneHarmony, bool threeLaneHarmony = false)
         {
             _scrollingWidthTesters ??= new TextMeshPro[_scrollingPools.Length];
             var tester = _scrollingWidthTesters[laneIndex] ??=
                 CreateWidthTester(_scrollingPools[laneIndex].Prefab, $"Scrolling Lyric Width Tester {laneIndex}");
-            VocalScrollingLyricSyllableElement.ConfigureScrollingTypography(tester, multiLaneHarmony, GetHighContrastFadeMaterial());
+            VocalScrollingLyricSyllableElement.ConfigureScrollingTypography(tester, multiLaneHarmony, GetHighContrastFadeMaterial(), threeLaneHarmony);
             return tester;
         }
 

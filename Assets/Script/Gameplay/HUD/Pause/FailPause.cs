@@ -12,13 +12,19 @@ namespace YARG.Gameplay.HUD
 
         protected override void OnEnable()
         {
+            if (PauseMenuManager.UsesV3Overlay(PauseMenuManager.Menu.FailPause))
+            {
+                return;
+            }
+
             HandleNavigationScheme();
         }
 
         private async void HandleNavigationScheme()
         {
-            await UniTask.WaitForSeconds(0.5f, true, cancellationToken: this.GetCancellationTokenOnDestroy());
-            if (!isActiveAndEnabled || Navigator.Instance == null)
+            bool canceled = await UniTask.WaitForSeconds(0.5f, true, cancellationToken: this.GetCancellationTokenOnDestroy())
+                .SuppressCancellationThrow();
+            if (canceled || !isActiveAndEnabled || Navigator.Instance == null)
             {
                 return;
             }

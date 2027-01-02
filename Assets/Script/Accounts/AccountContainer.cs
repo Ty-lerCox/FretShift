@@ -315,7 +315,7 @@ namespace YARG.Accounts
 
         public static void ProjectActivePlayerOntoProfile(YargProfile? rigProfile)
         {
-            if (_db == null || rigProfile == null || rigProfile.IsBot)
+            if (_db == null || rigProfile == null)
             {
                 return;
             }
@@ -328,7 +328,7 @@ namespace YARG.Accounts
 
         public static void CaptureRigFeelToActivePlayer(YargProfile? rigProfile)
         {
-            if (_db == null || rigProfile == null || rigProfile.IsBot)
+            if (_db == null || rigProfile == null)
             {
                 return;
             }

@@ -343,7 +343,6 @@ namespace YARG.Accounts
                 int idx = 0;
                 foreach (var p in PlayerContainer.Players)
                 {
-                    if (p.Profile.IsBot) continue;
                     if (p == player) { seatIndex = idx; break; }
                     idx++;
                 }
@@ -369,7 +368,12 @@ namespace YARG.Accounts
             RigConnectionState connState;
             string deviceDisplay;
 
-            if (profile.GameMode == GameMode.ProGuitar)
+            if (profile.IsBot)
+            {
+                deviceDisplay = "Bot Assist (Autoplay)";
+                connState = seated ? RigConnectionState.SeatedConnected : RigConnectionState.StandbyConnected;
+            }
+            else if (profile.GameMode == GameMode.ProGuitar)
             {
                 string rgVal = !string.IsNullOrEmpty(rig?.RealGuitarInputValue)
                     ? rig!.RealGuitarInputValue
@@ -497,7 +501,7 @@ namespace YARG.Accounts
             var list = new List<RigStatusSnapshot>();
             foreach (var profile in PlayerContainer.Profiles)
             {
-                if (profile == null || profile.IsBot) continue;
+                if (profile == null) continue;
                 list.Add(BuildRigStatus(profile));
             }
             return list;
@@ -840,7 +844,7 @@ namespace YARG.Accounts
             int count = 0;
             foreach (var p in PlayerContainer.Players)
             {
-                if (p != null && !p.Profile.IsBot && DualVocalsRules.IsVocalMode(p.Profile.GameMode))
+                if (p != null && DualVocalsRules.IsVocalMode(p.Profile.GameMode))
                 {
                     count++;
                 }
@@ -889,7 +893,7 @@ namespace YARG.Accounts
             int ordinal = 0;
             foreach (var p in PlayerContainer.Players)
             {
-                if (p == null || p.Profile.IsBot || !DualVocalsRules.IsVocalMode(p.Profile.GameMode))
+                if (p == null || !DualVocalsRules.IsVocalMode(p.Profile.GameMode))
                 {
                     continue;
                 }

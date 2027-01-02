@@ -133,8 +133,7 @@ namespace YARG.Gameplay.Player
             }
             else
             {
-                _options.Add(new GuidePitchOption(GuidePitchSelectionKind.Lead, "Lead", teal, 0));
-
+                // In Rock Band harmonies, Lead IS Harm 1 (HARM1) - expose a single unified Harm 1 option
                 if (vocalsTrack.Parts.Count > 0 && vocalsTrack.Parts[0].NotePhrases.Count > 0)
                 {
                     _options.Add(new GuidePitchOption(GuidePitchSelectionKind.Harmony1, "Harm 1", teal, 0));

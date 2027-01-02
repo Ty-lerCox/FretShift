@@ -351,6 +351,35 @@ namespace YARG.Menu.DifficultySelect
                 return false;
             }
 
+            if (profile.IsBot)
+            {
+                var allTargets = GetAllChartedBotPreviewTargets(song);
+                if (allTargets.Count == 0)
+                {
+                    return false;
+                }
+
+                bool currentModeCharted;
+                if (profile.GameMode is GameMode.Vocals or GameMode.PartyVocals)
+                {
+                    currentModeCharted = song.HasInstrument(Instrument.Vocals) || song.HasInstrument(Instrument.Harmony);
+                }
+                else
+                {
+                    currentModeCharted = GetChartedInstrumentsForMode(
+                        song,
+                        profile.GameMode,
+                        profile.CurrentInstrument,
+                        profile.PreferredInstrument).Count > 0;
+                }
+
+                if (!currentModeCharted)
+                {
+                    ApplyBotPreviewTarget(song, profile, allTargets[0]);
+                    profileMutated = true;
+                }
+            }
+
             if (profile.GameMode is GameMode.Vocals or GameMode.PartyVocals)
             {
                 Instrument vocalHint = profile.PartyVocalsChartPreference == PartyVocalsChartPreference.Solo
@@ -415,9 +444,134 @@ namespace YARG.Menu.DifficultySelect
             return true;
         }
 
+        public readonly struct BotPreviewTarget : IEquatable<BotPreviewTarget>
+        {
+            public readonly GameMode Mode;
+            public readonly Instrument Instrument;
+            public readonly PartyVocalsChartPreference VocalPreference;
+
+            public BotPreviewTarget(GameMode mode, Instrument instrument, PartyVocalsChartPreference vocalPreference = PartyVocalsChartPreference.Harmony)
+            {
+                Mode = mode;
+                Instrument = instrument;
+                VocalPreference = vocalPreference;
+            }
+
+            public bool Equals(BotPreviewTarget other) =>
+                Mode == other.Mode &&
+                Instrument == other.Instrument &&
+                VocalPreference == other.VocalPreference;
+
+            public override bool Equals(object? obj) => obj is BotPreviewTarget other && Equals(other);
+
+            public override int GetHashCode() => HashCode.Combine((int) Mode, (int) Instrument, (int) VocalPreference);
+        }
+
+        public static List<BotPreviewTarget> GetAllChartedBotPreviewTargets(SongEntry? song)
+        {
+            var targets = new List<BotPreviewTarget>(12);
+            if (song == null)
+            {
+                return targets;
+            }
+
+            void AddIfPlayable(GameMode mode, Instrument inst)
+            {
+                if (SongHasPlayableInstrument(song, inst))
+                {
+                    var cand = new BotPreviewTarget(mode, inst);
+                    if (!targets.Contains(cand))
+                    {
+                        targets.Add(cand);
+                    }
+                }
+            }
+
+            AddIfPlayable(GameMode.FiveFretGuitar, Instrument.FiveFretGuitar);
+            AddIfPlayable(GameMode.FiveFretGuitar, Instrument.FiveFretBass);
+            AddIfPlayable(GameMode.FiveFretGuitar, Instrument.FiveFretRhythm);
+            AddIfPlayable(GameMode.FiveFretGuitar, Instrument.FiveFretCoopGuitar);
+
+            AddIfPlayable(GameMode.FourLaneDrums, Instrument.ProDrums);
+            AddIfPlayable(GameMode.FourLaneDrums, Instrument.FourLaneDrums);
+            AddIfPlayable(GameMode.FiveLaneDrums, Instrument.FiveLaneDrums);
+            AddIfPlayable(GameMode.EliteDrums, Instrument.EliteDrums);
+
+            AddIfPlayable(GameMode.ProKeys, Instrument.Keys);
+            AddIfPlayable(GameMode.ProKeys, Instrument.ProKeys);
+
+            bool hasSoloVocals = song.HasInstrument(Instrument.Vocals);
+            bool hasHarmonyVocals = song.HasInstrument(Instrument.Harmony);
+            if (hasSoloVocals || hasHarmonyVocals)
+            {
+                targets.Add(new BotPreviewTarget(GameMode.Vocals, Instrument.PartyVocals, PartyVocalsChartPreference.Solo));
+            }
+            if (hasHarmonyVocals)
+            {
+                targets.Add(new BotPreviewTarget(GameMode.Vocals, Instrument.PartyVocals, PartyVocalsChartPreference.Harmony));
+            }
+
+            AddIfPlayable(GameMode.ProGuitar, Instrument.ProGuitar_22Fret);
+            AddIfPlayable(GameMode.ProGuitar, Instrument.ProGuitar_17Fret);
+            AddIfPlayable(GameMode.ProGuitar, Instrument.ProBass_22Fret);
+            AddIfPlayable(GameMode.ProGuitar, Instrument.ProBass_17Fret);
+
+            AddIfPlayable(GameMode.SixFretGuitar, Instrument.SixFretGuitar);
+            AddIfPlayable(GameMode.SixFretGuitar, Instrument.SixFretBass);
+            AddIfPlayable(GameMode.SixFretGuitar, Instrument.SixFretRhythm);
+            AddIfPlayable(GameMode.SixFretGuitar, Instrument.SixFretCoopGuitar);
+
+            return targets;
+        }
+
+        public static void ApplyBotPreviewTarget(SongEntry song, YargProfile profile, BotPreviewTarget target)
+        {
+            profile.GameMode = target.Mode;
+            EnsureSafeEnginePresetForMode(profile, target.Mode);
+
+            if (target.Mode is GameMode.Vocals or GameMode.PartyVocals)
+            {
+                VocalProfileMigration.SelectVocals(profile);
+                profile.PartyVocalsChartPreference = target.VocalPreference;
+                return;
+            }
+
+            profile.CurrentInstrument = target.Instrument;
+            profile.PreferredInstrument = target.Instrument;
+            profile.CurrentDifficulty = ResolvePlayableDifficulty(
+                song,
+                target.Instrument,
+                profile.CurrentDifficulty,
+                profile.DifficultyFallback);
+        }
+
+        private static void EnsureSafeEnginePresetForMode(YargProfile profile, GameMode mode)
+        {
+            Guid preset = profile.EnginePreset;
+            bool allowed = true;
+            if (preset == EnginePreset.SoloTaps.Id)
+            {
+                allowed = mode == GameMode.FiveFretGuitar;
+            }
+            else if (preset == EnginePreset.Casual.Id)
+            {
+                allowed = mode is GameMode.FiveFretGuitar or GameMode.Vocals or GameMode.SixFretGuitar;
+            }
+            else if (preset == EnginePreset.Precision.Id)
+            {
+                allowed = mode != GameMode.ProKeys;
+            }
+
+            if (!allowed)
+            {
+                profile.EnginePreset = EnginePreset.Default.Id;
+            }
+        }
+
         /// <summary>
         /// Cycles <paramref name="profile"/> to the next charted instrument for its <c>GameMode</c> on
-        /// <paramref name="song"/>, updating <c>PreferredInstrument</c> as an explicit user choice.
+        /// <paramref name="song"/> (or across ALL charted instruments on <paramref name="song"/> when
+        /// <c>profile.IsBot</c> Bot Assist / Autoplay is enabled).
         /// </summary>
         public static bool CyclePartForProfile(SongEntry? song, YargProfile? profile, out string newPartLabel)
         {
@@ -425,6 +579,40 @@ namespace YARG.Menu.DifficultySelect
             if (song == null || profile == null)
             {
                 return false;
+            }
+
+            if (profile.IsBot)
+            {
+                var allTargets = GetAllChartedBotPreviewTargets(song);
+                if (allTargets.Count <= 1)
+                {
+                    newPartLabel = FormatSeatPartLabel(song, profile);
+                    return false;
+                }
+
+                int curIdx = -1;
+                for (int i = 0; i < allTargets.Count; i++)
+                {
+                    var t = allTargets[i];
+                    if (profile.GameMode is GameMode.Vocals or GameMode.PartyVocals)
+                    {
+                        if (t.Mode == GameMode.Vocals && t.VocalPreference == profile.PartyVocalsChartPreference)
+                        {
+                            curIdx = i;
+                            break;
+                        }
+                    }
+                    else if (t.Mode == profile.GameMode && t.Instrument == profile.CurrentInstrument)
+                    {
+                        curIdx = i;
+                        break;
+                    }
+                }
+
+                int nextBotIdx = curIdx < 0 ? 0 : (curIdx + 1) % allTargets.Count;
+                ApplyBotPreviewTarget(song, profile, allTargets[nextBotIdx]);
+                newPartLabel = FormatSeatPartLabel(song, profile);
+                return true;
             }
 
             if (profile.GameMode is GameMode.Vocals or GameMode.PartyVocals)

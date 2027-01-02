@@ -62,7 +62,7 @@ namespace YARG.Accounts
                 return;
             }
 
-            bool isVocalRig = !rigProfile.IsBot && rigProfile.GameMode is GameMode.Vocals or GameMode.PartyVocals;
+            bool isVocalRig = rigProfile.GameMode is GameMode.Vocals or GameMode.PartyVocals;
             if (isVocalRig)
             {
                 VocalProfileMigration.SelectVocals(rigProfile);
@@ -73,6 +73,7 @@ namespace YARG.Accounts
                 rigProfile.Name = string.IsNullOrWhiteSpace(rigDisplayName) ? "Guest" : $"Guest ({rigDisplayName})";
                 rigProfile.LeftyFlip = false;
                 rigProfile.NoteSpeed = 6f;
+                rigProfile.VocalScrollSpeedMs = YargProfile.DEFAULT_VOCAL_SCROLL_SPEED_MS;
                 rigProfile.HighwayLength = 1f;
                 rigProfile.CurrentDifficulty = Difficulty.Medium;
                 rigProfile.DifficultyFallback = Difficulty.Medium;
@@ -111,6 +112,11 @@ namespace YARG.Accounts
                 ? pref.NoteSpeed
                 : (acc.DefaultNoteSpeed > 0.5f ? acc.DefaultNoteSpeed : 6f);
             rigProfile.NoteSpeed = Math.Clamp(speed, 1f, 15f);
+
+            int vocalScrollMs = pref != null && pref.VocalScrollSpeedMs >= 1000
+                ? pref.VocalScrollSpeedMs
+                : YargProfile.DEFAULT_VOCAL_SCROLL_SPEED_MS;
+            rigProfile.VocalScrollSpeedMs = YARG.Gameplay.HUD.GameplayOvershellRules.NormalizeVocalScrollSpeedMs(vocalScrollMs);
 
             float length = pref != null && pref.HighwayLength > 0.1f
                 ? pref.HighwayLength
@@ -176,6 +182,8 @@ namespace YARG.Accounts
             }
 
             float clampedSpeed = Math.Clamp(rigProfile.NoteSpeed > 0.5f ? rigProfile.NoteSpeed : 6f, 1f, 15f);
+            int normalizedVocalScrollMs = YARG.Gameplay.HUD.GameplayOvershellRules.NormalizeVocalScrollSpeedMs(
+                rigProfile.VocalScrollSpeedMs > 0 ? rigProfile.VocalScrollSpeedMs : YargProfile.DEFAULT_VOCAL_SCROLL_SPEED_MS);
             float clampedLength = Math.Clamp(rigProfile.HighwayLength > 0.1f ? rigProfile.HighwayLength : 1f, 0.25f, 4f);
             string customInstJson = SerializeCustomInstruments(rigProfile.CustomInstruments);
 
@@ -212,6 +220,7 @@ namespace YARG.Accounts
                 InstrumentFamily = (int) family,
                 PreferredDifficulty = (int) prefDiff,
                 NoteSpeed = clampedSpeed,
+                VocalScrollSpeedMs = normalizedVocalScrollMs,
                 HighwayLength = clampedLength,
                 SavedModifiers = (long) (ulong) rigProfile.CurrentModifiers,
                 StarPowerActivationType = (int) rigProfile.StarPowerActivationType,

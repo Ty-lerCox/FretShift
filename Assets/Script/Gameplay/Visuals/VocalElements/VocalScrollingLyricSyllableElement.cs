@@ -8,8 +8,9 @@ namespace YARG.Gameplay.Visuals
 {
     public class VocalScrollingLyricSyllableElement : VocalElement
     {
-        public const float SOLO_FONT_SIZE = 3.85f;
-        public const float HARMONY_FONT_SIZE = 3.60f;
+        public const float SOLO_FONT_SIZE = 3.40f;
+        public const float HARMONY_FONT_SIZE = 3.18f;
+        public const float THREE_LANE_FONT_SIZE = 2.92f;
 
         public sealed class PreparedLyric
         {
@@ -52,20 +53,22 @@ namespace YARG.Gameplay.Visuals
 
         public float Width => _preparedLyric.Width;
 
-        public static void ConfigureScrollingTypography(TextMeshPro tmp, bool multiLaneHarmony, Material sharedFadeMat = null)
+        public static void ConfigureScrollingTypography(TextMeshPro tmp, bool multiLaneHarmony, Material sharedFadeMat = null, bool threeLaneHarmony = false)
         {
             if (tmp == null)
             {
                 return;
             }
 
-            tmp.fontSize = multiLaneHarmony ? HARMONY_FONT_SIZE : SOLO_FONT_SIZE;
+            tmp.fontSize = threeLaneHarmony
+                ? THREE_LANE_FONT_SIZE
+                : (multiLaneHarmony ? HARMONY_FONT_SIZE : SOLO_FONT_SIZE);
             tmp.fontStyle |= FontStyles.Bold;
             tmp.textWrappingMode = TextWrappingModes.NoWrap;
             tmp.overflowMode = TextOverflowModes.Overflow;
             if (tmp.rectTransform != null)
             {
-                tmp.rectTransform.sizeDelta = new Vector2(20f, 1.60f);
+                tmp.rectTransform.sizeDelta = new Vector2(20f, 1.40f);
             }
 
             if (sharedFadeMat != null)
@@ -75,7 +78,7 @@ namespace YARG.Gameplay.Visuals
         }
 
         public void Initialize(PreparedLyric preparedLyric, double minTime,
-            bool isStarpower, int harmonyIndex, bool allowHiding, bool multiLaneHarmony = false, Material sharedFadeMat = null)
+            bool isStarpower, int harmonyIndex, bool allowHiding, bool multiLaneHarmony = false, Material sharedFadeMat = null, bool threeLaneHarmony = false)
         {
             _preparedLyric = preparedLyric;
             _lyricRef = preparedLyric.Lyric;
@@ -89,7 +92,7 @@ namespace YARG.Gameplay.Visuals
 
             if (!_typographyApplied || _lyricText != null)
             {
-                ConfigureScrollingTypography(_lyricText, multiLaneHarmony, sharedFadeMat);
+                ConfigureScrollingTypography(_lyricText, multiLaneHarmony, sharedFadeMat, threeLaneHarmony);
                 _typographyApplied = true;
             }
         }

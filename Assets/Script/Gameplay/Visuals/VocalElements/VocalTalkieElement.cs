@@ -7,9 +7,12 @@ namespace YARG.Gameplay.Visuals
 {
     public class VocalTalkieElement : VocalElement
     {
-        private const float ALPHA_VALUE = 0.2f;
+        private const float ALPHA_VALUE = 0.20f;
+        private const float HIT_ALPHA_BASE = 0.46f;
+        private const float HIT_ALPHA_PULSE = 0.14f;
 
         public VocalNote NoteRef { get; set; }
+        public bool IsCurrentlyHitHighlighted { get; private set; }
 
         public override double ElementTime => NoteRef.Time;
 
@@ -23,6 +26,7 @@ namespace YARG.Gameplay.Visuals
         private MeshRenderer _threeLaneTalkie;
 
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private bool _wasHitHighlighted;
 
         protected override void InitializeElement()
         {
@@ -34,6 +38,9 @@ namespace YARG.Gameplay.Visuals
             _oneLaneTalkie.gameObject.SetActive(lanes == 1);
             _twoLaneTalkie.gameObject.SetActive(lanes == 2);
             _threeLaneTalkie.gameObject.SetActive(lanes == 3);
+
+            IsCurrentlyHitHighlighted = false;
+            _wasHitHighlighted = false;
 
             // Set the color
             RefreshColor();
@@ -83,10 +90,37 @@ namespace YARG.Gameplay.Visuals
 
         protected override void UpdateElement()
         {
+            if (NoteRef == null || GameManager == null || GameManager.VocalTrack == null)
+            {
+                return;
+            }
+
+            double t = GameManager.VisualTime;
+            bool inActiveSpan = t >= NoteRef.Time - 0.04 && t <= NoteRef.TotalTimeEnd + 0.04;
+            bool hittingTalkie = inActiveSpan && GameManager.VocalTrack.IsTalkiePartActivelyHit(NoteRef.HarmonyPart);
+            IsCurrentlyHitHighlighted = hittingTalkie;
+
+            if (hittingTalkie)
+            {
+                var mesh = GetLaneMesh(GameManager.VocalTrack.LyricLaneCount);
+                var basePartColor = VocalTrack.GetPartColor(NoteRef.HarmonyPart);
+                float shimmer = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 26f);
+                Color litColor = Color.Lerp(basePartColor, Color.white, 0.35f + (0.20f * shimmer));
+                float alpha = basePartColor.a * (HIT_ALPHA_BASE + (HIT_ALPHA_PULSE * shimmer));
+                mesh.material.SetColor(BaseColorId, litColor.WithAlpha(Mathf.Clamp01(alpha)));
+                _wasHitHighlighted = true;
+            }
+            else if (_wasHitHighlighted)
+            {
+                _wasHitHighlighted = false;
+                RefreshColor();
+            }
         }
 
         protected override void HideElement()
         {
+            IsCurrentlyHitHighlighted = false;
+            _wasHitHighlighted = false;
         }
     }
 }

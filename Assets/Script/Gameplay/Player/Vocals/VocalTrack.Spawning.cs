@@ -330,6 +330,7 @@ namespace YARG.Gameplay.Player
 
         private void PrepareLyricSpawns()
         {
+            _lyricContainer.RebuildSuppressedHarm3Set(_vocalsTrack.Parts);
             _preparedScrollingLyrics = new();
             for (int partIndex = 0; partIndex < _vocalsTrack.Parts.Count; partIndex++)
             {

@@ -82,8 +82,42 @@ namespace YARG.Gameplay.HUD
         private bool _singlePlayer;
         private int _displayedCountUpSeconds = -1;
         private int _displayedCountDownSeconds = -1;
+        private bool _scoreHiddenKeepTimer;
 
         private Tween _multiplierShowTweener;
+
+        public bool IsScoreHiddenKeepingTimer => _scoreHiddenKeepTimer;
+
+        /// <summary>
+        /// Hides the score box, band combo, spacer, and star meter for post-fail "Continue Song"
+        /// free-play mode while keeping the top-right song timer active and ticking.
+        /// </summary>
+        public void SetScoreHiddenKeepTimer(bool hidden)
+        {
+            _scoreHiddenKeepTimer = hidden;
+            Transform timerRow = _songTimer != null ? _songTimer.transform.parent : null;
+
+            for (int i = 0; i < transform.childCount; i++)
+            {
+                Transform child = transform.GetChild(i);
+                if (child == timerRow)
+                {
+                    child.gameObject.SetActive(true);
+                }
+                else
+                {
+                    child.gameObject.SetActive(!hidden);
+                }
+            }
+
+            if (hidden && string.IsNullOrEmpty(_timeFormat))
+            {
+                string baseFmt = _songHasHours ? TIME_FORMAT_HOURS : TIME_FORMAT;
+                _timeFormat = $"{{0:{baseFmt}}} / {{2}}";
+                _displayedCountUpSeconds = -1;
+                _displayedCountDownSeconds = -1;
+            }
+        }
 
         protected override void GameplayAwake()
         {

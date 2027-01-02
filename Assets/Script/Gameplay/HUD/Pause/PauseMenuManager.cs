@@ -34,6 +34,7 @@ namespace YARG.Gameplay.HUD
         private readonly Stack<Menu> _openMenus = new();
         private PauseHud10FtOverlay _overlay10Ft;
         private PracticeStudio10FtOverlay _practiceStudioOverlay10Ft;
+        private SongFailed10FtOverlay _songFailedOverlay10Ft;
         private CanvasGroup _legacyCanvasGroup;
         private readonly List<Canvas> _suppressedChildCanvases = new();
         private readonly List<CanvasGroup> _suppressedIgnoreParentGroups = new();
@@ -94,6 +95,12 @@ namespace YARG.Gameplay.HUD
             {
                 Destroy(_practiceStudioOverlay10Ft.gameObject);
                 _practiceStudioOverlay10Ft = null;
+            }
+
+            if (_songFailedOverlay10Ft != null)
+            {
+                Destroy(_songFailedOverlay10Ft.gameObject);
+                _songFailedOverlay10Ft = null;
             }
 
             if (_albumCover.texture != null)
@@ -328,6 +335,11 @@ namespace YARG.Gameplay.HUD
             {
                 _practiceStudioOverlay10Ft.gameObject.SetActive(false);
             }
+
+            if (_songFailedOverlay10Ft != null && _songFailedOverlay10Ft.gameObject.activeSelf)
+            {
+                _songFailedOverlay10Ft.gameObject.SetActive(false);
+            }
         }
 
         private CanvasGroup EnsureLegacyCanvasGroup()
@@ -411,6 +423,36 @@ namespace YARG.Gameplay.HUD
         {
             var top = _openMenus.Count > 0 ? _openMenus.Peek() : Menu.None;
             SetLegacyPauseVisualsVisible(GameplayOvershellRules.ShouldShowLegacyPauseVisuals((int) top));
+
+            if (top == Menu.FailPause)
+            {
+                if (_overlay10Ft != null && _overlay10Ft.gameObject.activeSelf)
+                {
+                    _overlay10Ft.gameObject.SetActive(false);
+                }
+                if (_practiceStudioOverlay10Ft != null && _practiceStudioOverlay10Ft.gameObject.activeSelf)
+                {
+                    _practiceStudioOverlay10Ft.gameObject.SetActive(false);
+                }
+
+                if (_songFailedOverlay10Ft == null)
+                {
+                    var fGo = new GameObject("SongFailed10FtOverlay", typeof(RectTransform));
+                    fGo.layer = 5;
+                    fGo.SetActive(false);
+                    _songFailedOverlay10Ft = fGo.AddComponent<SongFailed10FtOverlay>();
+                    _songFailedOverlay10Ft.Manager = this;
+                    _songFailedOverlay10Ft.GameplayManager = GameManager;
+                }
+
+                _songFailedOverlay10Ft.gameObject.SetActive(true);
+                return;
+            }
+
+            if (_songFailedOverlay10Ft != null && _songFailedOverlay10Ft.gameObject.activeSelf)
+            {
+                _songFailedOverlay10Ft.gameObject.SetActive(false);
+            }
 
             if (top == Menu.SelectSections)
             {

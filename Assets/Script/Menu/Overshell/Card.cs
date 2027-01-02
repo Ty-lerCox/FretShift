@@ -927,12 +927,24 @@ namespace YARG.Menu.Overshell
         {
             Band.EditProfile(
                 card: this,
-                edit: profile => profile.NoteSpeed = SteppedValue(
-                    current: profile.NoteSpeed,
-                    direction: direction,
-                    step: ProfileSettingsCatalog.NOTE_SPEED_STEP,
-                    min: ProfileSettingsCatalog.NOTE_SPEED_MIN,
-                    max: ProfileSettingsCatalog.NOTE_SPEED_MAX));
+                edit: profile =>
+                {
+                    if (YARG.Accounts.DualVocalsRules.IsVocalMode(profile.GameMode))
+                    {
+                        profile.VocalScrollSpeedMs = YARG.Gameplay.HUD.GameplayOvershellRules.StepVocalScrollSpeedMs(
+                            profile.VocalScrollSpeedMs,
+                            direction);
+                    }
+                    else
+                    {
+                        profile.NoteSpeed = SteppedValue(
+                            current: profile.NoteSpeed,
+                            direction: direction,
+                            step: ProfileSettingsCatalog.NOTE_SPEED_STEP,
+                            min: ProfileSettingsCatalog.NOTE_SPEED_MIN,
+                            max: ProfileSettingsCatalog.NOTE_SPEED_MAX);
+                    }
+                });
         }
 
         private void StepTrackLength(int direction)

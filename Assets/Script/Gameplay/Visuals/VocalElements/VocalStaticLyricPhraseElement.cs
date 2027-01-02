@@ -10,7 +10,7 @@ namespace YARG.Gameplay.Visuals
 {
     public class VocalStaticLyricPhraseElement : BaseElement // not a VocalElement because it doesn't scroll along the highway
     {
-        public const float STATIC_FONT_SIZE = 3.65f;
+        public const float STATIC_FONT_SIZE = 3.22f;
         private const double EARLY_HIGHLIGHT_DURATION = 0.5d;
 
         public sealed class PreparedPhrase

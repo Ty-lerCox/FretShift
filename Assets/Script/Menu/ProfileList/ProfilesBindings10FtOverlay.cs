@@ -222,7 +222,7 @@ namespace YARG.Menu.ProfileList
             _pendingSubView = null;
 
             _profiles.Clear();
-            _profiles.AddRange(PlayerContainer.Profiles.Where(p => p != null && !p.IsBot));
+            _profiles.AddRange(PlayerContainer.Profiles.Where(p => p != null));
 
             if (_pendingProfileId.HasValue)
             {
@@ -260,7 +260,7 @@ namespace YARG.Menu.ProfileList
         public void QaOpenSubView(ProfileSubView view, bool simulateListeningBlue = false)
         {
             _profiles.Clear();
-            _profiles.AddRange(PlayerContainer.Profiles.Where(p => p != null && !p.IsBot));
+            _profiles.AddRange(PlayerContainer.Profiles.Where(p => p != null));
             if (_activeEditProfile == null && _profiles.Count > 0)
             {
                 _activeEditProfile = view == ProfileSubView.Editor
@@ -1236,7 +1236,7 @@ namespace YARG.Menu.ProfileList
         protected override void RefreshScreen()
         {
             _profiles.Clear();
-            _profiles.AddRange(PlayerContainer.Profiles.Where(p => p != null && !p.IsBot));
+            _profiles.AddRange(PlayerContainer.Profiles.Where(p => p != null));
 
             _overviewRoot.gameObject.SetActive(_subView == ProfileSubView.Overview);
             _editorRoot.gameObject.SetActive(_subView == ProfileSubView.Editor);
@@ -1260,7 +1260,7 @@ namespace YARG.Menu.ProfileList
         private void RefreshOverview()
         {
             string dot = MaterialTokens.MidDot();
-            int connectedCount = PlayerContainer.Players.Count(p => !p.Profile.IsBot);
+            int connectedCount = PlayerContainer.Players.Count;
 
             _header.Bind(new TopHeaderProps
             {

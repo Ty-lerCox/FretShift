@@ -152,6 +152,8 @@ namespace YARG.Accounts
 
         public float NoteSpeed { get; set; } = 6f;
 
+        public int VocalScrollSpeedMs { get; set; } = 2300;
+
         public float HighwayLength { get; set; } = 1f;
 
         public long SavedModifiers { get; set; }

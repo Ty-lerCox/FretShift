@@ -470,8 +470,15 @@ namespace YARG.Gameplay
                 _frameTimes.Add(_songRunner.InputTime);
             }
 
-            BandScore = totalScore;
-            EngineManager.UpdateStars();
+            if (IsPostFailFreePlay)
+            {
+                BandScore = _frozenBandScore;
+            }
+            else
+            {
+                BandScore = totalScore;
+                EngineManager.UpdateStars();
+            }
 
             // End song if needed (required for the [end] event)
             if (_songRunner.SongTime >= SongLength)
@@ -829,6 +836,8 @@ namespace YARG.Gameplay
         }
 
         public bool PlayerHasFailed { get; set; } = false;
+        public bool IsPostFailFreePlay { get; private set; } = false;
+        private int _frozenBandScore;
 
         public async void Resume(double? rewindDuration = null)
         {
@@ -1112,7 +1121,7 @@ namespace YARG.Gameplay
                 .Where(player => !player.Player.IsRemote)
                 .Select(player => new PlayerScoreCard
                 {
-                    IsHighScore = !player.Player.IsReplay && !player.Player.IsRemote && player.IsActive && player.Score > player.LastHighScore,
+                    IsHighScore = !IsPostFailFreePlay && player.Player.IsScoreValid && !player.Player.IsReplay && !player.Player.IsRemote && player.IsActive && player.Score > player.LastHighScore,
                     Player = player.Player,
                     Stats = player.BaseStats,
                     IsReplay = player.Player.IsReplay
@@ -1151,6 +1160,11 @@ namespace YARG.Gameplay
 
         private void RecordScores(ReplayInfo replayInfo)
         {
+            if (IsPostFailFreePlay)
+            {
+                return;
+            }
+
             var localActive = LocalActivePlayers.ToList();
             if (localActive.Count == 0 || !ScoreContainer.IsBandScoreValid(SongSpeed, localActive.Select(player => player.Player)))
             {
@@ -1288,6 +1302,12 @@ namespace YARG.Gameplay
 
         private void RecordAccountProgression()
         {
+            if (IsPostFailFreePlay)
+            {
+                YARG.Menu.ScoreScreen.ScoreProgressionBanner.LastSnapshot = null;
+                return;
+            }
+
             if (!AccountContainer.IsInitialized || IsPractice || Song == null || SongSpeed < 1.0f)
             {
                 return;
@@ -1852,6 +1872,36 @@ namespace YARG.Gameplay
             }
         }
 
+        /// <summary>
+        /// Resumes gameplay from the Song Failed screen in RB3-style post-fail free-play mode:
+        /// leaves global No-Fail untouched, freezes all scoring, hides the score box + stars while
+        /// keeping the song timer visible, pins the crowd meter completely empty, and inhibits score/replay saving.
+        /// </summary>
+        public void ContinueSongAfterFail()
+        {
+            YargLogger.LogFormatInfo("Continuing song after fail in free-play mode at SongTime {0}", SongTime);
+            if (TourSessionManager.HasActiveGig)
+            {
+                TourSessionManager.AbortActiveGig("Continued song in post-fail free-play mode.");
+                Playlists.Setlist.EndShow();
+            }
+
+            IsPostFailFreePlay = true;
+            PlayerHasFailed = false;
+            _frozenBandScore = BandScore;
+            ReplaySaveInhibited = true;
+
+            InvalidateScores(null);
+            EngineManager.EnterPostFailFreePlay();
+
+            var scoreBox = FindFirstObjectByType<ScoreBox>();
+            scoreBox?.SetScoreHiddenKeepTimer(true);
+            _failMeter?.PinEmptyForFreePlay();
+
+            _mixer.FadeIn(DEFAULT_VOLUME, SONG_START_DELAY);
+            Resume(SONG_START_DELAY + 1);
+        }
+
         public void UnfailSong()
         {
             YargLogger.LogFormatDebug("Unfailing song at SongTime {0}", SongTime);
@@ -1871,7 +1921,7 @@ namespace YARG.Gameplay
         // the possibility of an instant fail. Yes, this is cheeseable since toggling no fail resets happiness.
         private void OnNoFailModeChanged(NoFailMode mode)
         {
-            if (YARG.Online.OnlineSessionManager.ActiveRunCommand != null)
+            if (YARG.Online.OnlineSessionManager.ActiveRunCommand != null || PlayerHasFailed || IsPostFailFreePlay)
             {
                 return;
             }

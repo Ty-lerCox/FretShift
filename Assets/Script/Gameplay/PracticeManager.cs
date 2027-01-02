@@ -143,11 +143,10 @@ namespace YARG.Gameplay
             }
 
             _viewTrackOptions.Add(new ViewTrackIsolationOption("Lead & Harmonies", -1, allColor));
-            _viewTrackOptions.Add(new ViewTrackIsolationOption("Lead Only", 0, teal));
 
             if (orig.Parts.Count > 0 && orig.Parts[0].NotePhrases.Count > 0)
             {
-                _viewTrackOptions.Add(new ViewTrackIsolationOption("Harm 1 Only", 0, teal));
+                _viewTrackOptions.Add(new ViewTrackIsolationOption("Harm 1 (Lead)", 0, teal));
             }
             if (orig.Parts.Count > 1 && orig.Parts[1].NotePhrases.Count > 0)
             {
@@ -200,9 +199,19 @@ namespace YARG.Gameplay
 
         public bool SelectViewTrackIsolationByLabel(string label)
         {
+            if (string.IsNullOrWhiteSpace(label))
+            {
+                return false;
+            }
+
+            string normalized = (string.Equals(label, "Harm 1 Only", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(label, "Lead Only", StringComparison.OrdinalIgnoreCase))
+                ? "Harm 1 (Lead)"
+                : label;
+
             for (int i = 0; i < _viewTrackOptions.Count; i++)
             {
-                if (string.Equals(_viewTrackOptions[i].Label, label, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(_viewTrackOptions[i].Label, normalized, StringComparison.OrdinalIgnoreCase))
                 {
                     SelectViewTrackIsolationIndex(i);
                     return true;

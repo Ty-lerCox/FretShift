@@ -54,8 +54,11 @@ namespace YARG.Menu.Overshell
             (GameMode.ProGuitar, Instrument.ProGuitar_22Fret, "Real Guitar 22"),
             (GameMode.FiveFretGuitar, Instrument.FiveFretGuitar, "5-Fret Lead"),
             (GameMode.FiveFretGuitar, Instrument.FiveFretBass, "5-Fret Bass"),
+            (GameMode.ProKeys, Instrument.Keys, "5-Lane Keys"),
+            (GameMode.ProKeys, Instrument.ProKeys, "Pro Keys"),
             (GameMode.FourLaneDrums, Instrument.ProDrums, "Pro Drums"),
-            (GameMode.Vocals, Instrument.PartyVocals, "Vocals (Unison)"),
+            (GameMode.FourLaneDrums, Instrument.FourLaneDrums, "4-Lane Drums"),
+            (GameMode.Vocals, Instrument.PartyVocals, "Vocals (Harmony)"),
         };
 
         private static readonly Difficulty[] QuickDifficulties =
@@ -108,7 +111,7 @@ namespace YARG.Menu.Overshell
 
         public bool QaCycleSeatInstrument(int seatIdx)
         {
-            var seated = PlayerContainer.Players.Where(p => !p.Profile.IsBot).ToList();
+            var seated = PlayerContainer.Players.ToList();
             if (seatIdx < 0 || seatIdx >= seated.Count) return false;
             CycleSeatInstrument(seated[seatIdx]);
             return true;
@@ -116,7 +119,7 @@ namespace YARG.Menu.Overshell
 
         public bool QaDropOutSeat(int seatIdx)
         {
-            var seated = PlayerContainer.Players.Where(p => !p.Profile.IsBot).ToList();
+            var seated = PlayerContainer.Players.ToList();
             if (seatIdx < 0 || seatIdx >= seated.Count) return false;
             PlayerContainer.DisposePlayer(seated[seatIdx]);
             if (isActiveAndEnabled) RefreshScreen();
@@ -375,9 +378,9 @@ namespace YARG.Menu.Overshell
             _dockContent.DestroyChildren();
 
             string dot = MaterialTokens.MidDot();
-            var seated = PlayerContainer.Players.Where(p => !p.Profile.IsBot).ToList();
+            var seated = PlayerContainer.Players.ToList();
             var unseated = PlayerContainer.Profiles
-                .Where(p => p != null && !p.IsBot && !PlayerContainer.IsProfileTaken(p))
+                .Where(p => p != null && !PlayerContainer.IsProfileTaken(p))
                 .ToList();
             _availableProfiles.AddRange(unseated);
 
@@ -674,10 +677,26 @@ namespace YARG.Menu.Overshell
                     : () => OpenSeatControllerPicker(player);
             MaterialLayout.MakeInteractive(hwCard, onHwClick);
 
-            // Compact Instrument / Difficulty / Bleed Guard / Speed / Lefty Controls
-            string instVal = isMic ? "Vocals (Unison)" : prof.CurrentInstrument.ToString();
+            // Compact Instrument / Difficulty / Bot Assist / Bleed Guard / Speed / Lefty Controls
+            string instVal = isMic
+                ? (prof.PartyVocalsChartPreference == PartyVocalsChartPreference.Solo ? "Vocals (Unison)" : "Vocals (Harmony)")
+                : prof.CurrentInstrument.ToString();
             AddSeatOptionRow(card, "Instrument", instVal, onClick: () => CycleSeatInstrument(player), pulseKey: $"{prof.Id}:Instrument");
             AddSeatOptionRow(card, "Difficulty", prof.CurrentDifficulty.ToString(), onClick: () => CycleSeatDifficulty(prof), pulseKey: $"{prof.Id}:Difficulty");
+            var capturedProf = prof;
+            AddSeatOptionRow(
+                card,
+                "Bot Assist",
+                prof.IsBot ? "On (Autoplay)" : "Off",
+                valueColor: prof.IsBot ? MaterialTokens.Primary : MaterialTokens.OnSurface,
+                onClick: () =>
+                {
+                    capturedProf.IsBot = !capturedProf.IsBot;
+                    PlayerContainer.SaveProfiles();
+                    _pendingOptionPulseKey = $"{capturedProf.Id}:BotAssist";
+                    RefreshScreen();
+                },
+                pulseKey: $"{prof.Id}:BotAssist");
             if (isMic)
             {
                 string gateLbl = DualVocalsRules.FormatBleedGuardLabel(hasCustomGate, customGateDbfs, globalSens);
@@ -691,23 +710,46 @@ namespace YARG.Menu.Overshell
             var spHead = MaterialLayout.CreateChild(spBox, "SpHead");
             MaterialLayout.SetLayout(spHead, height: 18f, flexW: 1f, flexH: 0f);
             MaterialLayout.AddHLayout(spHead, align: TextAnchor.MiddleLeft);
-            MaterialLayout.SetLayout(MaterialLayout.CreateText(spHead, isMic ? "Track Scroll" : "Note Speed", 12.2f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold), height: 17f, flexW: 1f, flexH: 0f);
-            var spValTxt = MaterialLayout.CreateText(spHead, $"{prof.NoteSpeed:0.##}", 12.2f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
-            MaterialLayout.SetLayout(spValTxt, height: 17f);
-            var capturedProf = prof;
-            MaterialLayout.CreateSdfSlider(spBox, "SeatSpeed", 1f, 15f, Mathf.Clamp(prof.NoteSpeed, 1f, 15f), v =>
+            MaterialLayout.SetLayout(MaterialLayout.CreateText(spHead, isMic ? "Scroll Speed" : "Note Speed", 12.2f, MaterialTokens.OnSurfaceVariant, FontWeight.SemiBold), height: 17f, flexW: 1f, flexH: 0f);
+            if (isMic)
             {
-                float snapped = Mathf.Clamp(Mathf.Round(v * 4f) * 0.25f, 1f, 15f);
-                string formatted = $"{snapped:0.##}";
-                if (!string.Equals(spValTxt.text, formatted, StringComparison.Ordinal))
+                int initialIdx = YARG.Gameplay.HUD.GameplayOvershellRules.GetVocalScrollSpeedPresetIndex(prof.VocalScrollSpeedMs);
+                int initialMs = YARG.Gameplay.HUD.GameplayOvershellRules.VocalScrollSpeedPresetsMs[initialIdx];
+                var spValTxt = MaterialLayout.CreateText(spHead, YARG.Gameplay.HUD.GameplayOvershellRules.FormatVocalScrollSpeedValue(initialMs), 12.2f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+                MaterialLayout.SetLayout(spValTxt, height: 17f);
+                MaterialLayout.CreateSdfSlider(spBox, "SeatVocalScrollSpeed", 0f, YARG.Gameplay.HUD.GameplayOvershellRules.VocalScrollSpeedPresetsMs.Length - 1, initialIdx, v =>
                 {
-                    spValTxt.text = formatted;
-                    MaterialMotion.PulseValueText(spValTxt);
-                }
-                capturedProf.NoteSpeed = snapped;
-                AccountContainer.CaptureRigFeelToActivePlayer(capturedProf);
-                PlayerContainer.SaveProfiles();
-            }, trackHeight: 8f, thumbHeight: 18f);
+                    int idx = Mathf.Clamp(Mathf.RoundToInt(v), 0, YARG.Gameplay.HUD.GameplayOvershellRules.VocalScrollSpeedPresetsMs.Length - 1);
+                    int nextMs = YARG.Gameplay.HUD.GameplayOvershellRules.VocalScrollSpeedPresetsMs[idx];
+                    string formatted = YARG.Gameplay.HUD.GameplayOvershellRules.FormatVocalScrollSpeedValue(nextMs);
+                    if (!string.Equals(spValTxt.text, formatted, StringComparison.Ordinal))
+                    {
+                        spValTxt.text = formatted;
+                        MaterialMotion.PulseValueText(spValTxt);
+                    }
+                    capturedProf.VocalScrollSpeedMs = nextMs;
+                    AccountContainer.CaptureRigFeelToActivePlayer(capturedProf);
+                    PlayerContainer.SaveProfiles();
+                }, trackHeight: 8f, thumbHeight: 18f);
+            }
+            else
+            {
+                var spValTxt = MaterialLayout.CreateText(spHead, $"{prof.NoteSpeed:0.##}", 12.2f, MaterialTokens.Primary, FontWeight.Bold, TextAlignmentOptions.MidlineRight, allowOverflow: true);
+                MaterialLayout.SetLayout(spValTxt, height: 17f);
+                MaterialLayout.CreateSdfSlider(spBox, "SeatSpeed", 1f, 15f, Mathf.Clamp(prof.NoteSpeed, 1f, 15f), v =>
+                {
+                    float snapped = Mathf.Clamp(Mathf.Round(v * 4f) * 0.25f, 1f, 15f);
+                    string formatted = $"{snapped:0.##}";
+                    if (!string.Equals(spValTxt.text, formatted, StringComparison.Ordinal))
+                    {
+                        spValTxt.text = formatted;
+                        MaterialMotion.PulseValueText(spValTxt);
+                    }
+                    capturedProf.NoteSpeed = snapped;
+                    AccountContainer.CaptureRigFeelToActivePlayer(capturedProf);
+                    PlayerContainer.SaveProfiles();
+                }, trackHeight: 8f, thumbHeight: 18f);
+            }
 
             if (!isMic)
             {
@@ -907,12 +949,6 @@ namespace YARG.Menu.Overshell
         private void OpenAddInstrumentModal()
         {
             var unconfigured = InstrumentRigService.GetUnconfiguredDetectedDevices();
-            if (unconfigured.Count == 0)
-            {
-                OpenProfileEditorForSeat(null);
-                return;
-            }
-
             var options = new List<V3ModalOption>();
             foreach (var dev in unconfigured)
             {
@@ -957,6 +993,29 @@ namespace YARG.Menu.Overshell
                         if (isActiveAndEnabled) RefreshScreen();
                     }));
             }
+
+            options.Add(new V3ModalOption(
+                "Add Bot Assist / Autoplay Seat",
+                subtitle: "Preview any charted instrument (Guitar, Drums, Keys, Vocals, Real Guitar) without hardware.",
+                iconName: "smart_toy",
+                badgeText: "Autoplay",
+                isHighlighted: unconfigured.Count == 0,
+                onSelect: () =>
+                {
+                    var botRig = InstrumentRigService.CreateAndLinkRig(
+                        "Bot Assist Preview",
+                        GameMode.FiveFretGuitar,
+                        accountId: null,
+                        seatImmediately: false);
+                    botRig.IsBot = true;
+                    PlayerContainer.SaveProfiles();
+                    var seatedPlayer = InstrumentRigService.SeatRig(botRig);
+                    if (seatedPlayer != null)
+                    {
+                        ToastManager.ToastSuccess("Added Bot Assist (Autoplay) Preview Seat");
+                    }
+                    if (isActiveAndEnabled) RefreshScreen();
+                }));
 
             options.Add(new V3ModalOption(
                 "Open Instruments & Audio",
@@ -1192,7 +1251,7 @@ namespace YARG.Menu.Overshell
 
         protected override void OnFretBlue()
         {
-            var firstActive = PlayerContainer.Players.FirstOrDefault(p => p?.Profile != null && !p.Profile.IsBot);
+            var firstActive = PlayerContainer.Players.FirstOrDefault(p => p?.Profile != null);
             OpenProfileEditorForSeat(firstActive?.Profile);
         }
     }

@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using YARG.Core;
+using YARG.Core.Chart;
 
 namespace YARG.Gameplay.HUD
 {
@@ -50,7 +51,8 @@ namespace YARG.Gameplay.HUD
             return topMenuId is MENU_QUICK_PLAY_PAUSE
                 or MENU_PRACTICE_PAUSE
                 or MENU_SETLIST_PAUSE
-                or MENU_SELECT_SECTIONS;
+                or MENU_SELECT_SECTIONS
+                or MENU_FAIL_PAUSE;
         }
 
         /// <summary>
@@ -393,6 +395,283 @@ namespace YARG.Gameplay.HUD
         public static string FormatNoteSpeedLabel(float speed)
         {
             return $"Note Speed: {FormatNoteSpeedValue(speed)}";
+        }
+
+        // =====================================================================
+        // RB3DX Vocal Scroll Speed (3000 ms slowest .. 2300 ms default .. 1700 ms fastest)
+        // =====================================================================
+
+        public const int DEFAULT_VOCAL_SCROLL_SPEED_MS = 2300;
+
+        public static readonly int[] VocalScrollSpeedPresetsMs =
+        {
+            3000, 2750, 2600, 2450, 2300, 2150, 2000, 1850, 1700
+        };
+
+        public static int GetVocalScrollSpeedPresetIndex(int ms)
+        {
+            if (ms <= 0)
+            {
+                return 4; // 2300 (Default)
+            }
+
+            int bestIdx = 4;
+            int bestDist = int.MaxValue;
+            for (int i = 0; i < VocalScrollSpeedPresetsMs.Length; i++)
+            {
+                int dist = Math.Abs(VocalScrollSpeedPresetsMs[i] - ms);
+                if (dist < bestDist)
+                {
+                    bestDist = dist;
+                    bestIdx = i;
+                }
+            }
+            return bestIdx;
+        }
+
+        public static int NormalizeVocalScrollSpeedMs(int ms)
+        {
+            return VocalScrollSpeedPresetsMs[GetVocalScrollSpeedPresetIndex(ms)];
+        }
+
+        /// <summary>
+        /// Steps through RB3DX vocal scroll speed presets where <c>+1</c> moves faster (lower ms)
+        /// and <c>-1</c> moves slower (higher ms).
+        /// </summary>
+        public static int StepVocalScrollSpeedMs(int currentMs, int stepDelta)
+        {
+            int idx = GetVocalScrollSpeedPresetIndex(currentMs);
+            int nextIdx = Math.Clamp(idx + stepDelta, 0, VocalScrollSpeedPresetsMs.Length - 1);
+            return VocalScrollSpeedPresetsMs[nextIdx];
+        }
+
+        public static float GetVocalScrollSpeedScale(int ms)
+        {
+            int normalized = NormalizeVocalScrollSpeedMs(ms);
+            return (float) DEFAULT_VOCAL_SCROLL_SPEED_MS / normalized;
+        }
+
+        public static string FormatVocalScrollSpeedValue(int ms)
+        {
+            int normalized = NormalizeVocalScrollSpeedMs(ms);
+            return normalized switch
+            {
+                3000 => "3000 (Slowest)",
+                2300 => "2300 (Normal)",
+                1700 => "1700 (Fastest)",
+                _ => normalized.ToString(CultureInfo.InvariantCulture),
+            };
+        }
+
+        public static string FormatVocalScrollSpeedShortValue(int ms)
+        {
+            return NormalizeVocalScrollSpeedMs(ms).ToString(CultureInfo.InvariantCulture);
+        }
+
+        public static string FormatVocalScrollSpeedLabel(int ms)
+        {
+            return $"Scroll Speed: {FormatVocalScrollSpeedValue(ms)}";
+        }
+
+        // =====================================================================
+        // Vocal Phrase Rating Callouts (99% vs 100% Perfect! + Double / Triple)
+        // =====================================================================
+
+        /// <summary>
+        /// Clamps a normalized phrase hit ratio (<c>0..1+</c>) to a HUD percentage (<c>0..100</c>),
+        /// guaranteeing any ratio strictly below <c>1.0</c> caps at <c>99.9%</c> so <c>{0:0.0}%</c>
+        /// never rounds a near-miss or sub-100% phrase up to <c>"100.0%"</c>.
+        /// </summary>
+        public static float ClampVocalDisplayPercent(double normalizedHitRatio)
+        {
+            if (double.IsNaN(normalizedHitRatio) || normalizedHitRatio <= 0.0)
+            {
+                return 0f;
+            }
+
+            if (normalizedHitRatio >= 1.0)
+            {
+                return 100f;
+            }
+
+            float raw = (float) (normalizedHitRatio * 100.0);
+            return Math.Clamp(Math.Min(raw, 99.9f), 0f, 99.9f);
+        }
+
+        public static string GetVocalPerformanceKey(double normalizedHitRatio)
+        {
+            return normalizedHitRatio switch
+            {
+                >= 1.00 => "Perfect",
+                >= 0.90 => "Awesome",
+                >= 0.80 => "Strong",
+                >= 0.70 => "Good",
+                >= 0.60 => "Okay",
+                >= 0.10 => "Messy",
+                _ => "Awful",
+            };
+        }
+
+        public static string EvaluateHarmonyPhraseCalloutKey(IReadOnlyList<double> partRatios)
+        {
+            if (partRatios == null || partRatios.Count == 0)
+            {
+                return "Awful";
+            }
+
+            int perfectCount = 0;
+            int awesomeCount = 0;
+            double bestRatio = 0.0;
+
+            for (int i = 0; i < partRatios.Count; i++)
+            {
+                double r = partRatios[i];
+                if (r > bestRatio)
+                {
+                    bestRatio = r;
+                }
+
+                if (r >= 1.0)
+                {
+                    perfectCount++;
+                    awesomeCount++;
+                }
+                else if (r >= 0.90)
+                {
+                    awesomeCount++;
+                }
+            }
+
+            if (perfectCount >= 3) return "TriplePerfect";
+            if (awesomeCount >= 3) return "TripleAwesome";
+            if (perfectCount == 2) return "DoublePerfect";
+            if (awesomeCount == 2) return "DoubleAwesome";
+            if (perfectCount == 1) return "Perfect";
+            if (awesomeCount == 1) return "Awesome";
+            return GetVocalPerformanceKey(bestRatio);
+        }
+
+        // =====================================================================
+        // Harmony 2 / Harmony 3 Combined-Lane Duplicate Lyric Suppression
+        // =====================================================================
+
+        public static string NormalizeLyricForHarmonyComparison(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return string.Empty;
+            }
+
+            Span<char> buf = stackalloc char[text.Length];
+            int len = 0;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (char.IsLetterOrDigit(c))
+                {
+                    buf[len++] = char.ToLowerInvariant(c);
+                }
+            }
+            return len == 0 ? string.Empty : new string(buf[..len]);
+        }
+
+        /// <summary>
+        /// Identifies <c>HARM3</c> (<paramref name="harm3"/>) <see cref="LyricEvent"/>s that are redundant
+        /// in combined 2-lane harmony mode because <c>HARM2</c> (<paramref name="harm2"/>) sings the exact
+        /// same lyric syllable at the same note timing and duration.
+        /// </summary>
+        public static HashSet<LyricEvent> BuildSuppressedCombinedHarm3Lyrics(VocalsPart? harm2, VocalsPart? harm3)
+        {
+            var suppressed = new HashSet<LyricEvent>();
+            if (harm2?.NotePhrases == null || harm3?.NotePhrases == null)
+            {
+                return suppressed;
+            }
+
+            const double TIME_TOLERANCE_SEC = 0.14;
+            const double DURATION_TOLERANCE_SEC = 0.22;
+
+            var h2Entries = new List<(LyricEvent Lyric, string Norm, double Time, double NoteDur)>();
+            for (int p = 0; p < harm2.NotePhrases.Count; p++)
+            {
+                var phrase = harm2.NotePhrases[p];
+                if (phrase == null) continue;
+                for (int l = 0; l < phrase.Lyrics.Count; l++)
+                {
+                    var lyr = phrase.Lyrics[l];
+                    if (lyr == null) continue;
+                    string norm = NormalizeLyricForHarmonyComparison(lyr.Text);
+                    if (string.IsNullOrEmpty(norm)) continue;
+                    double dur = FindClosestVocalNoteDuration(phrase, lyr.Time);
+                    h2Entries.Add((lyr, norm, lyr.Time, dur));
+                }
+            }
+
+            if (h2Entries.Count == 0)
+            {
+                return suppressed;
+            }
+
+            for (int p = 0; p < harm3.NotePhrases.Count; p++)
+            {
+                var phrase = harm3.NotePhrases[p];
+                if (phrase == null) continue;
+                for (int l = 0; l < phrase.Lyrics.Count; l++)
+                {
+                    var lyr3 = phrase.Lyrics[l];
+                    if (lyr3 == null) continue;
+                    string norm3 = NormalizeLyricForHarmonyComparison(lyr3.Text);
+                    if (string.IsNullOrEmpty(norm3)) continue;
+                    double dur3 = FindClosestVocalNoteDuration(phrase, lyr3.Time);
+
+                    for (int i = 0; i < h2Entries.Count; i++)
+                    {
+                        var e2 = h2Entries[i];
+                        if (Math.Abs(e2.Time - lyr3.Time) > TIME_TOLERANCE_SEC)
+                        {
+                            continue;
+                        }
+
+                        if (!string.Equals(e2.Norm, norm3, StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+
+                        bool bothHaveNotes = e2.NoteDur >= 0.0 && dur3 >= 0.0;
+                        if (!bothHaveNotes || Math.Abs(e2.NoteDur - dur3) <= DURATION_TOLERANCE_SEC)
+                        {
+                            suppressed.Add(lyr3);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            return suppressed;
+        }
+
+        private static double FindClosestVocalNoteDuration(VocalsPhrase phrase, double lyricTime)
+        {
+            var children = phrase.PhraseParentNote?.ChildNotes;
+            if (children == null || children.Count == 0)
+            {
+                return -1.0;
+            }
+
+            double bestDist = double.MaxValue;
+            double bestDur = -1.0;
+            for (int i = 0; i < children.Count; i++)
+            {
+                var n = children[i];
+                if (n.IsPercussion) continue;
+                double dist = Math.Abs(n.Time - lyricTime);
+                if (dist <= 0.14 && dist < bestDist)
+                {
+                    bestDist = dist;
+                    bestDur = n.TotalTimeLength;
+                }
+            }
+            return bestDur;
         }
     }
 }

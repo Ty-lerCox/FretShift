@@ -812,7 +812,7 @@ namespace YARG.Gameplay.HUD
 
         public void UpdateLiveHitPercent(float normalizedHitRatio, bool inActivePhrase)
         {
-            float clampedPct = Mathf.Clamp(normalizedHitRatio * 100f, 0f, 100f);
+            float clampedPct = GameplayOvershellRules.ClampVocalDisplayPercent(normalizedHitRatio);
             _selfInActivePhrase = inActivePhrase;
             if (inActivePhrase && clampedPct > 0.05f)
             {
@@ -871,9 +871,9 @@ namespace YARG.Gameplay.HUD
             CurrentLiveHitPercentValue = bestLivePct;
             _hitPctValueText.SetTextFormat("{0:0.0}%", bestLivePct);
 
-            bool reachedAwesome = bestLivePct >= 99.95f;
-            _hitPctValueText.color = reachedAwesome ? WarmStudioGold : WarmAlabasterInk;
-            _hitPctPillBg.BorderColor = reachedAwesome
+            bool reachedPerfect = bestLivePct >= 99.99f;
+            _hitPctValueText.color = reachedPerfect ? WarmStudioGold : WarmAlabasterInk;
+            _hitPctPillBg.BorderColor = reachedPerfect
                 ? MaterialTokens.WithAlpha(WarmStudioGold, 0.72f)
                 : NoirSubtleBorder;
 
@@ -941,12 +941,6 @@ namespace YARG.Gameplay.HUD
                     _tubes[1].TargetFill = _hasActivePeer ? _peerPhraseFill : 0f;
                 }
             }
-            else if (_hasActivePeer && _activeTubeCount >= 2)
-            {
-                // In multi-part Harmonies, bottom tube is Lead/H1 and top tube is Harm 2/H2; let Singer 2 also drive H2
-                int harm2Slot = 0; // mappedSlot = count - 1 - i -> i = 0 is top Harmony tube
-                _tubes[harm2Slot].TargetFill = Mathf.Max(_tubes[harm2Slot].TargetFill, _peerPhraseFill);
-            }
 
             int isolatedPart = GameManager != null && GameManager.VocalTrack != null
                 ? GameManager.VocalTrack.IsolatedHarmonyPart
@@ -976,16 +970,22 @@ namespace YARG.Gameplay.HUD
             }
 
             // 4. Dead-Center OD / Star Power Meter
+            // Singleplayer vocals uses Studio Gold / Yellow; Multiplayer (2+ vocalists or band) uses White
+            bool isMultiplayerOd = _totalVocalists >= 2 ||
+                _hasActivePeer ||
+                (GameManager != null && GameManager.TotalPlayers > 1);
+            Color activeOdDrainColor = isMultiplayerOd ? Color.white : WarmStudioGold;
+
             float spPercent = _hasActivePeer
                 ? Mathf.Max(_selfStarPower, _peerStarPower)
                 : _selfStarPower;
             spPercent = Mathf.Clamp01(spPercent);
             _odFillRt.sizeDelta = new Vector2(spPercent * 314f, 0f);
-            _odFillImg.color = spActive ? CoolStageTeal : WarmStudioGold;
+            _odFillImg.color = spActive ? activeOdDrainColor : WarmStudioGold;
 
             bool shouldPulse = spActive || spPercent >= 0.5f;
             _odPillBg.BorderColor = spActive
-                ? CoolStageTeal
+                ? activeOdDrainColor
                 : (spPercent >= 0.5f ? MaterialTokens.WithAlpha(WarmStudioGold, 0.78f) : NoirSubtleBorder);
 
             if (shouldPulse && GameManager != null && GameManager.BeatEventHandler != null)
@@ -1020,16 +1020,7 @@ namespace YARG.Gameplay.HUD
 
         public static string GetVocalPerformanceText(double hitPercent)
         {
-            string performanceKey = hitPercent switch
-            {
-                >= 1f => "Awesome",
-                >= 0.8f => "Strong",
-                >= 0.7f => "Good",
-                >= 0.6f => "Okay",
-                >= 0.1f => "Messy",
-                _ => "Awful"
-            };
-
+            string performanceKey = GameplayOvershellRules.GetVocalPerformanceKey(hitPercent);
             return Localize.Key("Gameplay.Vocals.Performance", performanceKey);
         }
 
@@ -1168,32 +1159,56 @@ namespace YARG.Gameplay.HUD
             }
         }
 
+        public void ShowHarmonyPhraseCalloutKey(string performanceKey)
+        {
+            if (string.IsNullOrEmpty(performanceKey) || SettingsManager.Settings.DisableTextNotifications.Value)
+            {
+                return;
+            }
+
+            Color accent = performanceKey switch
+            {
+                "TriplePerfect" or "TripleAwesome" => StageSage,
+                "DoublePerfect" or "DoubleAwesome" or "Perfect" => WarmStudioGold,
+                "Awesome" or "Strong" => CoolStageTeal,
+                _ => MutedLabelInk,
+            };
+
+            float ratio = performanceKey.Contains("Perfect", StringComparison.Ordinal)
+                ? 1.0f
+                : (performanceKey.Contains("Awesome", StringComparison.Ordinal) ? 0.95f : 0.75f);
+
+            ShowUnifiedCallout(
+                Localize.Key("Gameplay.Vocals.Performance", performanceKey).ToUpperInvariant(),
+                accent,
+                isPhraseGrade: true,
+                gradeRatio: ratio);
+        }
+
         public void ShowPartyVocalsGrade(PhraseGrade grade, int combo)
         {
             string key = grade switch
             {
-                PhraseGrade.Awesome => "Awesome",
-                PhraseGrade.DoubleAwesome => "DoubleAwesome",
-                PhraseGrade.TripleAwesome => "TripleAwesome",
+                PhraseGrade.Awesome => "Perfect",
+                PhraseGrade.DoubleAwesome => "DoublePerfect",
+                PhraseGrade.TripleAwesome => "TriplePerfect",
                 _ => null
             };
             if (key != null)
             {
-                Color accent = grade switch
-                {
-                    PhraseGrade.TripleAwesome => StageSage,
-                    PhraseGrade.DoubleAwesome => WarmStudioGold,
-                    _ => CoolStageTeal,
-                };
-                ShowUnifiedCallout(Localize.Key("Gameplay.Vocals.Performance", key).ToUpperInvariant(), accent, isPhraseGrade: true, gradeRatio: 1.0f);
+                ShowHarmonyPhraseCalloutKey(key);
             }
         }
 
         public void ShowPhraseHit(double hitPercent, int combo, bool showResult = true)
         {
-            _heldHitPercent = Mathf.Clamp((float) hitPercent * 100f, 0f, 100f);
+            _heldHitPercent = GameplayOvershellRules.ClampVocalDisplayPercent(hitPercent);
             _heldHitPercentUntilRealtime = Time.realtimeSinceStartup + HIT_PCT_HOLD_SECONDS;
             _selfLiveHitPercent = _heldHitPercent;
+            if (_isPrimaryClusterOwner && _hitPctValueText != null)
+            {
+                _hitPctValueText.text = $"{_heldHitPercent:0.0}%";
+            }
 
             if (!showResult || SettingsManager.Settings.DisableTextNotifications.Value)
             {

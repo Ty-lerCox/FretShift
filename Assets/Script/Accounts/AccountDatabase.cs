@@ -650,6 +650,7 @@ namespace YARG.Accounts
             {
                 EnsureAdditiveIntColumn("AccountModePreferences", modePrefColumns, "PreferredDifficulty", (int) YARG.Core.Difficulty.Expert);
                 EnsureAdditiveRealColumn("AccountModePreferences", modePrefColumns, "NoteSpeed", 6.0, minValidValue: 0.5);
+                EnsureAdditiveIntColumn("AccountModePreferences", modePrefColumns, "VocalScrollSpeedMs", 2300, minValidValue: 1000);
                 EnsureAdditiveRealColumn("AccountModePreferences", modePrefColumns, "HighwayLength", 1.0, minValidValue: 0.1);
                 EnsureAdditiveIntColumn("AccountModePreferences", modePrefColumns, "StarPowerActivationType", 0);
                 EnsureAdditiveIntColumn("AccountModePreferences", modePrefColumns, "HarmonyIndex", 0);

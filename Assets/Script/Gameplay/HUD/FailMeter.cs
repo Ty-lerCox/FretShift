@@ -167,12 +167,70 @@ namespace YARG.Gameplay.HUD
             YargLogger.LogDebug("Initialized fail meter");
         }
 
+        public void PinEmptyForFreePlay()
+        {
+            if (!gameObject.activeSelf && !(_gameManager != null && _gameManager.IsPractice))
+            {
+                SetActive(true);
+            }
+
+            _bandFillTweener?.Pause();
+            _meterGlowFillTweener?.Pause();
+            _meterRedTweener?.Pause();
+            _meterYellowTweener?.Pause();
+            _meterGreenTweener?.Pause();
+
+            if (_fillImage != null)
+            {
+                _fillImage.fillAmount = 0f;
+            }
+            if (_meterSpGlow != null)
+            {
+                _meterSpGlow.fillAmount = 0f;
+            }
+
+            if (_players != null)
+            {
+                for (int i = 0; i < _players.Count; i++)
+                {
+                    if (_playerHappinessTweeners != null && i < _playerHappinessTweeners.Length)
+                    {
+                        _playerHappinessTweeners[i]?.Pause();
+                    }
+                    if (_needleHappinessTweeners != null && i < _needleHappinessTweeners.Length)
+                    {
+                        _needleHappinessTweeners[i]?.Pause();
+                    }
+                    if (_playerSliders != null && i < _playerSliders.Length && _playerSliders[i] != null)
+                    {
+                        _playerSliders[i].value = 0f;
+                    }
+                    if (_needleSliders != null && i < _needleSliders.Length && _needleSliders[i] != null)
+                    {
+                        _needleSliders[i].value = 0f;
+                    }
+                }
+            }
+        }
+
         // Update is called once per frame
         private void Update()
         {
             // Don't crash the whole game if we didn't get initialized and still manage to somehow become active
             if (_engineManager == null)
             {
+                return;
+            }
+
+            if (_gameManager != null && _gameManager.IsPostFailFreePlay)
+            {
+                if (_fillImage != null && _fillImage.fillAmount != 0f) _fillImage.fillAmount = 0f;
+                if (_meterSpGlow != null && _meterSpGlow.fillAmount != 0f) _meterSpGlow.fillAmount = 0f;
+                for (int i = 0; i < _players.Count; i++)
+                {
+                    if (_playerSliders != null && i < _playerSliders.Length && _playerSliders[i] != null) _playerSliders[i].value = 0f;
+                    if (_needleSliders != null && i < _needleSliders.Length && _needleSliders[i] != null) _needleSliders[i].value = 0f;
+                }
                 return;
             }
 

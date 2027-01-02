@@ -48,6 +48,11 @@ namespace YARG.UI.Material10Ft.Testing
 
         public static void TryStartFromCommandLine()
         {
+            if (VocalsRb3dx073ReproRunner.TryStartFromCommandLine())
+            {
+                return;
+            }
+
             if (DualVocalsE2ERunner.TryStartFromCommandLine())
             {
                 return;

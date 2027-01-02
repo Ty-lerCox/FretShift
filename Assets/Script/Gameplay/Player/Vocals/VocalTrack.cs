@@ -202,7 +202,20 @@ namespace YARG.Gameplay.Player
 
         private static int _totalHarms;
 
+        private YargPlayer _primaryVocalPlayer;
+        private float? _chartScrollSpeedScalingFactor;
+        private int _jointHarmonyResolvedFrame = -1;
+        private uint _activeTalkieHitPartMask;
+        private readonly List<(VocalsPlayer Player, int MicIndex)> _jointMicOwners = new(4);
+        private readonly uint[] _jointMicHitMasks = new uint[8];
+        private readonly int[] _jointMicResolvedParts = new int[8];
+        private readonly double[] _jointCombinedMeters = new double[3];
+        private bool _hasJointCombinedMeters;
+        private int _lastJointEndedPhraseIndex = -1;
+        private readonly double[] _lastJointEndedPhraseRatios = new double[3];
+
         public float TrackSpeed { get; private set; }
+        public float BaseChartScrollSpeedFactor { get; private set; } = 1f;
 
         public int LyricLaneCount { get; private set; }
 
@@ -496,10 +509,19 @@ namespace YARG.Gameplay.Player
                 primaryPlayer.Profile.ApplyVocalModifiers(part);
             }
 
-            // Backfill $-flagged (HarmonyHidden) lyrics from Lead/HARM1 onto any HARM2/HARM3 phrase that
-            // has pitched notes without duplicated LyricEvents, keeping them hidden in combined view
-            // while ensuring Practice Mode "Harm 2 Only" / "Harm 3 Only" always displays its sung words on the Top rail.
-            BackfillSharedHarmonyLyricsForIsolation(_originalVocalsTrack);
+            _primaryVocalPlayer = primaryPlayer;
+            _chartScrollSpeedScalingFactor = trackSpeed ?? TryReadUnpackedIniSongScrollSpeedScaling(GameManager?.Song);
+            _jointHarmonyResolvedFrame = -1;
+            _activeTalkieHitPartMask = 0u;
+            _hasJointCombinedMeters = false;
+            _lastJointEndedPhraseIndex = -1;
+            Array.Clear(_lastJointEndedPhraseRatios, 0, _lastJointEndedPhraseRatios.Length);
+
+            // Backfill synthetic isolation-only lyrics from Lead/HARM1 onto any HARM2/HARM3 phrase that
+            // has pitched notes without authored LyricEvents, tracking their (PartIndex, Tick) keys so
+            // they ONLY appear during Practice single-part isolation while real chart $-lyrics remain unhidden.
+            var syntheticKeys = BackfillSharedHarmonyLyricsForIsolation(_originalVocalsTrack);
+            _lyricContainer.SetSyntheticIsolationLyricKeys(syntheticKeys);
 
             _vocalsTrack = _originalVocalsTrack.Clone();
 
@@ -507,9 +529,9 @@ namespace YARG.Gameplay.Player
 
             // If the chart provided a vocal scrolling speed, use it. Note that the default value of 2300 in DTAs
             // is treated as no value.
-            if (trackSpeed is not null)
+            if (_chartScrollSpeedScalingFactor is not null)
             {
-                scalingFactor = trackSpeed.Value;
+                scalingFactor = _chartScrollSpeedScalingFactor.Value;
             }
 
             // If we're in scrolling lyrics mode and weren't provided a vocal scroll speed, determine if we need
@@ -525,7 +547,10 @@ namespace YARG.Gameplay.Player
                 scalingFactor = 1f;
             }
 
-            TrackSpeed = scalingFactor * STANDARD_SCROLL_SPEED;
+            BaseChartScrollSpeedFactor = scalingFactor;
+            float userSpeedScale = YARG.Gameplay.HUD.GameplayOvershellRules.GetVocalScrollSpeedScale(
+                primaryPlayer?.Profile?.VocalScrollSpeedMs ?? YARG.Gameplay.HUD.GameplayOvershellRules.DEFAULT_VOCAL_SCROLL_SPEED_MS);
+            TrackSpeed = BaseChartScrollSpeedFactor * userSpeedScale * STANDARD_SCROLL_SPEED;
 
             _lyricContainer.TrackSpeed = TrackSpeed;
             _lyricContainer.IsolatedHarmonyPart = -1;
@@ -618,16 +643,10 @@ namespace YARG.Gameplay.Player
                     _staticLyricHoldText[i].Initialize(i, fadeMat);
                 }
 
-                float topZ = LyricLaneCount >= 3 ? VocalLyricContainer.TOP_THREE_LANE_Z : VocalLyricContainer.TOP_TWO_LANE_Z;
-                if (_staticLyricHoldText.Length >= 3)
-                {
-                    _staticLyricHoldText[0].transform.localPosition = _staticLyricHoldText[0].transform.localPosition.WithZ(VocalLyricContainer.BOTTOM_LANE_Z);
-                    _staticLyricHoldText[1].transform.localPosition = _staticLyricHoldText[1].transform.localPosition.WithZ(VocalLyricContainer.MIDDLE_LANE_Z);
-                    _staticLyricHoldText[2].transform.localPosition = _staticLyricHoldText[2].transform.localPosition.WithZ(topZ);
-                }
-
                 _staticHoldTextInitialized = true;
             }
+
+            SyncStaticHoldTextLanePositions();
 
             ApplyStaticHoldTextVisibility(SettingsManager.Settings.StaticVocalsMode.Value);
 
@@ -708,6 +727,19 @@ namespace YARG.Gameplay.Player
             return true;
         }
 
+        private void SyncStaticHoldTextLanePositions()
+        {
+            if (_staticLyricHoldText == null || _staticLyricHoldText.Length < 3)
+            {
+                return;
+            }
+
+            float topZ = LyricLaneCount >= 3 ? VocalLyricContainer.TOP_THREE_LANE_Z : VocalLyricContainer.TOP_TWO_LANE_Z;
+            _staticLyricHoldText[0].transform.localPosition = _staticLyricHoldText[0].transform.localPosition.WithZ(VocalLyricContainer.BOTTOM_LANE_Z);
+            _staticLyricHoldText[1].transform.localPosition = _staticLyricHoldText[1].transform.localPosition.WithZ(VocalLyricContainer.MIDDLE_LANE_Z);
+            _staticLyricHoldText[2].transform.localPosition = _staticLyricHoldText[2].transform.localPosition.WithZ(topZ);
+        }
+
         private void RefreshTrackLaneColors()
         {
             if (_trackRenderer == null || _trackMaterialProperties == null)
@@ -717,8 +749,18 @@ namespace YARG.Gameplay.Player
 
             _trackRenderer.GetPropertyBlock(_trackMaterialProperties);
             _trackMaterialProperties.SetColor(_laneColor1, GetPartColor(0));
-            _trackMaterialProperties.SetColor(_laneColor2, GetPartColor(1));
-            _trackMaterialProperties.SetColor(_laneColor3, GetPartColor(2));
+            if (LyricLaneCount >= 3)
+            {
+                // In 3-lane mode ("View All Tracks"), Top rail (_laneColor2, uv.y 0.855..0.98) is H3 (Gold)
+                // and Middle rail (_laneColor3, uv.y 0.70..0.848) is H2 (Orange), matching [H3 Top, H2 Middle, H1 Bottom]!
+                _trackMaterialProperties.SetColor(_laneColor2, GetPartColor(2));
+                _trackMaterialProperties.SetColor(_laneColor3, GetPartColor(1));
+            }
+            else
+            {
+                _trackMaterialProperties.SetColor(_laneColor2, GetPartColor(1));
+                _trackMaterialProperties.SetColor(_laneColor3, GetPartColor(2));
+            }
             _trackMaterialProperties.SetFloat(_laneCount, LyricLaneCount);
             _trackRenderer.SetPropertyBlock(_trackMaterialProperties);
         }
@@ -887,10 +929,11 @@ namespace YARG.Gameplay.Player
 
         public float ClampTrackZ(float z) => Mathf.Clamp(z, TRACK_BOTTOM, _currentTrackTop);
 
+        public float GetTrackMidpointZ() => 0.5f * (TRACK_BOTTOM + _currentTrackTop);
+
         /// <summary>
-        /// Returns the exact rendered highway Z coordinate for a vocal note at <paramref name="songTime"/>,
-        /// including any harmony unison tube separation computed by <see cref="GetVisualHarmonyNoteOffsets"/>
-        /// so vocal needles sit dead-center on their own colored pitch tube.
+        /// Returns the exact rendered highway Z coordinate for a vocal note at <paramref name="songTime"/>.
+        /// True musical pitch height is always preserved with zero vertical pitch distortion on unison notes.
         /// </summary>
         public float GetRenderedNoteZ(VocalNote target, double songTime, float fallbackPitch)
         {
@@ -899,33 +942,18 @@ namespace YARG.Gameplay.Player
                 return GetPosForPitch(fallbackPitch);
             }
 
-            VocalNote activeSeg = target;
-            if (target.ChildNotes.Count > 0)
-            {
-                foreach (var seg in target.AllNotes)
-                {
-                    if (songTime >= seg.Time - 0.02 && songTime <= seg.TimeEnd + 0.02)
-                    {
-                        activeSeg = seg;
-                        break;
-                    }
-                }
-            }
-
             float pitch = target.PitchAtSongTime(songTime);
             if (pitch < 0f)
             {
                 pitch = fallbackPitch;
             }
 
-            GetVisualHarmonyNoteOffsets(target, activeSeg, out float zOffset, out _);
-            return ClampTrackZ(GetPosForPitch(pitch) + zOffset);
+            return ClampTrackZ(GetPosForPitch(pitch));
         }
 
         /// <summary>
-        /// Computes subtle visual-only Z/Y offsets for harmony pitch tubes so overlapping same-pitch
-        /// unison notes across HARM1 / HARM2 / HARM3 remain visibly distinct side-by-side rather than
-        /// painting over one another, while distinct harmony chords sit at exact true pitch height.
+        /// Computes depth-only Y layering for overlapping harmony pitch tubes so HARM1 / HARM2 / HARM3
+        /// never z-fight while strictly preserving true musical pitch height (<c>zOffset = 0</c>).
         /// </summary>
         public void GetVisualHarmonyNoteOffsets(VocalNote noteRef, VocalNote childNote, out float zOffset, out float yOffset)
         {
@@ -939,46 +967,6 @@ namespace YARG.Gameplay.Player
             int myPart = Mathf.Clamp(noteRef.HarmonyPart, 0, 2);
             // Track camera sits at +Y looking down -Y, so tiny per-part Y stepping prevents depth z-fighting.
             yOffset = (2 - myPart) * 0.006f;
-
-            // Keep an isolated single harmony track centered on its exact pitch in Practice Mode.
-            if (IsolatedHarmonyPart >= 0)
-            {
-                return;
-            }
-
-            const double TIME_EPS = 0.02;
-            const float PITCH_EPS = 0.65f;
-            double cStart = childNote.Time + TIME_EPS;
-            double cEnd = childNote.TimeEnd - TIME_EPS;
-            if (cEnd < cStart)
-            {
-                cStart = childNote.Time;
-                cEnd = childNote.TimeEnd;
-            }
-
-            int totalOverlapping = 0;
-            int myRank = 0;
-            int partLimit = Math.Min(_vocalsTrack.Parts.Count, 3);
-            for (int pIdx = 0; pIdx < partLimit; pIdx++)
-            {
-                if (pIdx == myPart)
-                {
-                    myRank = totalOverlapping;
-                    totalOverlapping++;
-                    continue;
-                }
-
-                if (PartHasOverlappingPitch(_vocalsTrack.Parts[pIdx], cStart, cEnd, childNote.Pitch, PITCH_EPS))
-                {
-                    totalOverlapping++;
-                }
-            }
-
-            if (totalOverlapping >= 2)
-            {
-                float spacing = CurrentNoteWidth * 0.68f;
-                zOffset = (myRank - ((totalOverlapping - 1) * 0.5f)) * spacing;
-            }
         }
 
         private static bool PartHasOverlappingPitch(
@@ -1282,17 +1270,18 @@ namespace YARG.Gameplay.Player
             return 1f + (severity * 0.2f);
         }
 
-        private static void BackfillSharedHarmonyLyricsForIsolation(VocalsTrack vocalsTrack)
+        private static HashSet<(int PartIndex, uint Tick)> BackfillSharedHarmonyLyricsForIsolation(VocalsTrack vocalsTrack)
         {
+            var syntheticKeys = new HashSet<(int PartIndex, uint Tick)>();
             if (vocalsTrack == null || vocalsTrack.Parts.Count < 2)
             {
-                return;
+                return syntheticKeys;
             }
 
             var leadPhrases = vocalsTrack.Parts[0].NotePhrases;
             if (leadPhrases == null || leadPhrases.Count == 0)
             {
-                return;
+                return syntheticKeys;
             }
 
             for (int partIdx = 1; partIdx < vocalsTrack.Parts.Count; partIdx++)
@@ -1331,11 +1320,286 @@ namespace YARG.Gameplay.Player
                                     leadLyric.TimeLength,
                                     leadLyric.Tick,
                                     leadLyric.TickLength));
+                                syntheticKeys.Add((partIdx, leadLyric.Tick));
                             }
                         }
                     }
                 }
             }
+
+            return syntheticKeys;
+        }
+
+        public bool IsTalkiePartActivelyHit(int harmonyPart)
+        {
+            EnsureJointHarmonyStateForCurrentFrame();
+            int clamped = Mathf.Clamp(harmonyPart, 0, 2);
+            return (_activeTalkieHitPartMask & (1u << clamped)) != 0u;
+        }
+
+        public void SetTalkieHitForPartThisFrame(int harmonyPart)
+        {
+            EnsureJointHarmonyStateForCurrentFrame();
+            int clamped = Mathf.Clamp(harmonyPart, 0, 2);
+            _activeTalkieHitPartMask |= 1u << clamped;
+        }
+
+        public bool TryGetJointMicDisplayPart(VocalsPlayer player, int micIndex, out int resolvedPart)
+        {
+            EnsureJointHarmonyStateForCurrentFrame();
+            for (int i = 0; i < _jointMicOwners.Count; i++)
+            {
+                if (ReferenceEquals(_jointMicOwners[i].Player, player) && _jointMicOwners[i].MicIndex == micIndex)
+                {
+                    resolvedPart = _jointMicResolvedParts[i];
+                    return true;
+                }
+            }
+
+            resolvedPart = -1;
+            return false;
+        }
+
+        public bool TryGetJointCombinedHarmonyMeters(out double m0, out double m1, out double m2)
+        {
+            EnsureJointHarmonyStateForCurrentFrame();
+            m0 = _jointCombinedMeters[0];
+            m1 = _jointCombinedMeters[1];
+            m2 = _jointCombinedMeters[2];
+            return _hasJointCombinedMeters;
+        }
+
+        public string RecordAndEvaluateJointHarmonyPhraseEnd(
+            int endedPhraseNoteIndex,
+            YARG.Core.Engine.Vocals.Engines.PartyVocalsCoordinatorEngine coordinator,
+            IReadOnlyList<YARG.Core.Engine.Vocals.Engines.PartyPartResult> parts)
+        {
+            double threshold = Math.Max(0.01, coordinator != null ? coordinator.AwesomeThreshold : 0.575);
+            if (_lastJointEndedPhraseIndex != endedPhraseNoteIndex)
+            {
+                _lastJointEndedPhraseIndex = endedPhraseNoteIndex;
+                Array.Clear(_lastJointEndedPhraseRatios, 0, _lastJointEndedPhraseRatios.Length);
+            }
+
+            if (parts != null)
+            {
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    int pIdx = parts[i].PartIndex;
+                    if (pIdx >= 0 && pIdx < 3)
+                    {
+                        double ratio = parts[i].Meter / threshold;
+                        if (ratio > _lastJointEndedPhraseRatios[pIdx])
+                        {
+                            _lastJointEndedPhraseRatios[pIdx] = ratio;
+                        }
+                    }
+                }
+            }
+
+            // If conserved multi-singer combined meters were computed during this phrase (e.g. 2 singers on unison),
+            // fold them in so unison duets properly register Double/Triple Perfect or Awesome!
+            if (_hasJointCombinedMeters)
+            {
+                for (int pIdx = 0; pIdx < 3; pIdx++)
+                {
+                    double combRatio = _jointCombinedMeters[pIdx] / threshold;
+                    if (combRatio > _lastJointEndedPhraseRatios[pIdx])
+                    {
+                        _lastJointEndedPhraseRatios[pIdx] = combRatio;
+                    }
+                }
+            }
+
+            return YARG.Gameplay.HUD.GameplayOvershellRules.EvaluateHarmonyPhraseCalloutKey(_lastJointEndedPhraseRatios);
+        }
+
+        private void EnsureJointHarmonyStateForCurrentFrame()
+        {
+            int frame = Time.frameCount;
+            if (_jointHarmonyResolvedFrame == frame)
+            {
+                return;
+            }
+
+            _jointHarmonyResolvedFrame = frame;
+            _activeTalkieHitPartMask = 0u;
+            _jointMicOwners.Clear();
+            _hasJointCombinedMeters = false;
+            Array.Clear(_jointCombinedMeters, 0, _jointCombinedMeters.Length);
+
+            bool anyMicAnyPart = SettingsManager.Settings == null || SettingsManager.Settings.AnyMicPlaysAnyHarmonyPart.Value;
+            var activeCoordinators = new List<YARG.Core.Engine.Vocals.Engines.PartyVocalsCoordinatorEngine>(2);
+
+            for (int p = 0; p < _vocalPlayers.Count; p++)
+            {
+                var vp = _vocalPlayers[p];
+                if (vp == null || !vp.IsActive)
+                {
+                    continue;
+                }
+
+                if (vp.Engine is YARG.Core.Engine.Vocals.Engines.PartyVocalsCoordinatorEngine party)
+                {
+                    int assignedPart = Mathf.Clamp(vp.AssignedHarmonyPartIndex, 0, Mathf.Max(0, party.PartCount - 1));
+                    party.AllowedPartsMask = anyMicAnyPart ? uint.MaxValue : (1u << assignedPart);
+                    activeCoordinators.Add(party);
+
+                    int micLimit = vp.NeedleCount;
+                    for (int m = 0; m < micLimit && _jointMicOwners.Count < _jointMicHitMasks.Length; m++)
+                    {
+                        int slot = _jointMicOwners.Count;
+                        _jointMicOwners.Add((vp, m));
+                        _jointMicHitMasks[slot] = party.GetMicHittingParts(m);
+                        _jointMicResolvedParts[slot] = -1;
+                    }
+                }
+            }
+
+            if (_jointMicOwners.Count > 0)
+            {
+                YARG.Core.Engine.Vocals.PartyVocalsDisplayPartResolver.Resolve(
+                    new ReadOnlySpan<uint>(_jointMicHitMasks, 0, _jointMicOwners.Count),
+                    new Span<int>(_jointMicResolvedParts, 0, _jointMicOwners.Count));
+            }
+
+            if (activeCoordinators.Count > 0)
+            {
+                _hasJointCombinedMeters = YARG.Core.Engine.Vocals.Engines.PartyVocalsCoordinatorEngine.TryCombineMetersAcrossCoordinators(
+                    activeCoordinators,
+                    _jointCombinedMeters);
+            }
+        }
+
+        public void SetVocalScrollSpeedLive(int scrollSpeedMs)
+        {
+            if (_vocalsTrack == null || !gameObject.activeSelf)
+            {
+                return;
+            }
+
+            int normalizedMs = YARG.Gameplay.HUD.GameplayOvershellRules.NormalizeVocalScrollSpeedMs(scrollSpeedMs);
+            if (_primaryVocalPlayer?.Profile != null)
+            {
+                _primaryVocalPlayer.Profile.VocalScrollSpeedMs = normalizedMs;
+            }
+
+            float userScale = YARG.Gameplay.HUD.GameplayOvershellRules.GetVocalScrollSpeedScale(normalizedMs);
+            TrackSpeed = BaseChartScrollSpeedFactor * userScale * STANDARD_SCROLL_SPEED;
+            _lyricContainer.TrackSpeed = TrackSpeed;
+
+            if (_percussionTrackContainer != null)
+            {
+                for (int i = 0; i < _percussionTrackContainer.childCount; i++)
+                {
+                    var pt = _percussionTrackContainer.GetChild(i).GetComponent<VocalPercussionTrack>();
+                    if (pt != null)
+                    {
+                        pt.TrackSpeed = TrackSpeed;
+                    }
+                }
+            }
+
+            PrewarmVocalPools();
+            double visualTime = GameManager != null ? GameManager.VisualTime : 0.0;
+            SkipTo(Math.Min(visualTime, visualTime - (15.0 / Math.Max(0.5f, TrackSpeed))));
+            UpdateSpawning();
+        }
+
+        public void SetThreeLaneHarmonyLyricsLive(bool threeLane)
+        {
+            if (SettingsManager.Settings != null)
+            {
+                SettingsManager.Settings.UseThreeLaneLyricsInHarmony.Value = threeLane;
+                SettingsManager.SaveSettings();
+            }
+
+            if (_vocalsTrack == null || !gameObject.activeSelf)
+            {
+                return;
+            }
+
+            if (_vocalsTrack.Instrument is Instrument.Harmony or Instrument.PartyVocals && _totalHarms >= 3)
+            {
+                LyricLaneCount = threeLane ? 3 : 2;
+                _trackRenderer.material = _trackMaterials[LyricLaneCount - 1];
+                _lyricContainer.ConfigureLanePositions(LyricLaneCount);
+                SyncStaticHoldTextLanePositions();
+                RefreshTrackLaneColors();
+                _currentTrackTop = LyricLaneCount == 3 ? TRACK_TOP_THREE_LANE : TRACK_TOP_TWO_LANE;
+
+                _oneLaneStarpowerOverlay.gameObject.SetActive(false);
+                _twoLaneStarpowerOverlay.gameObject.SetActive(LyricLaneCount == 2);
+                _threeLaneStarpowerOverlay.gameObject.SetActive(LyricLaneCount == 3);
+                _starpowerMaterial = LyricLaneCount == 3 ? _threeLaneStarpowerOverlay.material : _twoLaneStarpowerOverlay.material;
+
+                _oneLaneGuidelineRenderer.gameObject.SetActive(false);
+                _twoLaneGuidelineRenderer.gameObject.SetActive(LyricLaneCount == 2);
+                _threeLaneGuidelineRenderer.gameObject.SetActive(LyricLaneCount == 3);
+                _guidelineMaterial = LyricLaneCount == 3 ? _threeLaneGuidelineRenderer.material : _twoLaneGuidelineRenderer.material;
+                UpdateHighwayGuidelines();
+
+                foreach (var pool in _notePools)
+                {
+                    foreach (var pooled in pool.AllSpawned)
+                    {
+                        if (pooled is VocalNoteElement note)
+                        {
+                            note.UpdateLinePoints();
+                        }
+                    }
+                }
+            }
+
+            RefreshLyricsForCurrentTime(GameManager != null ? GameManager.VisualTime : 0.0);
+        }
+
+        private static float? TryReadUnpackedIniSongScrollSpeedScaling(YARG.Core.Song.SongEntry song)
+        {
+            try
+            {
+                if (song == null || string.IsNullOrWhiteSpace(song.ActualLocation) || !System.IO.Directory.Exists(song.ActualLocation))
+                {
+                    return null;
+                }
+
+                string iniPath = System.IO.Path.Combine(song.ActualLocation, "song.ini");
+                if (!System.IO.File.Exists(iniPath))
+                {
+                    return null;
+                }
+
+                foreach (string rawLine in System.IO.File.ReadLines(iniPath))
+                {
+                    string line = rawLine.Trim();
+                    if (line.Length == 0 || line[0] == ';' || line[0] == '#' || line[0] == '[')
+                    {
+                        continue;
+                    }
+
+                    int eq = line.IndexOf('=');
+                    if (eq <= 0)
+                    {
+                        continue;
+                    }
+
+                    string key = line[..eq].Trim();
+                    if (string.Equals(key, "song_scroll_speed", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string val = line[(eq + 1)..].Trim();
+                        if (int.TryParse(val, out int ms) && ms > 0 && ms != 2300)
+                        {
+                            return 2300f / ms;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore IO errors on packed/virtual entries
+            }
+
+            return null;
         }
 
         private StaticPhraseTracker CreateStaticPhraseTracker(List<VocalsPart> parts, int index)

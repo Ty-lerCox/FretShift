@@ -1786,7 +1786,7 @@ namespace YARG.Gameplay.Player
         {
             base.GameplayUpdate();
 
-            if (LastHighScore != null && !_newHighScoreShown && Score > LastHighScore)
+            if (!GameManager.IsPostFailFreePlay && Player.IsScoreValid && LastHighScore != null && !_newHighScoreShown && Score > LastHighScore)
             {
                 _newHighScoreShown = true;
                 TrackView.ShowNewHighScore();
