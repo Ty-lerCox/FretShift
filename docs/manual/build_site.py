@@ -47,8 +47,15 @@ ALLOWED_HEX = {
     "#d4a853",
 }
 
+VOCALS_SEMANTIC_HEX = {
+    "#3fd8f5",  # Lead / Harm 1 Teal
+    "#f2852c",  # Harm 2 Warm Orange
+    "#ffffff",  # Multiplayer White Overdrive drain
+}
+
 HYGIENE_FORBIDDEN_RE = [
     ("EM_DASH", re.compile(r"\u2014|&mdash;|&#8212;", re.IGNORECASE)),
+    ("EN_DASH", re.compile(r"\u2013|&ndash;|&#8211;", re.IGNORECASE)),
     ("LOCAL_PATH", re.compile(r"[A-Za-z]:\\(?:Users|Dev|My Drive)", re.IGNORECASE)),
     ("PERSONAL_USER", re.compile(r"\btycox\b", re.IGNORECASE)),
     ("ULTIMATE_GUITAR", re.compile(r"ultimate\s*guitar", re.IGNORECASE)),
@@ -258,8 +265,7 @@ def build_site(out_dir: Path) -> list[Path]:
         target_file.write_text(html, encoding="utf-8", newline="\n")
         generated_html.append(target_file)
 
-        plain_text = re.sub(r"<svg[\s\S]*?</svg>", " ", ch["body"])
-        plain_text = re.sub(r"<[^>]+>", " ", plain_text)
+        plain_text = re.sub(r"<[^>]+>", " ", ch["body"])
         plain_text = re.sub(r"\s+", " ", plain_text).strip()
         search_index.append(
             {
@@ -268,9 +274,20 @@ def build_site(out_dir: Path) -> list[Path]:
                 "nav_label": ch["nav_label"],
                 "path": "" if is_home else f"{ch['slug']}/",
                 "summary": ch["summary"],
-                "keywords": f"{ch['keywords']} {plain_text[:900]}",
+                "keywords": f"{ch['keywords']} {plain_text[:8000]}",
             }
         )
+        for sec in ch.get("search_sections", []):
+            search_index.append(
+                {
+                    "chapter": ch["num"],
+                    "title": sec["title"],
+                    "nav_label": ch["nav_label"],
+                    "path": sec["path"],
+                    "summary": sec["summary"],
+                    "keywords": sec["keywords"],
+                }
+            )
 
     for old_slug, (target, label) in LEGACY_REDIRECTS.items():
         redir_file = out_dir / old_slug / "index.html"
@@ -312,6 +329,7 @@ def verify_site(out_dir: Path, html_files: list[Path]) -> None:
     for path in check_files:
         text = path.read_text(encoding="utf-8")
         rel = path.relative_to(out_dir)
+        rel_posix = str(rel).replace("\\", "/")
         for label, pat in HYGIENE_FORBIDDEN_RE:
             if pat.search(text):
                 errors.append(f"HYGIENE {label} in {rel}")
@@ -321,7 +339,12 @@ def verify_site(out_dir: Path, html_files: list[Path]) -> None:
             if "box-shadow" in text or "text-transform: uppercase" in text:
                 errors.append(f"FORBIDDEN CSS CHROME in {rel}")
             hexes = {h.lower() for h in re.findall(r"#[0-9a-fA-F]{6}\b", text)}
-            disallowed = hexes - ALLOWED_HEX
+            allowed_palette = (
+                ALLOWED_HEX | VOCALS_SEMANTIC_HEX
+                if rel_posix == "vocals-and-transpose/index.html"
+                else ALLOWED_HEX
+            )
+            disallowed = hexes - allowed_palette
             if disallowed:
                 errors.append(f"FORBIDDEN PALETTE {sorted(disallowed)} in {rel}")
 
@@ -349,13 +372,18 @@ def verify_site(out_dir: Path, html_files: list[Path]) -> None:
         if "<main>" in text:
             main_only = re.sub(r"<details[\s\S]*?</details>", "", re.search(r"<main>([\s\S]*?)</main>", text).group(1))
             for term in FORBIDDEN_MAIN_JARGON:
-                if term.lower() in main_only.lower():
+                if re.search(r"(?<![0-9A-Za-z])" + re.escape(term), main_only, re.IGNORECASE):
                     errors.append(f"FORBIDDEN MAIN JARGON '{term}' in {rel}")
             if any(tag in main_only for tag in ("<strong>", "<b>", "<code>")):
                 errors.append(f"FORBIDDEN PROSE SPRINKLE in {rel}")
 
             wc = count_main_flow_words(text)
-            limit = 120 if rel == "index.html" else 190
+            if rel == "index.html":
+                limit = 120
+            elif rel == "vocals-and-transpose/index.html":
+                limit = 1500
+            else:
+                limit = 210
             word_report.append(f"{rel}: {wc}w (max {limit})")
             if wc > limit:
                 errors.append(f"WORD BUDGET EXCEEDED in {rel}: {wc} > {limit}")

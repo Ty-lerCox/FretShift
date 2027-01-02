@@ -76,7 +76,7 @@ def build_chapters_a(R: str) -> dict[str, dict]:
           </a>
           <a class="topic-row" href="{R}vocals-and-transpose/">
             <span class="topic-title">Vocals</span>
-            <span class="topic-desc">Auto-fit range and key shift</span>
+            <span class="topic-desc">Highway guide, harmonies, scroll speed, and key shift</span>
           </a>
           <a class="topic-row" href="{R}band-tour-and-shop/">
             <span class="topic-title">Band Tour</span>
@@ -242,6 +242,10 @@ def build_chapters_a(R: str) -> dict[str, dict]:
           <div class="extra-title">Guest Score Claim</div>
           <div class="extra-desc">Drop in as a Guest anytime and retroactively claim a standout high score on the Score Screen.</div>
         </div>
+        <div class="extra-row">
+          <div class="extra-title">Dual Vocals &amp; Bot Assist</div>
+          <div class="extra-desc">Sing 2-mic harmonies or preview any instrument hands-free; see the <a class="inline-link" href="{R}vocals-and-transpose/">Vocals UI guide</a>.</div>
+        </div>
       </section>
 
 {ch03_details}"""
@@ -252,7 +256,7 @@ def build_chapters_a(R: str) -> dict[str, dict]:
     ch04_details = details_block(
         '          <p>Real Tone Cable: leave Guitar Input on <span class="tech-mono">Automatic (Real Tone Cable)</span> and keep <span class="tech-mono">Real Guitar Exclusive Mode</span> enabled for minimal Windows WASAPI delay. Turn Exclusive Mode off only if sharing the cable with Discord or OBS.</p>\n'
         '          <p>ASIO interfaces (Focusrite, MOTU, Steinberg): pick your <span class="tech-mono">ASIO</span> driver in <span class="tech-mono">Settings &gt; Sound &amp; Real Guitar &gt; Output &amp; ASIO</span> and assign Channel 1 or 2.</p>\n'
-        '          <p>Latency and Practice Studio: raw string detection runs at <span class="tech-mono">0 ms</span> added pitch-shift delay; live amp monitoring runs at <span class="tech-mono">0 ms</span> unshifted (<span class="tech-mono">12.7 ms</span> when digitally shifted). Practice Studio loops any section from <span class="tech-mono">50%</span> to <span class="tech-mono">95%</span> speed with pitch lock and Auto-Ramp (<span class="tech-mono">+5%</span> speed after every <span class="tech-mono">95%+</span> pass).</p>'
+        f'          <p>Latency and Practice Studio: raw string detection runs at <span class="tech-mono">0 ms</span> added pitch-shift delay; live amp monitoring runs at <span class="tech-mono">0 ms</span> unshifted (<span class="tech-mono">12.7 ms</span> when digitally shifted). Practice Studio loops any section from <span class="tech-mono">50%</span> to <span class="tech-mono">95%</span> speed with pitch lock and Auto-Ramp (<span class="tech-mono">+5%</span> speed after every <span class="tech-mono">95%+</span> pass). For synthesized vocal <span class="tech-mono">Guide Pitch</span> and harmony <span class="tech-mono">View Track</span> isolation, see <a class="inline-link" href="{R}vocals-and-transpose/#vocal-practice">Vocal Practice Studio</a>.</p>'
     )
 
     ch04_body = f"""      <header class="page-header">
